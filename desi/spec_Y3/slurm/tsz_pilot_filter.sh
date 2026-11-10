@@ -9,8 +9,10 @@
 #   CONFIG     a configs/tsz/*.yaml
 #   IDX ...    map indices (0-based, the config's maps list) to filter, one srun step each
 #   -k K       steps running at once (default 4)
-#   -c C       logical CPUs per step, also the pool size --nproc (default 256 / K)
-#   -m MEM     memory per step in GB (default 440 / K)
+#   -c C       logical CPUs per step, also the pool size --nproc (default 256 x nodes / K)
+#   -m MEM     memory per step in GB (default 440 x nodes / K)
+# With an allocation of several nodes (salloc -N n) the steps spread over the nodes: K up to 4 n
+# at 64 CPUs each.
 #   -l LIMIT   pass --limit LIMIT (smoke tests)
 #   -s         pass --skip-existing (rerun after a partial failure)
 #
@@ -42,9 +44,12 @@ shift $((OPTIND - 1))
 [[ $# -ge 2 ]] || usage
 CONFIG="$(realpath "$1")"; shift
 IDX=("$@")
-C="${C:-$((256 / K))}"
-MEM="${MEM:-$((440 / K))}"
-if (( K * C > 256 )); then echo "ERROR: $K steps x $C CPUs > 256" >&2; exit 2; fi
+NN="${SLURM_JOB_NUM_NODES:-1}"   # nodes of the allocation: each step runs on one node
+C="${C:-$((256 * NN / K))}"
+(( C > 256 )) && C=256
+MEM="${MEM:-$((440 * NN / K))}"
+(( MEM > 440 )) && MEM=440
+if (( K * C > 256 * NN )); then echo "ERROR: $K steps x $C CPUs > $((256 * NN)) ($NN nodes)" >&2; exit 2; fi
 EXTRA=()
 [[ -n "$LIMIT" ]] && EXTRA+=(--limit "$LIMIT")
 [[ -n "$SKIP" ]] && EXTRA+=("$SKIP")
@@ -66,7 +71,7 @@ NAME="$(basename "$CONFIG" .yaml)"
 echo "job $JOB on ${SLURM_JOB_NODELIST:-?}; config $CONFIG; maps ${IDX[*]}; $K at once, -c $C, ${MEM}G each; ${EXTRA[*]}"
 date
 
-srun -n 1 -c 2 --exact --mem=8G python -u "$RANDOM_HELPER" -p "$CONFIG" --if-needed || {
+srun -N 1 -n 1 -c 2 --exact --mem=8G python -u "$RANDOM_HELPER" -p "$CONFIG" --if-needed || {
     echo "ERROR: random catalogue step failed" >&2; exit 1; }
 
 rc=0
@@ -78,7 +83,7 @@ for idx in "${IDX[@]}"; do
     fi
     log="$LOGDIR/tsz_filter_${NAME}_map${idx}_${JOB}.log"
     echo "start map $idx -> $log"; date
-    srun -n 1 -c "$C" --exact --mem="${MEM}G" /usr/bin/time -v \
+    srun -N 1 -n 1 -c "$C" --exact --mem="${MEM}G" /usr/bin/time -v \
         python -u "$DRIVER" -p "$CONFIG" --map-index "$idx" --nproc "$C" ${EXTRA[@]+"${EXTRA[@]}"} > "$log" 2>&1 &
     running=$((running + 1))
 done

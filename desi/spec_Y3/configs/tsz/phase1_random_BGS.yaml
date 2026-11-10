@@ -1,0 +1,69 @@
+# tSZ Phase 1, BGS (DESIY3_BGS), random positions: per-object filtering with the v2 filter
+# (option C, DSigma_lensing) on the Phase 1 map set: nine NILC y maps (the pilot's five and beta = 1.2,
+# 1.8 at 10.7 K), the single-frequency coadds at their native beams (pilot default, night, ACT only) and
+# the common-beam versions of the default and night trios. Same objects, mask and layout as the pilot;
+# maps already filtered are skipped with the launcher's -s. docs/tsz_plan.md section 6.
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  workdir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/thumbstack_cwd' # cwd while ThumbStack runs (./figures)
+
+stack:
+  filterType: 'DSigma_lensing' # the v2 filter; ThumbStack's 9 radii 1-6'
+  nproc: 128 # default pool size; --nproc overrides
+
+mask:
+  path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits' # the kSZ mask
+  tag: 'kszmask'
+
+data: # the data catalogue: its length sets n_random, and cat_fn names the random catalogue
+  cat_type: 'BGS'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names:
+    - 'DESIY3_BGS'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+  fig_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/figs/'
+
+positions:
+  type: 'random'
+  seed: 1
+  n_random: null # null: the data catalogue's length
+  source_cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3_random/BGS_catalogues/'
+  source_cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+map_defaults:
+  N:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published'
+  S:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published'
+
+maps: # indices 0-27 for --map-index
+  - {route: 'N', deproj: 'none'} # 0 nilc-fid
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 10.7} # 1 pilot
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 24.0} # 2 pilot
+  - {route: 'N', deproj: 'cib-dbeta', beta: 1.6, T: 10.7} # 3 pilot
+  - {route: 'N', deproj: 'cib-dbeta', beta: 1.6, T: 24.0} # 4 pilot
+  - {route: 'N', deproj: 'cib', beta: 1.2, T: 10.7} # 5 T10
+  - {route: 'N', deproj: 'cib', beta: 1.8, T: 10.7} # 6 T10
+  - {route: 'N', deproj: 'cib-dbeta', beta: 1.2, T: 10.7} # 7 T10
+  - {route: 'N', deproj: 'cib-dbeta', beta: 1.8, T: 10.7} # 8 T10
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd'} # 9 default trio, native beam
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd'} # 10 default trio, native beam
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd'} # 11 default trio, native beam
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd'} # 12 night trio (T8), native beam
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd'} # 13 night trio (T8), native beam
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd'} # 14 night trio (T8), native beam
+  - {route: 'S', data: 'act', time: 'daynight', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd'} # 15 ACT-only trio (T9), native beam
+  - {route: 'S', data: 'act', time: 'daynight', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd'} # 16 ACT-only trio (T9), native beam
+  - {route: 'S', data: 'act', time: 'daynight', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd'} # 17 ACT-only trio (T9), native beam
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 18 default trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 19 default trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 20 default trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 21 night trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 22 night trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 23 night trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'band', band: 'f090', root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 24 default, f090 beam (with native f090, index 9)
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'band', band: 'f090', root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 25 default, f090 beam (with native f090, index 9)
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'band', band: 'f090', root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 26 night, f090 beam (with native f090, index 12)
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'band', band: 'f090', root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 27 night, f090 beam (with native f090, index 12)
