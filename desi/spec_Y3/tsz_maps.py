@@ -18,6 +18,26 @@ map it came from (NOTES/tsz/design.md, "Map tags and output layout"):
 
 The file names are those of the DR6.02 release on CFS (``$DR6/nilc/published/`` and
 ``$DR6/maps/published/``); the directory is the config key ``root``.
+
+Common-beam maps (route S only, NOTES/tsz/design_phase1.md component B): the optional key
+``common_beam`` names the map reconvolved by make_tsz_common_beam_maps.py from its own beam to a
+target beam, ``{common_beam.root}/{tag}.fits``, with a suffix on the tag of the native map:
+
+- ``{target: gauss, fwhm: 1.6}`` -> ``-cb1.6`` + taper (below); ``{target: band, band: f090}`` -> ``-cbf090`` (the
+  night ``jitter_cmb`` beam of that band's coadd array, COADD_ARRAYS);
+- ``lmax`` and ``taper`` (``[l_start, l_end]`` of a cosine roll-off, or null for none) default to
+  CB_DEFAULTS of the target. A Gaussian target ALWAYS carries its taper in the tag, so that no tag
+  reads as a plain Gaussian beam: ``-cb1.6-t8400-11400`` (the default), plus ``-l{lmax}`` where
+  l_max is not the taper's end, or ``-tnone-l{lmax}``. A band target adds ``-l{lmax}`` /
+  ``-t{l_start}-{l_end}`` / ``-tnone`` only where they differ from its defaults;
+- ``beam_in`` (the input beam): ``night`` (default: the night ``jitter_cmb`` beam of the map's array,
+  COADD_ARRAYS for a coadd) or ``{kind: day, region: daydeep|daywide, variant: ratio}`` (the
+  'ratio' day beam of checks/tsz_beam_day_night.py), optionally with ``array``; a non-default input
+  beam adds ``-bin-{kind}[-{array}][-{region}-{variant}]``;
+- ``beam_root`` (the DR6.02 ``beams/`` folder) is read by the map maker only, not by the tag.
+
+A band target equal to the map's own band and beam, without a taper, is the native map itself: it
+resolves to the native file and tag (the "f090 left as is" of the f090-beam variant).
 """
 
 import os
@@ -49,8 +69,22 @@ SF_ARRAYS = ('pa4', 'pa5', 'pa6')
 UNIT_BUNIT = {'y': 'Compton-y', 'uK': 'uK'}
 
 N_KEYS = {'route', 'root', 'deproj', 'beta', 'T'}
-S_KEYS = {'route', 'root', 'data', 'time', 'freq', 'sources', 'granularity', 'array'}
+S_KEYS = {'route', 'root', 'data', 'time', 'freq', 'sources', 'granularity', 'array', 'common_beam'}
 OVERRIDE_KEYS = {'path', 'tag', 'unit'}
+
+# common-beam maps (module docstring): the beam a coadd carries per band (LAMBDA's map notes)
+COADD_ARRAYS = {'f090': 'pa5', 'f150': 'pa5', 'f220': 'pa4'}
+CB_TARGETS = ('gauss', 'band')
+CB_KEYS = {'root', 'beam_root', 'target', 'fwhm', 'band', 'lmax', 'taper', 'beam_in'}
+# defaults per target (docs: make_tsz_common_beam_maps.py). gauss: the cosine roll-off ends at
+# the end of the pa5 f090 night beam file (ell 11400), so no band divides by an extrapolated
+# beam; band: no taper, l_max where the extrapolated f090 beam is below 1e-4 of B_0
+CB_DEFAULTS = {'gauss': {'lmax': 11400, 'taper': (8400, 11400)},
+               'band': {'lmax': 15000, 'taper': None}}
+CB_DAY_REGIONS = ('daydeep', 'daywide')
+# only 'ratio' of checks/tsz_beam_day_night.day_beams: 'direct' and 'raw' keep the day map-making
+# transfer function at low ell, which a division by B_in would undo
+CB_DAY_VARIANTS = ('ratio',)
 
 
 def _require(map_cfg: dict, keys) -> None:
@@ -119,7 +153,128 @@ def _resolve_single_frequency(map_cfg: dict) -> Tuple[str, str, str]:
     else:
         raise ValueError(f"unknown granularity {granularity!r}; 'coadd' or 'array'")
     tag = f"sf-{data_tag}-{time}-{freq}-{SF_SOURCES[sources]}-{last}"
-    return os.path.join(map_cfg['root'], fname), 'uK', tag
+    path = os.path.join(map_cfg['root'], fname)
+    if map_cfg.get('common_beam') is not None:
+        spec = common_beam_spec(map_cfg)
+        if not spec['identity']:
+            tag += spec['suffix']
+            path = os.path.join(spec['root'], tag + '.fits')
+    return path, 'uK', tag
+
+
+def _int_key(value, name: str) -> int:
+    if isinstance(value, bool) or not float(value).is_integer() or int(value) <= 0:
+        raise ValueError(f"common_beam {name} must be a positive integer, got {value!r}")
+    return int(value)
+
+
+def _beam_in(beam_in, map_array: str) -> dict:
+    """The input-beam choice with its defaults filled (common_beam_spec)."""
+    if beam_in is None or beam_in == 'night':
+        beam_in = {'kind': 'night'}
+    if not isinstance(beam_in, dict):
+        raise ValueError(f"common_beam beam_in must be 'night' or a dict, got {beam_in!r}")
+    extra = set(beam_in) - {'kind', 'array', 'region', 'variant'}
+    if extra:
+        raise ValueError(f"common_beam beam_in has keys {sorted(extra)} that do not apply")
+    kind = beam_in.get('kind', 'night')
+    out = {'kind': kind, 'array': beam_in.get('array') or map_array}
+    if out['array'] not in SF_ARRAYS:
+        raise ValueError(f"common_beam beam_in array {out['array']!r}; one of {SF_ARRAYS}")
+    if kind == 'night':
+        if beam_in.get('region') is not None or beam_in.get('variant') is not None:
+            raise ValueError(f"a night input beam takes no region or variant: {beam_in}")
+    elif kind == 'day':
+        out['region'] = beam_in.get('region')
+        out['variant'] = beam_in.get('variant', 'ratio')
+        if out['region'] not in CB_DAY_REGIONS:
+            raise ValueError(f"day input beam region {out['region']!r}; one of {CB_DAY_REGIONS}")
+        if out['variant'] not in CB_DAY_VARIANTS:
+            raise ValueError(f"day input beam variant {out['variant']!r}; one of {CB_DAY_VARIANTS}")
+    else:
+        raise ValueError(f"common_beam beam_in kind {kind!r}; 'night' or 'day'")
+    return out
+
+
+def common_beam_spec(map_cfg: dict) -> dict:
+    """The resolved ``common_beam`` of a route S map config (module docstring), defaults filled.
+
+    Args:
+        map_cfg: A route S map config with a ``common_beam`` dict.
+
+    Returns:
+        Dict with ``root``, ``beam_root`` (None if absent), ``target``, ``fwhm`` (arcmin, gauss),
+        ``band`` and ``target_array`` (band), ``lmax``, ``taper`` ((l_start, l_end) or None),
+        ``beam_in`` (dict: ``kind``, ``array`` and for day beams ``region``, ``variant``),
+        ``freq``, ``suffix`` (appended to the native tag) and ``identity`` (True if the map is
+        its own target: no reconvolution, the native file and tag).
+
+    Raises:
+        ValueError: On a missing or inconsistent key (e.g. fwhm with a band target, a taper that
+            ends above lmax, an unknown target or band).
+    """
+    cb = map_cfg.get('common_beam')
+    if not isinstance(cb, dict):
+        raise ValueError(f"common_beam must be a dict, got {cb!r}")
+    extra = set(cb) - CB_KEYS
+    if extra:
+        raise ValueError(f"common_beam {cb} has keys {sorted(extra)} that do not apply")
+    if not cb.get('root'):
+        raise ValueError(f"common_beam {cb} needs root (the folder of the reconvolved maps)")
+    target = cb.get('target')
+    if target not in CB_TARGETS:
+        raise ValueError(f"common_beam target {target!r}; one of {CB_TARGETS}")
+    freq = map_cfg['freq']
+    map_array = map_cfg['array'] if map_cfg.get('granularity') == 'array' else COADD_ARRAYS[freq]
+    spec = {'root': cb['root'], 'beam_root': cb.get('beam_root'), 'target': target, 'fwhm': None,
+            'band': None, 'target_array': None, 'freq': freq}
+    if target == 'gauss':
+        if cb.get('band') is not None:
+            raise ValueError(f"a Gaussian target takes no band: {cb}")
+        fwhm = cb.get('fwhm')
+        if isinstance(fwhm, bool) or not isinstance(fwhm, (int, float)) or not fwhm > 0:
+            raise ValueError(f"a Gaussian target needs a positive fwhm [arcmin], got {fwhm!r}")
+        spec['fwhm'] = float(fwhm)
+        suffix = f"-cb{float(fwhm):g}"
+    else:
+        if cb.get('fwhm') is not None:
+            raise ValueError(f"a band target takes no fwhm: {cb}")
+        band = cb.get('band')
+        if band not in SF_FREQS:
+            raise ValueError(f"common_beam band {band!r}; one of {SF_FREQS}")
+        spec.update(band=band, target_array=COADD_ARRAYS[band])
+        suffix = f"-cb{band}"
+    defaults = CB_DEFAULTS[target]
+    lmax = _int_key(cb.get('lmax', defaults['lmax']), 'lmax')
+    taper = cb['taper'] if 'taper' in cb else defaults['taper']
+    if taper is not None:
+        if len(taper) != 2:
+            raise ValueError(f"common_beam taper must be [l_start, l_end] or null, got {taper!r}")
+        taper = (_int_key(taper[0], 'taper start'), _int_key(taper[1], 'taper end'))
+        if not taper[0] < taper[1] <= lmax:
+            raise ValueError(f"common_beam taper {taper} must have l_start < l_end <= lmax = {lmax}")
+    if target == 'gauss':
+        # always the taper (the output beam is B_target T, not a plain Gaussian), then l_max where
+        # it is not the taper's end
+        if taper is None:
+            suffix += f"-tnone-l{lmax}"
+        else:
+            suffix += f"-t{taper[0]}-{taper[1]}" + (f"-l{lmax}" if lmax != taper[1] else '')
+    else:
+        if lmax != defaults['lmax']:
+            suffix += f"-l{lmax}"
+        if taper != defaults['taper']:
+            suffix += '-tnone' if taper is None else f"-t{taper[0]}-{taper[1]}"
+    beam_in = _beam_in(cb.get('beam_in'), map_array)
+    if beam_in['kind'] != 'night' or beam_in['array'] != map_array:
+        parts = [beam_in['kind']] + ([beam_in['array']] if beam_in['array'] != map_array else [])
+        if beam_in['kind'] == 'day':
+            parts += [beam_in['region'], beam_in['variant']]
+        suffix += '-bin-' + '-'.join(parts)
+    identity = (target == 'band' and spec['band'] == freq and taper is None and beam_in['kind'] == 'night'
+                and beam_in['array'] == spec['target_array'])
+    spec.update(lmax=lmax, taper=taper, beam_in=beam_in, suffix=suffix, identity=identity)
+    return spec
 
 
 def resolve_map(map_cfg: dict, check_exists: bool = True) -> Tuple[str, str, str]:
@@ -127,7 +282,8 @@ def resolve_map(map_cfg: dict, check_exists: bool = True) -> Tuple[str, str, str
 
     Args:
         map_cfg: Map keys (module docstring): ``route`` 'N' or 'S' with their keys and ``root``,
-            or an explicit ``path``, ``tag`` and ``unit`` ('y' or 'uK') for any other map.
+            or an explicit ``path``, ``tag`` and ``unit`` ('y' or 'uK') for any other map. A
+            route S map with ``common_beam`` resolves to the reconvolved map (common_beam_spec).
         check_exists: Raise if the file is not on disk.
 
     Returns:
@@ -155,6 +311,23 @@ def resolve_map(map_cfg: dict, check_exists: bool = True) -> Tuple[str, str, str
     if check_exists and not os.path.isfile(path):
         raise FileNotFoundError(f"map {tag}: no file {path}")
     return path, unit, tag
+
+
+def common_beam_sidecar(map_cfg: dict) -> Optional[str]:
+    """Path of the output-beam sidecar ``{tag}_beam.txt`` of a reconvolved map, None for a map
+    without ``common_beam`` or one that resolves to its native file.
+
+    The sidecar (written by make_tsz_common_beam_maps.py) has one '#' JSON line (tag, spec, the
+    effective FWHM ``fwhm_eff_arcmin``, beam files, ...), a '#' line naming the columns, then the
+    columns ell, B_out (the beam of the map, B_target T, normalised to 1 at ell = 0, without the
+    pixel window), B_in, B_target, T, F = B_out / B_in, for ell = 0..lmax.
+    """
+    if map_cfg.get('route') != 'S' or map_cfg.get('common_beam') is None:
+        return None
+    if common_beam_spec(map_cfg)['identity']:
+        return None
+    path = resolve_map(map_cfg, check_exists=False)[0]
+    return path[:-len('.fits')] + '_beam.txt'
 
 
 def map_nu_hz(map_cfg: dict) -> Optional[float]:

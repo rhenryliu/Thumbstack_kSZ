@@ -1,0 +1,52 @@
+# Common-beam validation maps (optional; make_tsz_common_beam_maps.py). The pilot maps are
+# map_srcfree, where --validate finds only residuals and clusters; these two f090 coadds keep
+# their point sources, so --validate tests the input beam (night beam on night and daynight data)
+# and the sharpening to the Gaussian 1.6' target on real bright sources. Two extra 1.8 GB maps.
+#
+#   salloc ... bash slurm/tsz_common_beam.sh configs/tsz/common_beam_validate.yaml 0 1
+#   salloc ... bash slurm/tsz_common_beam.sh -V configs/tsz/common_beam_validate.yaml 0 1
+
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+reconvolution:
+  sht_dtype: float64
+  rezero_unobserved: true
+
+map_defaults:
+  S:
+    root: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published
+    data: act-planck
+    sources: map_srcfree
+    granularity: coadd
+
+common_beam_defaults:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam
+  beam_root: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/beams
+
+maps:
+  - {route: S, time: night, freq: f090, sources: map, common_beam: {target: gauss, fwhm: 1.6}}
+  - {route: S, time: daynight, freq: f090, sources: map, common_beam: {target: gauss, fwhm: 1.6}}
+
+# --report: tapers compared for the Gaussian target; F values whose ell is listed
+report:
+  tapers: [[6400, 11400], [8400, 11400], [9400, 11400], [10000, 13000], [12000, 15000]]
+  noise_ratios: [2, 5, 10, 50]
+
+# --synthetic-report: 2-D test at 0.5' x scale (login node)
+synthetic:
+  scale: 8
+  dec_range_deg: [-30., 30.]
+  seed: 1
+
+# --validate (in a job, on written maps): bright compact sources of the native map
+validate:
+  n_sources: 300
+  min_peak_uK: 1000.
+  isolation_arcmin: 10.
+  edge_arcmin: 20.
+  stamp_arcmin: 10.
+  fit_radius_arcmin: 3.
+  bin_arcmin: 0.25
+  max_resid_frac: 0.2
+  mask: null

@@ -455,3 +455,121 @@ def test_skip_existing_and_absent_bunit(driver, tmp_path, monkeypatch):
     # the folders ThumbStack and Catalog would race on are made before them
     assert (tmp_path / 'out' / 'cwd' / 'figures' / 'thumbstack' / 'TOY' / 'tests').is_dir()
     assert (tmp_path / 'out' / 'figs' / 'TOY').is_dir()
+
+
+##################################################################################
+# common-beam maps (route S key common_beam; make_tsz_common_beam_maps.py writes them)
+
+CBROOT = '/scratch/cb'
+S_DN = {'route': 'S', 'root': SROOT, 'data': 'act-planck', 'time': 'daynight', 'sources': 'map_srcfree',
+        'granularity': 'coadd'}
+CB_TAGS = [
+    ('f090', {'target': 'gauss', 'fwhm': 1.6}, 'sf-actplanck-daynight-f090-srcfree-coadd-cb1.6-t8400-11400'),
+    ('f220', {'target': 'gauss', 'fwhm': 1.6, 'lmax': 11400, 'taper': [8400, 11400]},
+     'sf-actplanck-daynight-f220-srcfree-coadd-cb1.6-t8400-11400'),           # the defaults, written out
+    ('f150', {'target': 'band', 'band': 'f090'}, 'sf-actplanck-daynight-f150-srcfree-coadd-cbf090'),
+    ('f150', {'target': 'gauss', 'fwhm': 2}, 'sf-actplanck-daynight-f150-srcfree-coadd-cb2-t8400-11400'),
+    ('f150', {'target': 'gauss', 'fwhm': 1.6, 'lmax': 12000},
+     'sf-actplanck-daynight-f150-srcfree-coadd-cb1.6-t8400-11400-l12000'),     # l_max beyond the taper end
+    ('f090', {'target': 'gauss', 'fwhm': 1.6, 'lmax': 13000, 'taper': [10000, 13000]},
+     'sf-actplanck-daynight-f090-srcfree-coadd-cb1.6-t10000-13000'),
+    ('f090', {'target': 'gauss', 'fwhm': 1.6, 'taper': None},
+     'sf-actplanck-daynight-f090-srcfree-coadd-cb1.6-tnone-l11400'),
+    ('f220', {'target': 'band', 'band': 'f090', 'lmax': 11400}, 'sf-actplanck-daynight-f220-srcfree-coadd-cbf090-l11400'),
+    ('f090', {'target': 'band', 'band': 'f090', 'taper': [100, 200]},
+     'sf-actplanck-daynight-f090-srcfree-coadd-cbf090-t100-200'),            # a taper: not the native map
+    ('f150', {'target': 'gauss', 'fwhm': 1.6, 'beam_in': {'kind': 'day', 'region': 'daywide'}},
+     'sf-actplanck-daynight-f150-srcfree-coadd-cb1.6-t8400-11400-bin-day-daywide-ratio'),
+    ('f150', {'target': 'gauss', 'fwhm': 1.6, 'beam_in': {'kind': 'night', 'array': 'pa6'}},
+     'sf-actplanck-daynight-f150-srcfree-coadd-cb1.6-t8400-11400-bin-night-pa6'),
+    ('f150', {'target': 'gauss', 'fwhm': 1.6, 'beam_in': 'night'},
+     'sf-actplanck-daynight-f150-srcfree-coadd-cb1.6-t8400-11400'),
+]
+
+
+@pytest.mark.parametrize('freq, cbk, tag', CB_TAGS)
+def test_common_beam_tags_and_paths(freq, cbk, tag):
+    m = dict(S_DN, freq=freq, common_beam=dict(cbk, root=CBROOT, beam_root='/b'))
+    assert tsz_maps.resolve_map(m, check_exists=False) == (os.path.join(CBROOT, tag + '.fits'), 'uK', tag)
+    assert not tsz_maps.common_beam_spec(m)['identity']
+    assert tsz_maps.common_beam_sidecar(m) == os.path.join(CBROOT, tag + '_beam.txt')
+    if cbk['target'] == 'gauss':        # no Gaussian-target tag reads as a plain Gaussian beam
+        assert '-t' in tag.split('-cb')[1]
+
+
+def test_common_beam_identity_is_the_native_map():
+    """f090 to the f090 beam without a taper is f090 left as is: the native file and tag."""
+    native = tsz_maps.resolve_map(dict(S_DN, freq='f090'), check_exists=False)
+    for cbk in ({'target': 'band', 'band': 'f090'}, {'target': 'band', 'band': 'f090', 'lmax': 9000}):
+        m = dict(S_DN, freq='f090', common_beam=dict(cbk, root=CBROOT))
+        assert tsz_maps.common_beam_spec(m)['identity']
+        assert tsz_maps.resolve_map(m, check_exists=False) == native
+        assert tsz_maps.common_beam_sidecar(m) is None
+    # a per-array pa6 map is not the pa5 coadd beam: reconvolved
+    arr = {'route': 'S', 'root': SROOT, 'data': 'act', 'time': 'night', 'freq': 'f090', 'sources': 'map',
+           'granularity': 'array', 'array': 'pa6', 'common_beam': {'root': CBROOT, 'target': 'band', 'band': 'f090'}}
+    assert tsz_maps.resolve_map(arr, check_exists=False)[2] == 'sf-act-night-f090-map-pa6-cbf090'
+    assert tsz_maps.common_beam_spec(arr)['beam_in'] == {'kind': 'night', 'array': 'pa6'}
+
+
+@pytest.mark.parametrize('keys', PILOT_S + ALT_S)
+def test_common_beam_absent_or_null_unchanged(keys):
+    k, fname, tag = keys
+    got = tsz_maps.resolve_map(dict(k, route='S', root=SROOT), check_exists=False)
+    assert tsz_maps.resolve_map(dict(k, route='S', root=SROOT, common_beam=None), check_exists=False) == got
+    assert tsz_maps.common_beam_sidecar(dict(k, route='S', root=SROOT)) is None
+    assert got == (os.path.join(SROOT, fname), 'uK', tag)
+
+
+@pytest.mark.parametrize('cbk', [
+    {'target': 'gauss'},                                             # no fwhm
+    {'target': 'gauss', 'fwhm': -1.},
+    {'target': 'gauss', 'fwhm': 1.6, 'band': 'f090'},                # band with a Gaussian
+    {'target': 'band', 'band': 'f090', 'fwhm': 1.6},                 # fwhm with a band
+    {'target': 'band', 'band': 'f145'},
+    {'target': 'airy', 'fwhm': 1.6},
+    {'target': 'gauss', 'fwhm': 1.6, 'lmax': 10000},                 # default taper ends at 11400 > lmax
+    {'target': 'gauss', 'fwhm': 1.6, 'taper': [9000, 9000]},
+    {'target': 'gauss', 'fwhm': 1.6, 'taper': [9000]},
+    {'target': 'gauss', 'fwhm': 1.6, 'lmax': 1.5e4 + 0.5},
+    {'target': 'gauss', 'fwhm': 1.6, 'lmax': 0},
+    {'target': 'gauss', 'fwhm': 1.6, 'beam_in': {'kind': 'day'}},    # no region
+    {'target': 'gauss', 'fwhm': 1.6, 'beam_in': {'kind': 'day', 'region': 'daywide', 'variant': 'raw'}},
+    {'target': 'gauss', 'fwhm': 1.6, 'beam_in': {'kind': 'night', 'region': 'daywide'}},
+    {'target': 'gauss', 'fwhm': 1.6, 'beam_in': {'kind': 'evening'}},
+    {'target': 'gauss', 'fwhm': 1.6, 'beam_in': {'array': 'pa7'}},
+    {'target': 'gauss', 'fwhm': 1.6, 'beam': 'night'},               # unknown key
+    {'target': 'gauss', 'fwhm': 1.6, 'root': None},                  # no output folder
+])
+def test_common_beam_inconsistent_keys_raise(cbk):
+    cbk = dict({'root': CBROOT}, **cbk)
+    with pytest.raises(ValueError):
+        tsz_maps.resolve_map(dict(S_DN, freq='f150', common_beam=cbk), check_exists=False)
+
+
+def test_common_beam_not_on_route_n_and_missing_file():
+    with pytest.raises(ValueError, match='do not apply'):
+        tsz_maps.resolve_map({'route': 'N', 'root': NROOT, 'deproj': 'none',
+                              'common_beam': {'root': CBROOT, 'target': 'gauss', 'fwhm': 1.6}}, check_exists=False)
+    with pytest.raises(FileNotFoundError):     # not made yet
+        tsz_maps.resolve_map(dict(S_DN, freq='f150', common_beam={'root': '/nonexistent', 'target': 'gauss', 'fwhm': 1.6}))
+
+
+def test_driver_plan_with_common_beam_maps(driver, tmp_path, capsys):
+    """map_defaults can carry common_beam; the driver resolves the reconvolved maps (and reports
+    them MISSING before they are made) and the native f090 of the f090-beam variant."""
+    cfg = write_inputs(tmp_path, {'gauss': (gaussian_map(50.), 'uK', 'uK')})
+    cb = {'root': str(tmp_path / 'cb'), 'target': 'band', 'band': 'f090'}
+    cfg['map_defaults'] = {'S': dict(S_DN, common_beam=cb)}
+    cfg['maps'] = [{'route': 'S', 'freq': f} for f in ('f090', 'f150', 'f220')]
+    cfg = driver.check_config(cfg)
+    plan = driver.build_plan(cfg)
+    assert [e['map_tag'] for e in plan] == ['sf-actplanck-daynight-f090-srcfree-coadd',
+                                            'sf-actplanck-daynight-f150-srcfree-coadd-cbf090',
+                                            'sf-actplanck-daynight-f220-srcfree-coadd-cbf090']
+    assert plan[1]['map_path'] == str(tmp_path / 'cb' / 'sf-actplanck-daynight-f150-srcfree-coadd-cbf090.fits')
+    assert plan[1]['out_dir'] == tsz_maps.output_dir(cfg['output']['root'], 'DSigma_lensing', plan[1]['map_tag'],
+                                                     'ones', 'data', 'full', 'cut')
+    assert driver.print_plan(cfg, plan) >= 2
+    out = capsys.readouterr().out
+    assert '[MISSING] map sf-actplanck-daynight-f150-srcfree-coadd-cbf090' in out
