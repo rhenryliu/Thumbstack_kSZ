@@ -1,8 +1,8 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-10, Phase 1 data filtering done;
-**the Phase 1 random-position filtering is running.***
+to resume from this file alone. Last update: 2026-11-10, all Phase 1 filtering done;
+**the Phase 1 stacks and summary are running.***
 
 ## Scope
 
@@ -96,35 +96,24 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 
 ## Running
 
-- **Phase 1 random-position filtering.** Job **61098529** (interactive, 4 nodes, `-t 01:40:00`), log
-  `/pscratch/sd/r/rhliu/logs/tsz-phase1-random-20261110-100907.log`, per-map logs
-  `tsz_filter_phase1_random_{LRG,BGS}_map{0..27}_61098529.log`: `configs/tsz/phase1_random_LRG.yaml`
-  and `phase1_random_BGS.yaml`, 28 maps each, `-s`. The launcher first draws the random catalogues
-  of LRG bins 2–4 into `$TSZ/catalogues/random-s1/`. Rerun the same lines if it dies part-way:
-  `salloc -q interactive -C cpu -N 4 -t 01:40:00 -A desi -J tsz-phase1-random bash -c "(bash slurm/tsz_pilot_filter.sh -k 8 -c 64 -m 100 -s configs/tsz/phase1_random_LRG.yaml 0 .. 27) & (bash slurm/tsz_pilot_filter.sh -k 8 -c 64 -m 100 -s configs/tsz/phase1_random_BGS.yaml 0 .. 27) & wait"`
+- **Phase 1 stacks and summary.** Job **61108180** (interactive, 1 node, `-t 01:35:00`), launcher
+  `desi/spec_Y3/slurm/tsz_phase1_stack.sh`, log `/pscratch/sd/r/rhliu/logs/tsz-phase1-stack-20261110-135341.log`, per-step logs
+  `/pscratch/sd/r/rhliu/logs/tsz_phase1_*_61108180.log`. Outputs: `$TSZ/stacks/phase1_*`,
+  `$TSZ/phase1/summary/`. Every step can be rerun on its own (commands in the launcher).
 
 Finished since the last update:
 
-- **Phase 1 data filtering:** job 61094823, COMPLETED 0:0, 1 h 15 min 23 s on 4 nodes; 98 LRG and
-  14 BGS catalogue runs; all five samples now have the 28 maps at data positions.
-- **Common-beam validation explained** (`3eca342`): flux conserved to 0.3% by aperture photometry;
-  the 0.957 was the fit absorbing a non-flat background around faint peaks. Output beam matches
-  the sidecar to 1–3% of the peak. Daynight and night f090 source profiles agree to 0.4% in the
-  core, so approximation A1 holds at f090.
-- **Phase 1 stack configs, per-variant fits, random-corrected selections, summary** (`07b47cf`),
-  reviewed; suite at 199 passed.
+- **Phase 1 random-position filtering:** job 61098529, COMPLETED 0:0, 1 h 20 min 22 s on 4 nodes;
+  104 LRG and 20 BGS runs; every sample has the 28 maps at `random-s1` (140 files).
+- **Selection files for the random catalogues of LRG bins 2–4** (`3c2b391`): 116 LRG selections,
+  `n_keep` of the 77 existing ones unchanged; the radio-clean 1′ cut keeps 95.5% of random
+  positions in every bin.
 
 ## Next
 
-1. Selection files for the new random catalogues of LRG bins 2–4, on a login node:
-   `python desi/spec_Y3/tsz_selections.py -p desi/spec_Y3/configs/tsz/selections_LRG.yaml`
-   (rewrites all LRG selections; `n_keep` of the existing ones must be unchanged against
-   `$TSZ/selections/summary/selections_LRG.csv`).
-2. Phase 1 stacks and summary in one allocation:
-   `salloc -q interactive -C cpu -N 1 -t 01:20:00 -A desi -J tsz-phase1-stack bash desi/spec_Y3/slurm/tsz_phase1_stack.sh > LOG 2>&1`
-   (configs `configs/tsz/stack_phase1_{sample}.yaml`, `stack_phase1_sel_{sample}.yaml`,
-   `stack_phase1_summary.yaml`; outputs `$TSZ/stacks/phase1_*`, `$TSZ/phase1/summary/`).
-3. Write `docs/tsz_phase1_results.md` from the summary tables; final report.
+1. Check every step's log and exit code; read `$TSZ/phase1/summary/`.
+2. Write `docs/tsz_phase1_results.md` from the summary tables; update the decision log; final
+   report to the user.
 
 **Job cap:** lifted by the user for this session on 2026-11-10 ("the cap doesn't apply for this
 session"). The other job rules stand: interactive first, one interactive slot, allocations under
@@ -165,7 +154,8 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 | 61088666 | common-beam smoke test (one map) | COMPLETED 0:0, 00:00:41 |
 | 61088773 | common-beam maps (9 + 2) and bright-source validation | COMPLETED 0:0, 00:03:04 |
 | 61094823 | Phase 1 data filtering, LRG bins 1–4 and BGS, 4 nodes | COMPLETED 0:0, 01:15:23 |
-| 61098529 | Phase 1 random-position filtering, 4 nodes | running |
+| 61098529 | Phase 1 random-position filtering, 4 nodes | COMPLETED 0:0, 01:20:22 |
+| 61108180 | Phase 1 stacks and summary | running |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -187,6 +177,8 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 - `60f8945` status update
 - `3eca342` Make the common-beam bright-source validation robust to non-flat backgrounds
 - `07b47cf` Add the Phase 1 stack configs, per-variant fits, random-corrected selections and the summary tables
+- `2e9c4b7` status update
+- `3c2b391` List the Phase 1 random catalogues of LRG bins 2-4 in the selections config
 
 ## Commits on `tsz` (SimulationStacker)
 
