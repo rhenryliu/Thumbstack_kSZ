@@ -1,0 +1,96 @@
+# tSZ pilot (Phase 0b), offline stacking and SED fits: DESIY3_BGS (all z) with the v2 filter
+# (option C, DSigma_lensing), the kSZ mask, 5 route-N NILC y maps and 3 route-S ACT+Planck daynight
+# srcfree coadds, data and random positions, with and without ThumbStack's outlier cut.
+# Run from desi/spec_Y3/ in rhliu_tSZ:
+#   python tsz_stack.py -p configs/tsz/stack_pilot_BGS.yaml [--nproc P] [--dry-run]
+#   python tsz_pilot_summary.py -p configs/tsz/stack_pilot_BGS.yaml
+stack_tag: 'pilot_BGS_DSigma_lensing'
+
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'   # every write must lie strictly inside
+
+paths:
+  tsz_root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  # per-object filtering written by make_tsz_stacks_yaml.py (design: "Map tags and output layout")
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/pilot/{stack_tag}'
+
+data:
+  filterType: 'DSigma_lensing'
+  mask_tag: 'kszmask'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names: ['DESIY3_BGS']
+  positions: ['data', 'random-s1']   # the first entry fits the jackknife patches used by all
+  differences: [['data', 'random-s1']]
+  # ThumbStack .txt catalogues (RA, Dec for the jackknife; Z, Mvir for the cuts). A missing entry
+  # falls back to the catalogue_file in the filtering's meta.
+  catalogue:
+    data: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/{cat_name}/catalog_{field}_{filter_cut}.txt'
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns: {ra: 0, dec: 1, z: 2, mvir: 20}   # catalog.py's loader
+
+maps:   # tags as built by tsz_maps.resolve_map; unit = map unit of filtmap
+  - {tag: 'nilc-fid', route: 'N', unit: 'y'}
+  - {tag: 'nilc-cib_b1.6_T10.7', route: 'N', unit: 'y'}
+  - {tag: 'nilc-cib_b1.6_T24.0', route: 'N', unit: 'y'}
+  - {tag: 'nilc-cib-dbeta_b1.6_T10.7', route: 'N', unit: 'y'}
+  - {tag: 'nilc-cib-dbeta_b1.6_T24.0', route: 'N', unit: 'y'}
+  - {tag: 'sf-actplanck-daynight-f090-srcfree-coadd', route: 'S', unit: 'uK', band: 'f090'}
+  - {tag: 'sf-actplanck-daynight-f150-srcfree-coadd', route: 'S', unit: 'uK', band: 'f150'}
+  - {tag: 'sf-actplanck-daynight-f220-srcfree-coadd', route: 'S', unit: 'uK', band: 'f220'}
+
+selection:   # ThumbStack.catalogMask as called by computeStackedProfile (mMin = 0, mMax = inf)
+  mvir_range: [0., .inf]
+  z_range: [0., 100.]
+  outlier: ['none', 'thumbstack']
+  multi_map: ['per_map', 'union']   # how the outlier cut combines across maps
+  drop_nonfinite: true   # drop rows with a non-finite filter value (false: literal catalogMask)
+
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8      # resamples per matrix product; results do not depend on nproc
+  nproc: 1           # overridden by --nproc
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: 'kmeans'   # or 'healpix' (with nside; data positions only)
+    n_patch: 100
+    seed: 1
+    n_iter: 50
+    n_sample: 200000
+
+sed:   # tsz_sed.py, used by tsz_pilot_summary.py on the route-S maps
+  constants: 'codata'
+  dust_convention: 'eq13'
+  nu_ref_ghz: 220.
+  coefficient_sets: ['nominal', 'nilc_nominal', 'passband']
+  nominal_ghz: {f090: 90., f150: 150., f220: 220.}
+  nilc_nominal_ghz: {f090: 93., f150: 148., f220: 225.}
+  passband_dir: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed'
+  passband_arrays: {f090: 'pa5', f150: 'pa5', f220: 'pa4'}   # decision A2
+  passband_convention: 'rj'
+  T_d_grid: [10.7, 20., 24.]
+  covariance: 'boot'   # 'boot' or 'jk'
+  hartlap: true
+  level0:
+    r_min: 3.
+    covariance: ['joint', 'independent']
+    beta_grid: {start: 0.01, stop: 10., step: 0.01}
+  level1:
+    r_min: 0.
+    beta_grid: {start: 0.5, stop: 3.5, step: 0.01}
+
+summary:
+  positions: ['data', 'random-s1']
+  raw_y_coefficients: 'nominal'   # coefficient set for the "raw y" of the three bands
+  route_n_reference: 'nilc-cib_b1.6_T10.7'   # route-N map compared with the level 1 y
+  # Optional CAP cross-check (a diskring stack against published profiles); omitted = skipped.
+  # cap_comparison:
+  #   stack_npz: '{tsz_root}/stacks/pilot_BGS_diskring/DESIY3_BGS_data_none.npz'
+  #   map_tag: 'nilc-fid'
+  #   reference_csv: '/path/to/published_cap_profile.csv'
+  #   columns: {radius: 'RApArcmin', value: 'value', error: 'error'}
+  #   scale: 1.   # multiplies the stack (e.g. sr -> arcmin^2 conversion) to match the reference
