@@ -1,16 +1,21 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-10. **Phase 0 is complete and waiting for
-review; nothing is running.***
+to resume from this file alone. Last update: 2026-11-10, Phase 0 complete; **decision tests T7–T9
+and T15 and the Phase 1 build are running.***
 
-## Scope of the run that just finished
+## Scope
 
-Delegated, unattended. Phase 0 of `docs/tsz_plan.md` only (0a: mean-ΔT restack of the hILC
-filtering; 0b: the pilot on route N and route S), plus the simulation units test of Phase 2. The
-stop conditions (Gaussian known-answer test, random-position null, pytest suites, non-empty diff to
-existing files) were not triggered. **Phase 1 and anything in `docs/tsz_decision_tests.md` beyond
-T1–T6 need the user's go-ahead.**
+Phase 0 is complete (`docs/tsz_pilot_results.md`). On 2026-11-10 the user approved: decision tests
+T7, T8 and T9; downloading NVSS for the radio split (T15; the catalogue choice may be revisited);
+and Phase 1 of `docs/tsz_plan.md`. The run continues under the rules of the delegated Phase 0 run
+(this is the session's assumption: the user gave the go-ahead without restating the mode). Stop
+early only if a check fails that cannot be explained: a Gaussian known-answer test, a
+random-position null, the pytest suites, or a non-empty diff to existing files.
+
+The pilot defaults are still pilot defaults: in Phase 1 the cheap alternatives are run alongside
+them, not chosen between. Design given to the Phase 1 builders:
+`/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/tsz/design_phase1.md`.
 
 ## Read these first
 
@@ -91,17 +96,35 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 
 ## Running
 
-- Nothing.
+- **T7/T8/T9 filtering.** One interactive allocation (job name `tsz-T7T8T9`, `-t 01:35:00`), log
+  `/pscratch/sd/r/rhliu/logs/tsz-tests-T7T8T9-*.log` (job ID on its "Granted" line): the nine
+  alternative single-frequency coadds of `configs/tsz/tests_T7T8T9_{LRG_z1,BGS}.yaml` at data
+  positions. Rerun the same launcher lines with `-s` if it dies part-way.
+- **Phase 1 build** (three Opus subagents, login node only, no jobs):
+  - `p1-selections`: NVSS download to `$TSZ/external/nvss/`, `desi/spec_Y3/tsz_radio.py`,
+    `tsz_selections.py`, `configs/tsz/selections_*.yaml`, selection files under `$TSZ/selections/`
+  - `pilot-stack` (component K): `selection.extra` in `tsz_stack.py`, new `tsz_compare.py`,
+    point-source nulling, `configs/tsz/stack_tests_{T7T8T9,T15}_*.yaml`
+  - `p1-commonbeam`: `desi/spec_Y3/make_tsz_common_beam_maps.py`, `slurm/tsz_common_beam.sh`,
+    `configs/tsz/common_beam_*.yaml`, the `common_beam` key in `tsz_maps.py`
 
-## Next (all need the user's go-ahead)
+## Next
 
-1. Choose which decision tests to run. The results point to T7 (`map` against `map_srcfree`), T8
-   (night-only coadds, which also settles the beam question), T9 (ACT only) and T15 (radio split,
-   needs a catalogue download) first, and T16 (common beam) before any inner bin of route S is
-   used. T7–T9 together are about 50 node-minutes and one allocation.
-2. Phase 1 of the plan (all samples, both routes) once the defaults are informed.
-3. Optional: the old photometric pz1 catalogue through the new driver on the DR6.02 and internal y
-   maps, to explain the 15–25% CAP amplitude difference from 2502.08850.
+1. Review and commit the three builds (orchestrator read + code-reviewer per unit).
+2. T7–T9: stack the twelve single-frequency maps per sample and run `tsz_compare.py`; T15: stack
+   the full sample against the radio selections. Results into `docs/tsz_decision_tests.md`.
+3. Common-beam maps: one-map smoke test in a job, then the production set (T16).
+4. Phase 1 filtering: `DESIY3_LRG_z1..z4` and `DESIY3_BGS` on the full map set (route N: the
+   pilot's five maps plus β = 1.2 and 1.8 at 10.7 K for `cib` and `cib-dbeta`; route S: the
+   default trio and the T7–T9 alternatives that the tests do not show to be equivalent, native and
+   common beam), data and random positions. About 9.6 node-minutes per map for the five samples.
+5. Phase 1 stacks: full samples, NGC/SGC, DES/non-DES, stellar-mass bins, radio selections;
+   nulling; SED fits per variant. Write `docs/tsz_phase1_results.md`.
+
+**Job cap:** this session has used 6 of its 10 jobs (five in Phase 0 plus the T7–T9 filtering).
+Phase 1 needs about six more (common-beam smoke and production, two or three filtering
+allocations, stacks). The user has been asked to raise the cap; do not submit an eleventh job
+without that.
 
 ## Open issues
 
@@ -122,7 +145,7 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 
 ## Blocked (needs the user)
 
-- Nothing was blocked on a permission. Decisions needed: see "Next".
+- The session job cap (10): four submissions left; Phase 1 needs about six. Asked on 2026-11-10.
 
 ## Jobs (all interactive QOS, 1 node, account `desi`)
 
@@ -133,6 +156,7 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 | 61077614 | BGS filtering (data, random) | COMPLETED 0:0, 00:57:01 |
 | 61079144 | remaining randoms, stacks, summaries, Phase 0a | COMPLETED 0:0, 01:07:18 |
 | 61080944 | CAP cross-check stack and summary | COMPLETED 0:0, 00:01:05 |
+| 61084954 | T7/T8/T9 filtering, LRG bin 1 and BGS | running |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -142,7 +166,8 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 - `738ef94` Add the day-against-night beam check of the v2 filter's point-source response
 - `33f614b` Update the tSZ status: build, smoke test and LRG filtering done
 - `032f6a2` Add the deprojected y maps to the random-position configs and the pilot's finishing launcher
-- (last) the pilot results, the CAP cross-check config, the decision-test results and this file
+- `960ef3d` Add the tSZ pilot results, the CAP cross-check config and the decision-test results
+- `10ed0c9` Add the filtering configs of decision tests T7, T8 and T9
 
 ## Commits on `tsz` (SimulationStacker)
 
