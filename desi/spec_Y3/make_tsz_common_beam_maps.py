@@ -91,7 +91,7 @@ DEFAULT_REPORT = {'tapers': [[6400, 11400], [8400, 11400], [9400, 11400], [10000
                   'noise_ratios': [2, 5, 10, 50]}
 DEFAULT_SYNTH = {'scale': 8, 'dec_range_deg': [-30., 30.], 'seed': 1}
 DEFAULT_VALIDATE = {'n_sources': 300, 'min_peak_uK': 1000., 'isolation_arcmin': 10., 'edge_arcmin': 20.,
-                    'stamp_arcmin': 10., 'fit_radius_arcmin': 3., 'bin_arcmin': 0.25, 'max_resid_frac': 0.2,
+                    'stamp_arcmin': 12., 'annulus_arcmin': [10., 12.], 'aperture_arcmin': [2., 4., 6., 8.], 'fit_radius_arcmin': 3., 'bin_arcmin': 0.25, 'max_resid_frac': 0.2,
                     'mask': None}
 
 
@@ -873,6 +873,14 @@ def validate(entry: dict, cfg: dict, in_map=None, out_map=None, write: bool = Tr
     output map at the same centre. Profiles in bin_arcmin annuli are divided by the native flux.
     Expected: native profile = B_in model (tests the input beam, e.g. night beam on a daynight
     coadd), output profile = B_out model (tests the reconvolution), flux ratio out / in = 1.
+
+    The fitted amplitudes are biased by a local background that is not flat within the fit radius
+    (peaks selected on a positive background, mostly the faint ones: on the DR6 f090 `map` coadds
+    the fit ratio is 0.91 in the faintest quartile and 0.99-1.00 in the brightest half). So also:
+    aperture fluxes within aperture_arcmin with the median of annulus_arcmin as background, whose
+    ratio out / in is compared, per source, with the same estimator applied to B_out and B_in sampled
+    on the same pixels (B_out has no wings, B_in has), profiles with that background (for all sources and the brighter half), and the fit
+    ratio per flux quartile. Fluxes in map units x arcmin^2.
     """
     from scipy.optimize import least_squares
     vcfg = section(cfg, 'validate', DEFAULT_VALIDATE)
@@ -895,6 +903,10 @@ def validate(entry: dict, cfg: dict, in_map=None, out_map=None, write: bool = Tr
         mk = drv.read_mask(vcfg['mask']['path'])
         valid = np.asarray(mk) >= vcfg['mask']['min']
     iy, ix = find_sources(in_map, vcfg, valid)
+    ann = vcfg['annulus_arcmin']
+    if ann[1] > vcfg['stamp_arcmin']:
+        raise ValueError(f"annulus {ann} beyond the stamp ({vcfg['stamp_arcmin']}')")
+    R_ap = np.asarray(vcfg['aperture_arcmin'], dtype=float)
     edges = np.arange(0., vcfg['stamp_arcmin'] + 1e-9, vcfg['bin_arcmin'])
     nb = len(edges) - 1
     hy = int(np.ceil(vcfg['stamp_arcmin'] / pix)) + 1
@@ -931,18 +943,40 @@ def validate(entry: dict, cfg: dict, in_map=None, out_map=None, write: bool = Tr
         which = np.digitize(d.ravel(), edges) - 1
         ok = (which >= 0) & (which < nb)
         cnt = np.bincount(which[ok], minlength=nb)
+        in_ann = (d > ann[0]) & (d < ann[1])
+        bkg_in, bkg_out = float(np.median(s_in[in_ann])), float(np.median(s_out[in_ann]))
+        area = pix**2 * np.cos(dec) * np.ones_like(d)                  # arcmin^2 per pixel
+        def aperture(m):  # the same estimator for data and for the models sampled on these pixels
+            return np.array([np.sum(((m - np.median(m[in_ann])) * area)[d < R]) for R in R_ap])
+        ap_in, ap_out = aperture(s_in), aperture(s_out)
+        ap_model = aperture(np.interp(d, r_mod, prof_out)) / aperture(np.interp(d, r_mod, prof_in))
         row = dict(iy=int(y), ix=int(x), dec=float(np.rad2deg(d0)), ra=float(np.rad2deg(r0)), flux_in=float(amp),
-                   flux_out=float(amp_out), offset_in=float(c_in), offset_out=float(c_out), resid_frac=float(frac))
+                   flux_out=float(amp_out), offset_in=float(c_in), offset_out=float(c_out), resid_frac=float(frac),
+                   ap_in=ap_in, ap_out=ap_out, ap_model=ap_model)
         for name, arr in (('prof_in', (s_in - c_in) / amp), ('prof_out', (s_out - c_out) / amp),
+                          ('prof_in_ann', (s_in - bkg_in) / amp), ('prof_out_ann', (s_out - bkg_out) / amp),
                           ('model_in', np.interp(d, r_mod, prof_in)), ('model_out', g_out)):
             row[name] = np.bincount(which[ok], weights=arr.ravel()[ok], minlength=nb) / np.maximum(cnt, 1)
         rows_out.append(row)
     keep = [r for r in rows_out if r['resid_frac'] <= vcfg['max_resid_frac']]
-    res = dict(n_found=int(len(iy)), n_fitted=len(rows_out), n_kept=len(keep), edges=edges, vcfg=vcfg)
+    res = dict(n_found=int(len(iy)), n_fitted=len(rows_out), n_kept=len(keep), edges=edges, vcfg=vcfg,
+               aperture_arcmin=R_ap)
     if keep:
-        stack = {k: np.array([r[k] for r in keep]) for k in ('prof_in', 'prof_out', 'model_in', 'model_out')}
+        names = ('prof_in', 'prof_out', 'model_in', 'model_out', 'prof_in_ann', 'prof_out_ann')
+        stack = {k: np.array([r[k] for r in keep]) for k in names}
         ratio = np.array([r['flux_out'] / r['flux_in'] for r in keep])
+        flux = np.array([r['flux_in'] for r in keep])
+        bright = flux > np.median(flux)
+        q = np.quantile(flux, [0., .25, .5, .75, 1.])
         res.update({f"median_{k}": np.median(v, axis=0) for k, v in stack.items()})
+        res.update({f"bright_median_{k}": np.median(v[bright], axis=0) for k, v in stack.items()})
+        ap_ratio = np.array([r['ap_out'] / r['ap_in'] for r in keep])
+        res.update(ap_in=np.array([r['ap_in'] for r in keep]), ap_out=np.array([r['ap_out'] for r in keep]),
+                   ap_ratio_median=np.median(ap_ratio, axis=0),
+                   model_ap_ratio=np.median([r['ap_model'] for r in keep], axis=0),
+                   ap_ratio_over_model_median=np.median(ap_ratio / np.array([r['ap_model'] for r in keep]), axis=0),
+                   fit_ratio_quartiles=np.array([np.median(ratio[(flux >= q[j]) & (flux <= q[j + 1])])
+                                                 for j in range(4)]))
         res.update(flux_ratio_median=float(np.median(ratio)), flux_ratio_mad=float(np.median(np.abs(ratio - np.median(ratio)))),
                    flux_in=np.array([r['flux_in'] for r in keep]), flux_ratio=ratio,
                    dec=np.array([r['dec'] for r in keep]), ra=np.array([r['ra'] for r in keep]),
@@ -962,12 +996,25 @@ def _write_validation(entry: dict, cfg: dict, res: dict) -> None:
              f"{res['n_found']} peaks found, {res['n_fitted']} fitted, {res['n_kept']} kept (fit residual rms "
              f"<= max_resid_frac of the peak)\n"]
     if res['n_kept']:
-        lines.append(f"flux out / in: median {res['flux_ratio_median']:.4f}, MAD {res['flux_ratio_mad']:.4f} (expected 1)\n")
-        lines.append("| r ['] | native / flux | B_in model | output / native flux | B_out model |\n|---|---|---|---|---|")
+        lines.append(f"fitted flux out / in: median {res['flux_ratio_median']:.4f}, MAD {res['flux_ratio_mad']:.4f}; "
+                     f"per flux quartile (faint to bright) " + ', '.join(f"{v:.4f}" for v in res['fit_ratio_quartiles'])
+                     + " (biased low by a local background; read the aperture ratios)\n")
+        lines.append("aperture flux out / in, background = median of the annulus "
+                     f"{res['vcfg']['annulus_arcmin']}': " + ', '.join(
+                         f"R = {R:g}': {v:.4f} (models {m:.4f}; per-source data / model {q:.4f})" for R, v, m, q in
+                         zip(res['aperture_arcmin'], res['ap_ratio_median'], res['model_ap_ratio'],
+                             res['ap_ratio_over_model_median']))
+                     + " (models: the same estimator on B_in and B_out sampled on each stamp; expected 1 per source)\n")
+        lines.append("Profiles / native fitted flux [arcmin^-2]; models include the pixel window. 'c': fitted offset as "
+                     "background; 'ann': annulus background; 'bright': the brighter half.\n")
+        lines.append("| r ['] | native c | native ann | native ann bright | B_in model | output c | output ann | "
+                     "output ann bright | B_out model |\n|---|---|---|---|---|---|---|---|---|")
         e = res['edges']
         for i in range(len(e) - 1):
-            lines.append(f"| {e[i]:.2f}-{e[i + 1]:.2f} | {res['median_prof_in'][i]:.4g} | {res['median_model_in'][i]:.4g} | "
-                         f"{res['median_prof_out'][i]:.4g} | {res['median_model_out'][i]:.4g} |")
+            lines.append(f"| {e[i]:.2f}-{e[i + 1]:.2f} | {res['median_prof_in'][i]:.4g} | {res['median_prof_in_ann'][i]:.4g} | "
+                         f"{res['bright_median_prof_in_ann'][i]:.4g} | {res['median_model_in'][i]:.4g} | "
+                         f"{res['median_prof_out'][i]:.4g} | {res['median_prof_out_ann'][i]:.4g} | "
+                         f"{res['bright_median_prof_out_ann'][i]:.4g} | {res['median_model_out'][i]:.4g} |")
     text = '\n'.join(lines) + '\n'
     print(text)
     arrays = {k: (np.array(json.dumps(v)) if isinstance(v, dict) else v) for k, v in res.items()}

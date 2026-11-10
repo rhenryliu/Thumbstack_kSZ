@@ -45,7 +45,9 @@ validate:
   min_peak_uK: 1000.
   isolation_arcmin: 10.
   edge_arcmin: 20.
-  stamp_arcmin: 10.
+  stamp_arcmin: 12.
+  annulus_arcmin: [10., 12.]
+  aperture_arcmin: [2., 4., 6., 8.]
   fit_radius_arcmin: 3.
   bin_arcmin: 0.25
   max_resid_frac: 0.2

@@ -317,7 +317,8 @@ def synthetic_inputs(tmp_path, with_zero_hole=True):
                     {'route': 'S', 'freq': 'f090', 'common_beam': {'target': 'band', 'band': 'f090', 'taper': None,
                                                                    'lmax': 2000}}],
            'validate': {'n_sources': 10, 'min_peak_uK': 50., 'isolation_arcmin': 60., 'edge_arcmin': 80.,
-                        'stamp_arcmin': 60., 'fit_radius_arcmin': 20., 'bin_arcmin': 4., 'max_resid_frac': 0.2,
+                        'stamp_arcmin': 64., 'annulus_arcmin': [52., 64.], 'aperture_arcmin': [16., 32., 48.],
+                        'fit_radius_arcmin': 20., 'bin_arcmin': 4., 'max_resid_frac': 0.2,
                         'mask': None}}
     cfg_path = str(tmp_path / 'cb.yaml')
     with open(cfg_path, 'w') as f:
@@ -388,5 +389,7 @@ def test_validation_mode_on_synthetic_sources(tmp_path):
     for a, b in (('median_prof_in', 'median_model_in'), ('median_prof_out', 'median_model_out')):
         diff = np.abs(res[a] - res[b])[inner]
         assert np.max(diff) < 5e-3 * np.max(res[b])
+    np.testing.assert_allclose(res['ap_ratio_over_model_median'], 1., atol=2e-3)
+    assert np.all(np.abs(res['fit_ratio_quartiles'] - 1) < 5e-3)
     stem = os.path.join(os.path.dirname(plan[0]['out_path']), 'validation', plan[0]['out_tag'])
     assert os.path.isfile(stem + '.npz') and os.path.isfile(stem + '.md')
