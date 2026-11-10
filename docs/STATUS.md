@@ -72,7 +72,7 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 - Commits on the `tsz` branches only, by the orchestrator after reviewing the diff (and a
   code-reviewer pass per code unit). No pushes.
 - Jobs: submitted and watched by the orchestrator only; account `desi`; one interactive slot;
-  allocations under 1 h 50; at most 10 jobs in a session (5 used in this one).
+  allocations under 1 h 50. The 10-job session cap was lifted by the user for this session.
 - Overwrites allowed only inside `$TSZ`, temp-then-replace.
 
 ## Done
@@ -121,10 +121,9 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 5. Phase 1 stacks: full samples, NGC/SGC, DES/non-DES, stellar-mass bins, radio selections;
    nulling; SED fits per variant. Write `docs/tsz_phase1_results.md`.
 
-**Job cap:** this session has used 6 of its 10 jobs (five in Phase 0 plus the T7–T9 filtering).
-Phase 1 needs about six more (common-beam smoke and production, two or three filtering
-allocations, stacks). The user has been asked to raise the cap; do not submit an eleventh job
-without that.
+**Job cap:** lifted by the user for this session on 2026-11-10 ("the cap doesn't apply for this
+session"). The other job rules stand: interactive first, one interactive slot, allocations under
+1 h 50, account `desi`, only this session's jobs.
 
 ## Open issues
 
@@ -145,7 +144,7 @@ without that.
 
 ## Blocked (needs the user)
 
-- The session job cap (10): four submissions left; Phase 1 needs about six. Asked on 2026-11-10.
+- Nothing.
 
 ## Jobs (all interactive QOS, 1 node, account `desi`)
 
