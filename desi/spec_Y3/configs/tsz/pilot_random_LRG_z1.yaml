@@ -38,8 +38,12 @@ map_defaults:
   S:
     root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published'
 
-maps: # indices 0-3 for --map-index
+maps: # indices 0-7 for --map-index
   - {route: 'N', deproj: 'none'}                               # 0 nilc-fid
   - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd'} # 1
   - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd'} # 2
   - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd'} # 3
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 10.7}            # 4 nilc-cib_b1.6_T10.7 (added so every pilot map has a null)
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 24.0}            # 5 nilc-cib_b1.6_T24.0
+  - {route: 'N', deproj: 'cib-dbeta', beta: 1.6, T: 10.7}      # 6 nilc-cib-dbeta_b1.6_T10.7
+  - {route: 'N', deproj: 'cib-dbeta', beta: 1.6, T: 24.0}      # 7 nilc-cib-dbeta_b1.6_T24.0
