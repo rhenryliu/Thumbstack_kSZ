@@ -222,8 +222,49 @@ Run in the pilot (details and numbers in `docs/tsz_pilot_results.md`):
 | T5 error estimate | Jackknife errors exceed bootstrap by up to 28% (y maps) and 40–66% (frequency maps) in the outer bins | matters; informed: jackknife |
 | T6 day and night beams | Point-source response at $R_0 \ge 3'$ changes by up to 3.8% (shape only) or 12.6% (absolute); up to 31% inside | open; T8 resolves it |
 
-Not run: T7–T19. The pilot's main finding, that the single-frequency fit and the NILC maps
-disagree by 26–37% for LRG bin 1 and by a factor of several for BGS, with a fitted dust index too
-steep to be dust, makes T7 (`map` against `map_srcfree`), T8 (night only), T9 (ACT only) and T15
-(radio) the tests to run first, and T16 (a common beam) the precondition for using any inner bin
-of route S.
+### T7, T8, T9 and T15 (2026-11-10)
+
+Filtering job 61084954, stacks and comparisons job 61086566; tables per test in `$TSZ/tests/{test}_{sample}/`,
+compact digests in `$TSZ/tests/digest/tests_digest.txt` and `t15_random_digest.txt`. LRG bin 1 and
+BGS, no outlier cut, jackknife. The pilot LRG stack redone with the current code is identical to
+the committed one (9 of 9 files).
+
+| Test | Outcome | Verdict |
+|---|---|---|
+| T7 `map` against `map_srcfree` | Detectable (PTE down to 6e-18 at f090) but small: amplitude ratio 0.976 ± 0.007 (LRG) and 1.022 ± 0.004 (BGS) at f090, within 0.5% at f150 and f220; no bin moves by more than 0.73 of its own error; level 1 y moves by 0.2–0.7σ, β by 0.02 | Does not matter. `map_srcfree` informed; the source subtraction is not what separates the routes |
+| T8 `night` against `daynight` | f090 and f150 consistent (s = 1.06 ± 0.05 and 1.01 ± 0.03 for LRG). f220 differs: s = 1.061 ± 0.021 (LRG), 1.042 ± 0.010 (BGS), the night stack brighter in the 1′ bin by 0.053 μK (LRG) and 0.033 μK (BGS), 1.2 and 1.8 of the bin's own error. Level 1 y within 0.5σ; level 0 β 3.19 → 2.88 (LRG). Night errors larger by up to 19% (f090, inner bins) | Matters at f220 in the inner bins (criteria 1 and 2), in the direction T6 predicted for a broader daytime beam. Not at $R_0 \ge 3'$ for y. Both carried in Phase 1; night is the safe choice for anything that uses the inner bins |
+| T9 ACT only against ACT+Planck | A coherent difference growing with radius in all three bands, 2 to 5σ per band as a single mode: +0.015 μK at 6′ at f090 against a signal of −0.055 μK (LRG). Level 1 y lower by 1.1–1.5σ at $R_0 \ge 2.9'$ for LRG (1.03 against 1.78 at 6′), unchanged for BGS. ACT-only f220 errors are 2.3–2.9 times larger in the outer bins | Matters in the outer bins (criteria 2 and 3). ACT+Planck has the lower noise; which is unbiased is not established (an inference: the ACT-only maps lose large-scale power). Both carried in Phase 1 |
+| T15 radio | See below | The radio cut must be applied to random positions too |
+
+**T15, the radio cut, in three results.**
+
+1. *Radio-matched objects dominate the central contamination.* The 8% of LRG bin 1 objects with an
+   NVSS source within 1′ have $\langle\Delta y\rangle = -24 \times 10^{-8}$ in the 1′ bin of the
+   fiducial y map and +0.54 μK at f090, against −2.8 and +0.02 for the full sample. For BGS (6%)
+   it is −29 and +0.65 μK.
+2. *A radio-clean cut biases the stack, by as much as the signal.* Random positions under the same
+   cut are no longer a null: with no NVSS source within 2.1′, the random-position stack on the
+   fiducial y map is $+2.1$ and $+2.4 \times 10^{-8}$ in the 2.25′ and 2.9′ bins (11σ), and −0.08 μK
+   at f090 (9σ); for BGS the null fails at up to 25σ per bin. The galaxy signal in those bins is
+   2–3 × 10⁻⁸. The mechanism is geometric: the cut clears the filter's disc of unrelated sources
+   (18–30% of positions have one by chance) but leaves them in the annulus, where they carry
+   negative weight. The larger the cut radius, the further out the bias moves. A cut at the
+   filter's outer edge (6.34′) keeps 15% of the objects, and its random stack is only marginally
+   consistent with zero (PTE 0.03 on the fiducial y map and 0.008 at f090 for LRG bin 1).
+3. *Data minus random under the same cut is stable.* For LRG bin 1 on the fiducial y map it is
+   2.48, 2.65, 2.75 (cut at 1′), 2.26, 2.38, 2.50 (2.1′) and 2.28, 2.36, 2.45 (2.7′) in the 2.9′,
+   3.5′ and 4.1′ bins, against 2.37, 2.73, 2.75 with no cut: the radio cut changes the outer bins
+   by at most 15% (30% at 6′), downward. It raises the 1′ bin from −2.80 to about −1.9 to −2.0, so
+   NVSS-detected radio accounts for about a third of the central deficit; the rest is not removed
+   by any cut radius. The f090 decrement at $R_0 \ge 2.9'$ is unchanged (−0.06 to −0.08 μK). For
+   BGS the centre stays strongly negative (−3.8 → −3.1) and f090 stays positive inside 2.25′.
+
+So NVSS-detected radio is not what separates the routes at $R_0 \ge 2.9'$, and the large rise of
+the tSZ signal under an in-aperture radio-clean cut reported with CAP in arXiv:2609.08939 has the
+same geometry as the bias in result 2 (disc cleared, ring not); whether it explains that result
+has not been tested with their filter. In Phase 1 the radio selection is stacked at data and
+random positions and reported as the difference, with the 1′ cut as the working version (it
+removes mostly physically associated sources: 8.0% of objects against 4.5% by chance).
+
+Not run: T10–T14, T16–T19. T10 (other deprojections), T16 (common beam) and T17 (other samples)
+are part of Phase 1.
