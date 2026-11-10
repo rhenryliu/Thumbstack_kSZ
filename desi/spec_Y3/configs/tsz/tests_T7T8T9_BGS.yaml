@@ -1,0 +1,48 @@
+# tSZ decision tests T7 (map against map_srcfree), T8 (night against daynight) and T9 (ACT only against
+# ACT+Planck) for BGS: the v2 filter (option C, DSigma_lensing) on nine single-frequency coadds, each
+# differing from the pilot default in one key, at the pilot's objects and mask (data positions).
+# docs/tsz_decision_tests.md. Same sections as pilot_BGS.yaml apart from the maps list.
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  workdir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/thumbstack_cwd' # cwd while ThumbStack runs (./figures)
+
+stack:
+  filterType: 'DSigma_lensing' # the v2 filter; ThumbStack's 9 radii 1-6'
+  nproc: 128 # default pool size; --nproc overrides
+
+mask:
+  path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits' # the kSZ mask
+  tag: 'kszmask'
+
+data:
+  cat_type: 'BGS'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask' # the kSZ objects
+  cat_names:
+    - 'DESIY3_BGS'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/' # as BGS_dsigma_lensing_full_cigale.yaml
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+  fig_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/figs/' # Catalog creates {fig_dir}{cat_name}
+
+positions:
+  type: 'data'
+
+map_defaults:
+  N:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published'
+  S:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published'
+
+maps: # indices 0-8 for --map-index; each differs from the pilot default (act-planck, daynight, map_srcfree, coadd) in ONE key
+  # T7, sources: map instead of map_srcfree
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f090', sources: 'map', granularity: 'coadd'}         # 0
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f150', sources: 'map', granularity: 'coadd'}         # 1
+  - {route: 'S', data: 'act-planck', time: 'daynight', freq: 'f220', sources: 'map', granularity: 'coadd'}         # 2
+  # T8, time: night instead of daynight
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd'}    # 3
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd'}    # 4
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd'}    # 5
+  # T9, data: ACT only instead of ACT+Planck
+  - {route: 'S', data: 'act', time: 'daynight', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd'}        # 6
+  - {route: 'S', data: 'act', time: 'daynight', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd'}        # 7
+  - {route: 'S', data: 'act', time: 'daynight', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd'}        # 8
