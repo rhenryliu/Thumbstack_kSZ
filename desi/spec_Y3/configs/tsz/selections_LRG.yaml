@@ -1,0 +1,54 @@
+# Row-aligned selection files of the LRG catalogues for the tSZ stacks (tsz_selections.py;
+# NOTES/tsz/design_phase1.md, component R). Run from desi/spec_Y3/ on a login node:
+#   python -u tsz_selections.py -p configs/tsz/selections_LRG.yaml [--dry-run]
+# Output: {root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+
+data: # exactly the kSZ objects (configs/LRG_dsigma_lensing_full_zeroV.yaml)
+  cat_type: 'LRG'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names:
+    - 'DESIY3_LRG_z1'
+    - 'DESIY3_LRG_z2'
+    - 'DESIY3_LRG_z3'
+    - 'DESIY3_LRG_z4'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/{cat_type}_catalogues_zeroV/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+positions:
+  - type: 'data'
+  - type: 'random' # the random subsample filtered in the pilot (make_tsz_random_catalog.py)
+    seed: 1
+    cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/random-s1/'
+    cat_names: ['DESIY3_LRG_z1'] # the only LRG random subsample that exists
+    selections: ['radio', 'field'] # randoms have no stellar mass
+
+selections:
+  radio:
+    nvss_listing: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/external/nvss/FullNVSSCat.text'
+    nvss_npz: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/external/nvss/nvss_fullcat.npz'
+    radii_arcmin: [1.0, 2.1, 2.7, 6.34] # the apertures of arXiv:2609.08939 and the v2 filter's outer edge
+    min_flux_mjy: [null] # null: every NVSS source counts; a number adds _smin{S}mJy selections
+    dec_limit_deg: -40.0 # NVSS covers dec > -40 deg; a clean object's disk must lie inside
+    kinds: ['clean', 'matched']
+    caveat_chance_above: 0.5 # meta gets a caveat where the chance-alignment expectation exceeds this
+  field:
+    method: 'galactic_b' # NGC: b > 0 (reproduces the GC column of the DESI LSS caps)
+    des_mask: 'catalogue/masks/mask_desy3_footprint.fits' # relative paths are resolved against desi/spec_Y3/
+    des_threshold: 0.0
+    gc_csv: true # check against the GC column of the row-aligned intermediate CSV
+    verify_split_fn: # existing kSZ split catalogues next to the full one, compared by (RA, Dec)
+      field-NGC: 'catalog_NGC_{filter_cut}.txt'
+      field-SGC: 'catalog_SGC_{filter_cut}.txt'
+      des: 'catalog_SGC_DES_{filter_cut}.txt'
+      nondes: 'catalog_full_nonDES_{filter_cut}.txt'
+      sgc-nondes: 'catalog_SGC_nonDES_{filter_cut}.txt'
+  mass: # as configs/masscut/LRG_dsigma_lensing_{0,1,2}of3.yaml
+    col: 'LOGMSTAR'
+    n_bins: [3]
+    drop_zero_mass: true
+    verify_source: '/pscratch/sd/r/rhliu/logs/restack-v2f-20261025-011846-A.log ([mass filter] lines)'
+    verify_counts:
+      DESIY3_LRG_z1: {'mstar-bin0of3': 198636, 'mstar-bin1of3': 198635, 'mstar-bin2of3': 198638}
