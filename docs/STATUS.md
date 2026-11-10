@@ -1,8 +1,8 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-10, Phase 0 complete; **decision tests T7–T9
-and T15 and the Phase 1 build are running.***
+to resume from this file alone. Last update: 2026-11-10, Phase 0 complete, Phase 1 build committed; **the T7–T9
+and T15 stacks are running.***
 
 ## Scope
 
@@ -96,29 +96,48 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 
 ## Running
 
-- **T7/T8/T9 filtering.** One interactive allocation (job name `tsz-T7T8T9`, `-t 01:35:00`), log
-  `/pscratch/sd/r/rhliu/logs/tsz-tests-T7T8T9-*.log` (job ID on its "Granted" line): the nine
-  alternative single-frequency coadds of `configs/tsz/tests_T7T8T9_{LRG_z1,BGS}.yaml` at data
-  positions. Rerun the same launcher lines with `-s` if it dies part-way.
-- **Phase 1 build** (three Opus subagents, login node only, no jobs):
-  - `p1-selections`: NVSS download to `$TSZ/external/nvss/`, `desi/spec_Y3/tsz_radio.py`,
-    `tsz_selections.py`, `configs/tsz/selections_*.yaml`, selection files under `$TSZ/selections/`
-  - `pilot-stack` (component K): `selection.extra` in `tsz_stack.py`, new `tsz_compare.py`,
-    point-source nulling, `configs/tsz/stack_tests_{T7T8T9,T15}_*.yaml`
-  - `p1-commonbeam`: `desi/spec_Y3/make_tsz_common_beam_maps.py`, `slurm/tsz_common_beam.sh`,
-    `configs/tsz/common_beam_*.yaml`, the `common_beam` key in `tsz_maps.py`
+- **T7–T9 and T15 stacks and comparisons.** Job **61086566** (interactive, 1 node, `-t 01:45:00`),
+  launcher `desi/spec_Y3/slurm/tsz_tests_stack.sh`, log
+  `/pscratch/sd/r/rhliu/logs/tsz-tests-stack-20261110-053207.log`, per-step logs
+  `tsz_{stack,compare}_tests_{T7T8T9_LRG_z1,T7T8T9_BGS,T15_LRG_z1,T15_BGS}_61086566.log` and
+  `tsz_recheck_pilot_LRG_z1_61086566.log` (the pilot LRG stack redone with the current code; must be
+  identical to the committed outputs). Outputs: `$TSZ/stacks/tests_*`, `$TSZ/tests/`,
+  `$TSZ/stacks_recheck/`. Every step can be rerun on its own (commands in the launcher).
+
+Finished since the last update:
+
+- **T7/T8/T9 filtering:** job 61084954, COMPLETED 0:0, 1 h 09 min 08 s, 18 runs (nine alternative
+  coadds on LRG bin 1 and BGS).
+- **Phase 1 build**, three units, each read by the orchestrator and reviewed by a code-reviewer
+  agent (no Critical findings; Warnings fixed before commit); suite at 192 passed:
+  - `9932ea5` selections, comparisons and nulling in the stacking (`tsz_stack.py`,
+    `tsz_compare.py`, `configs/tsz/stack_tests_*.yaml`)
+  - `bdfbc90` NVSS and selections (`tsz_radio.py`, `tsz_selections.py`,
+    `configs/tsz/selections_*.yaml`). NVSS from NRAO in `$TSZ/external/nvss/` (README with
+    re-download commands and checksums). 106 selection files under
+    `$TSZ/selections/{positions}/full_no_src_with_cluster_mask/{cat}/`, summary in
+    `$TSZ/selections/summary/`. Match fractions within 1.0 / 2.1 / 2.7 / 6.34 arcmin: LRG bin 1
+    8.0 / 21.9 / 31.8 / 85.1%, random positions 4.5 / 18.2 / 28.3 / 83.8% (Poisson for 52.3
+    sources per square degree), so the cut is mostly chance alignment.
+  - `9567e03` common-beam maps (`make_tsz_common_beam_maps.py`, `slurm/tsz_common_beam.sh`,
+    `configs/tsz/common_beam_{pilot,validate}.yaml`, the `common_beam` key of `tsz_maps.py`). No
+    map made yet. With the default taper (8400–11400) the "1.6 arcmin" output beam is 1.88 arcmin
+    FWHM (tags carry the taper: `-cb1.6-t8400-11400`); the f090-beam target (`-cbf090`) needs no
+    sharpening.
 
 ## Next
 
-1. Review and commit the three builds (orchestrator read + code-reviewer per unit).
-2. T7–T9: stack the twelve single-frequency maps per sample and run `tsz_compare.py`; T15: stack
-   the full sample against the radio selections. Results into `docs/tsz_decision_tests.md`.
-3. Common-beam maps: one-map smoke test in a job, then the production set (T16).
-4. Phase 1 filtering: `DESIY3_LRG_z1..z4` and `DESIY3_BGS` on the full map set (route N: the
+1. Read the T7–T9 and T15 results; write them into `docs/tsz_decision_tests.md`.
+2. Common-beam maps: one-map smoke test, then the ten maps of `common_beam_pilot.yaml`, then
+   `--validate` on `common_beam_validate.yaml` (commands in the launcher's header):
+   `salloc -q interactive -C cpu -N 1 -t 00:30:00 -A desi -J tsz-cb-smoke bash desi/spec_Y3/slurm/tsz_common_beam.sh -k 1 -c 128 -m 100 desi/spec_Y3/configs/tsz/common_beam_pilot.yaml 0 > LOG 2>&1`
+3. Phase 1 filtering: `DESIY3_LRG_z1..z4` and `DESIY3_BGS` on the full map set (route N: the
    pilot's five maps plus β = 1.2 and 1.8 at 10.7 K for `cib` and `cib-dbeta`; route S: the
    default trio and the T7–T9 alternatives that the tests do not show to be equivalent, native and
-   common beam), data and random positions. About 9.6 node-minutes per map for the five samples.
-5. Phase 1 stacks: full samples, NGC/SGC, DES/non-DES, stellar-mass bins, radio selections;
+   common beam), data and random positions (random catalogues exist for every LRG bin under
+   `spec_Y3_random/LRG_catalogues/`). About 9.6 node-minutes per map for the five samples; configs
+   `configs/tsz/phase1_*.yaml` still to be written.
+4. Phase 1 stacks: full samples, NGC/SGC, DES/non-DES, stellar-mass bins, radio selections;
    nulling; SED fits per variant. Write `docs/tsz_phase1_results.md`.
 
 **Job cap:** lifted by the user for this session on 2026-11-10 ("the cap doesn't apply for this
@@ -155,7 +174,8 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 | 61077614 | BGS filtering (data, random) | COMPLETED 0:0, 00:57:01 |
 | 61079144 | remaining randoms, stacks, summaries, Phase 0a | COMPLETED 0:0, 01:07:18 |
 | 61080944 | CAP cross-check stack and summary | COMPLETED 0:0, 00:01:05 |
-| 61084954 | T7/T8/T9 filtering, LRG bin 1 and BGS | running |
+| 61084954 | T7/T8/T9 filtering, LRG bin 1 and BGS | COMPLETED 0:0, 01:09:08 |
+| 61086566 | T7–T9 and T15 stacks and comparisons, pilot recheck | running |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -167,6 +187,10 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 - `032f6a2` Add the deprojected y maps to the random-position configs and the pilot's finishing launcher
 - `960ef3d` Add the tSZ pilot results, the CAP cross-check config and the decision-test results
 - `10ed0c9` Add the filtering configs of decision tests T7, T8 and T9
+- `c0e9cdf`, `f02559a` status updates
+- `9932ea5` Add sub-sample selections, map and sample comparisons and point-source nulling to the tSZ stacking
+- `bdfbc90` Add the NVSS cross-match and the sub-sample selection files for the tSZ stacks
+- `9567e03` Add the common-beam reconvolution of the single-frequency maps and the tests-stack launcher
 
 ## Commits on `tsz` (SimulationStacker)
 
