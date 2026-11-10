@@ -1,0 +1,284 @@
+# Decision test T15 (radio split, D3) for DESIY3_BGS: the pilot's eight maps stacked on the full sample and on
+# the NVSS radio-clean / radio-matched selections (design_phase1.md, selection files written by
+# tsz_selections.py / tsz_radio.py), data and random positions, all selections stacked jointly so the
+# nested differences use the joint resampling over the full sample; point-source nulling; comparisons.
+# Generated from stack_pilot_BGS.yaml. Run from desi/spec_Y3/ in rhliu_tSZ:
+#   python tsz_stack.py -p configs/tsz/stack_tests_T15_BGS.yaml --nproc P
+#   python tsz_compare.py -p configs/tsz/stack_tests_T15_BGS.yaml
+# Nulling responses: one per map tag (by_tag; by_band is the fallback). Route S: the NIGHT measured beams
+# (pa5 f090/f150, pa4 f220) for every coadd, daynight and ACT-only included: approximation A1 (the coadds are
+# stated to be convolved to the night beams); tsz_stack prints and records a warning for each daynight map.
+# Route N (y maps): a 1.6 arcmin Gaussian through the same 0.25 arcmin stamp and 0.5 arcmin pixel window as the
+# measured beams (checks/tsz_beam_day_night.py).
+stack_tag: tests_T15_BGS_DSigma_lensing
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/pilot/{stack_tag}'
+  selection_template: '{tsz_root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz'
+data:
+  filterType: DSigma_lensing
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_BGS
+  positions:
+  - data
+  - random-s1
+  differences:
+  - - data
+    - random-s1
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: nilc-fid
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T10.7
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0
+  route: N
+  unit: y
+- tag: nilc-cib-dbeta_b1.6_T10.7
+  route: N
+  unit: y
+- tag: nilc-cib-dbeta_b1.6_T24.0
+  route: N
+  unit: y
+- tag: sf-actplanck-daynight-f090-srcfree-coadd
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-daynight-f150-srcfree-coadd
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-daynight-f220-srcfree-coadd
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  - thumbstack
+  multi_map:
+  - per_map
+  - union
+  drop_nonfinite: true
+  extra:
+  - null
+  - radio-clean_nvss_r1.0
+  - radio-clean_nvss_r2.1
+  - radio-clean_nvss_r2.7
+  - radio-clean_nvss_r6.34
+  - radio-matched_nvss_r1.0
+  - radio-matched_nvss_r2.1
+  - radio-matched_nvss_r2.7
+  - radio-matched_nvss_r6.34
+  differences:
+  - - null
+    - radio-clean_nvss_r1.0
+  - - null
+    - radio-clean_nvss_r2.1
+  - - null
+    - radio-clean_nvss_r2.7
+  - - null
+    - radio-clean_nvss_r6.34
+  - - null
+    - radio-matched_nvss_r1.0
+  - - null
+    - radio-matched_nvss_r2.1
+  - - null
+    - radio-matched_nvss_r2.7
+  - - null
+    - radio-matched_nvss_r6.34
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_patch: 100
+    seed: 1
+    n_iter: 50
+    n_sample: 200000
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  coefficient_sets:
+  - nominal
+  - nilc_nominal
+  - passband
+  nominal_ghz:
+    f090: 90.0
+    f150: 150.0
+    f220: 220.0
+  nilc_nominal_ghz:
+    f090: 93.0
+    f150: 148.0
+    f220: 225.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays:
+    f090: pa5
+    f150: pa5
+    f220: pa4
+  passband_convention: rj
+  T_d_grid:
+  - 10.7
+  - 20.0
+  - 24.0
+  covariance: boot
+  hartlap: true
+  level0:
+    r_min: 3.0
+    covariance:
+    - joint
+    - independent
+    beta_grid:
+      start: 0.01
+      stop: 10.0
+      step: 0.01
+  level1:
+    r_min: 0.0
+    beta_grid:
+      start: 0.5
+      stop: 3.5
+      step: 0.01
+nulling:
+  ref_bin: -1
+  weight_cov: jk
+  responses:
+    by_tag:
+      sf-actplanck-daynight-f090-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      sf-actplanck-daynight-f150-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f150
+      sf-actplanck-daynight-f220-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa4_f220
+    by_band:
+      f090:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      f150:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f150
+      f220:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa4_f220
+    by_route:
+      N:
+        source: gaussian
+        fwhm: 1.6
+        sampling: stamp
+        pixwin: true
+compare:
+  covariance: jk
+  cat_name: DESIY3_BGS
+  positions: data
+  out_dir: '{tsz_root}/tests/{test_name}'
+  tests:
+  - name: T15_BGS_radio-clean_nvss_r1.0
+    kind: selections
+    description: radio-clean_nvss_r1.0 against the full sample (D3)
+    pair:
+    - null
+    - radio-clean_nvss_r1.0
+    maps: all
+    trio: &id001
+      f090: sf-actplanck-daynight-f090-srcfree-coadd
+      f150: sf-actplanck-daynight-f150-srcfree-coadd
+      f220: sf-actplanck-daynight-f220-srcfree-coadd
+    null_positions: random-s1
+  - name: T15_BGS_radio-clean_nvss_r2.1
+    kind: selections
+    description: radio-clean_nvss_r2.1 against the full sample (D3)
+    pair:
+    - null
+    - radio-clean_nvss_r2.1
+    maps: all
+    trio: *id001
+    null_positions: random-s1
+  - name: T15_BGS_radio-clean_nvss_r2.7
+    kind: selections
+    description: radio-clean_nvss_r2.7 against the full sample (D3)
+    pair:
+    - null
+    - radio-clean_nvss_r2.7
+    maps: all
+    trio: *id001
+    null_positions: random-s1
+  - name: T15_BGS_radio-clean_nvss_r6.34
+    kind: selections
+    description: radio-clean_nvss_r6.34 against the full sample (D3)
+    pair:
+    - null
+    - radio-clean_nvss_r6.34
+    maps: all
+    trio: *id001
+    null_positions: random-s1
+  - name: T15_BGS_radio-matched_nvss_r1.0
+    kind: selections
+    description: radio-matched_nvss_r1.0 against the full sample (D3)
+    pair:
+    - null
+    - radio-matched_nvss_r1.0
+    maps: all
+    trio: *id001
+    null_positions: random-s1
+  - name: T15_BGS_radio-matched_nvss_r2.1
+    kind: selections
+    description: radio-matched_nvss_r2.1 against the full sample (D3)
+    pair:
+    - null
+    - radio-matched_nvss_r2.1
+    maps: all
+    trio: *id001
+    null_positions: random-s1
+  - name: T15_BGS_radio-matched_nvss_r2.7
+    kind: selections
+    description: radio-matched_nvss_r2.7 against the full sample (D3)
+    pair:
+    - null
+    - radio-matched_nvss_r2.7
+    maps: all
+    trio: *id001
+    null_positions: random-s1
+  - name: T15_BGS_radio-matched_nvss_r6.34
+    kind: selections
+    description: radio-matched_nvss_r6.34 against the full sample (D3)
+    pair:
+    - null
+    - radio-matched_nvss_r6.34
+    maps: all
+    trio: *id001
+    null_positions: random-s1

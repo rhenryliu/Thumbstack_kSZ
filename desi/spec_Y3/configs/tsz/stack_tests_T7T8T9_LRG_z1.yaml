@@ -1,0 +1,297 @@
+# Decision tests T7 (map against map_srcfree), T8 (night against daynight), T9 (ACT only against
+# ACT+Planck) for DESIY3_LRG_z1: offline stacks of the pilot's three default single-frequency maps and the
+# nine alternatives of configs/tsz/tests_T7T8T9_LRG_z1.yaml (data positions only; no random-position
+# filtering exists for these maps, so criterion 4 is n/a), point-source nulling, and the comparisons
+# (docs/tsz_decision_tests.md, 'How a test is read'). Generated from stack_pilot_LRG_z1.yaml.
+# Run from desi/spec_Y3/ in rhliu_tSZ:
+#   python tsz_stack.py -p configs/tsz/stack_tests_T7T8T9_LRG_z1.yaml --nproc P
+#   python tsz_compare.py -p configs/tsz/stack_tests_T7T8T9_LRG_z1.yaml
+# Nulling responses: one per map tag (by_tag; by_band is the fallback). Route S: the NIGHT measured beams
+# (pa5 f090/f150, pa4 f220) for every coadd, daynight and ACT-only included: approximation A1 (the coadds are
+# stated to be convolved to the night beams); tsz_stack prints and records a warning for each daynight map.
+# Route N (y maps): a 1.6 arcmin Gaussian through the same 0.25 arcmin stamp and 0.5 arcmin pixel window as the
+# measured beams (checks/tsz_beam_day_night.py).
+stack_tag: tests_T7T8T9_LRG_z1_DSigma_lensing
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/pilot/{stack_tag}'
+data:
+  filterType: DSigma_lensing
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_LRG_z1
+  positions:
+  - data
+  differences: []
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: sf-actplanck-daynight-f090-srcfree-coadd
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-daynight-f150-srcfree-coadd
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-daynight-f220-srcfree-coadd
+  route: S
+  unit: uK
+  band: f220
+- tag: sf-actplanck-daynight-f090-map-coadd
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-daynight-f150-map-coadd
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-daynight-f220-map-coadd
+  route: S
+  unit: uK
+  band: f220
+- tag: sf-actplanck-night-f090-srcfree-coadd
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd
+  route: S
+  unit: uK
+  band: f220
+- tag: sf-act-daynight-f090-srcfree-coadd
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-act-daynight-f150-srcfree-coadd
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-act-daynight-f220-srcfree-coadd
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  - thumbstack
+  multi_map:
+  - per_map
+  - union
+  drop_nonfinite: true
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_patch: 100
+    seed: 1
+    n_iter: 50
+    n_sample: 200000
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  coefficient_sets:
+  - nominal
+  - nilc_nominal
+  - passband
+  nominal_ghz:
+    f090: 90.0
+    f150: 150.0
+    f220: 220.0
+  nilc_nominal_ghz:
+    f090: 93.0
+    f150: 148.0
+    f220: 225.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays:
+    f090: pa5
+    f150: pa5
+    f220: pa4
+  passband_convention: rj
+  T_d_grid:
+  - 10.7
+  - 20.0
+  - 24.0
+  covariance: boot
+  hartlap: true
+  level0:
+    r_min: 3.0
+    covariance:
+    - joint
+    - independent
+    beta_grid:
+      start: 0.01
+      stop: 10.0
+      step: 0.01
+  level1:
+    r_min: 0.0
+    beta_grid:
+      start: 0.5
+      stop: 3.5
+      step: 0.01
+nulling:
+  ref_bin: -1
+  weight_cov: jk
+  responses:
+    by_tag:
+      sf-actplanck-daynight-f090-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      sf-actplanck-daynight-f150-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f150
+      sf-actplanck-daynight-f220-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa4_f220
+      sf-actplanck-daynight-f090-map-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      sf-actplanck-daynight-f150-map-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f150
+      sf-actplanck-daynight-f220-map-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa4_f220
+      sf-actplanck-night-f090-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      sf-actplanck-night-f150-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f150
+      sf-actplanck-night-f220-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa4_f220
+      sf-act-daynight-f090-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      sf-act-daynight-f150-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f150
+      sf-act-daynight-f220-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa4_f220
+    by_band:
+      f090:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      f150:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f150
+      f220:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa4_f220
+    by_route:
+      N:
+        source: gaussian
+        fwhm: 1.6
+        sampling: stamp
+        pixwin: true
+compare:
+  covariance: jk
+  cat_name: DESIY3_LRG_z1
+  positions: data
+  out_dir: '{tsz_root}/tests/{test_name}'
+  tests:
+  - name: T7_LRG_z1
+    kind: maps
+    description: map against map_srcfree (D7)
+    selection: null
+    pairs:
+    - - sf-actplanck-daynight-f090-srcfree-coadd
+      - sf-actplanck-daynight-f090-map-coadd
+    - - sf-actplanck-daynight-f150-srcfree-coadd
+      - sf-actplanck-daynight-f150-map-coadd
+    - - sf-actplanck-daynight-f220-srcfree-coadd
+      - sf-actplanck-daynight-f220-map-coadd
+    variants:
+      default: &id001
+        f090: sf-actplanck-daynight-f090-srcfree-coadd
+        f150: sf-actplanck-daynight-f150-srcfree-coadd
+        f220: sf-actplanck-daynight-f220-srcfree-coadd
+      map:
+        f090: sf-actplanck-daynight-f090-map-coadd
+        f150: sf-actplanck-daynight-f150-map-coadd
+        f220: sf-actplanck-daynight-f220-map-coadd
+    per_object: true
+    per_object_tols:
+    - 0.0
+    - 1.0e-09
+    - 1.0e-06
+    - 0.0001
+    - 0.01
+    per_object_tol: 1.0e-06
+  - name: T8_LRG_z1
+    kind: maps
+    description: night against daynight (D5)
+    selection: null
+    pairs:
+    - - sf-actplanck-daynight-f090-srcfree-coadd
+      - sf-actplanck-night-f090-srcfree-coadd
+    - - sf-actplanck-daynight-f150-srcfree-coadd
+      - sf-actplanck-night-f150-srcfree-coadd
+    - - sf-actplanck-daynight-f220-srcfree-coadd
+      - sf-actplanck-night-f220-srcfree-coadd
+    variants:
+      default: *id001
+      night:
+        f090: sf-actplanck-night-f090-srcfree-coadd
+        f150: sf-actplanck-night-f150-srcfree-coadd
+        f220: sf-actplanck-night-f220-srcfree-coadd
+  - name: T9_LRG_z1
+    kind: maps
+    description: ACT only against ACT+Planck (D6)
+    selection: null
+    pairs:
+    - - sf-actplanck-daynight-f090-srcfree-coadd
+      - sf-act-daynight-f090-srcfree-coadd
+    - - sf-actplanck-daynight-f150-srcfree-coadd
+      - sf-act-daynight-f150-srcfree-coadd
+    - - sf-actplanck-daynight-f220-srcfree-coadd
+      - sf-act-daynight-f220-srcfree-coadd
+    variants:
+      default: *id001
+      act:
+        f090: sf-act-daynight-f090-srcfree-coadd
+        f150: sf-act-daynight-f150-srcfree-coadd
+        f220: sf-act-daynight-f220-srcfree-coadd

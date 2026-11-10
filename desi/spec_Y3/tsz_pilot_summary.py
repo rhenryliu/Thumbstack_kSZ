@@ -394,9 +394,9 @@ def run(cfg: Dict) -> str:
     for cat in cfg['data']['cat_names']:
         rows_snr, rows_sed = [], []
         for lab in res['outlier_labels']:
-            stacks = {pos: load_stack(res['outputs'][(cat, pos, lab)]['npz']) for pos in positions}
-            for (c, pa, pb, l), out in res['differences'].items():
-                if c == cat and l == lab:
+            stacks = {pos: load_stack(res['outputs'][(cat, pos, None, lab)]['npz']) for pos in positions}
+            for (c, pa, pb, sn, l), out in res['differences'].items():
+                if c == cat and l == lab and sn is None:
                     stacks[f"{pa}-minus-{pb}"] = load_stack(out['npz'])
             for name, st in stacks.items():
                 if st is None:
@@ -413,7 +413,7 @@ def run(cfg: Dict) -> str:
                 fig_snr(st, cfg, cat, f"{name}, {lab}", os.path.join(out_dir, f"snr_{tag}"), root)
             fig_profiles(stacks, cfg, cat, lab, os.path.join(out_dir, f"profiles_{cat}_{lab}"), root)
         for pos in positions:
-            by_sel = {lab: load_stack(res['outputs'][(cat, pos, lab)]['npz']) for lab in res['outlier_labels']}
+            by_sel = {lab: load_stack(res['outputs'][(cat, pos, None, lab)]['npz']) for lab in res['outlier_labels']}
             fig_profiles(by_sel, cfg, cat, f"{pos}: outlier cut on/off",
                          os.path.join(out_dir, f"outlier_{cat}_{pos}"), root)
         write_table(rows_snr, os.path.join(out_dir, f"snr_{cat}"), root, note=SNR_NOTE)

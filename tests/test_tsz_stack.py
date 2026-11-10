@@ -253,7 +253,7 @@ def test_end_to_end_stack_and_summary(tmp_path):
     assert all(os.path.exists(p) for paths in res['inputs'].values() for p in paths)
     res = ts.run(cfg)
     assert res['missing'] == []
-    out = res['outputs'][('CAT', 'data', 'none')]
+    out = res['outputs'][('CAT', 'data', None, 'none')]
     with np.load(out['npz']) as f:
         assert f['profile'].shape == (len(MAPS), NRAP)
         assert f['cov_boot'].shape == (len(MAPS) * NRAP,) * 2
@@ -265,7 +265,7 @@ def test_end_to_end_stack_and_summary(tmp_path):
     for csv in out['csv']:
         assert os.path.exists(csv)
     # data minus random against the injected truth, within 5 sigma per bin (bootstrap errors)
-    diff = res['differences'][('CAT', 'data', 'random-s1', 'none')]
+    diff = res['differences'][('CAT', 'data', 'random-s1', None, 'none')]
     with np.load(diff['npz']) as f:
         assert f['chi2_boot'].shape == (len(MAPS),) and 'chi2_jk' in f.files
         err = np.sqrt(np.diag(f['cov_boot'])).reshape(len(MAPS), NRAP)
@@ -329,9 +329,9 @@ def test_missing_random_input_writes_data_and_exits_nonzero(tmp_path):
     cfg['selection']['outlier'] = ['none']
     res = ts.run(cfg)
     assert res['missing'] == [('CAT', 'random-s2')]
-    assert os.path.exists(res['outputs'][('CAT', 'data', 'none')]['npz'])
-    assert not os.path.exists(res['outputs'][('CAT', 'random-s2', 'none')]['npz'])
-    assert not os.path.exists(res['differences'][('CAT', 'data', 'random-s2', 'none')]['npz'])
+    assert os.path.exists(res['outputs'][('CAT', 'data', None, 'none')]['npz'])
+    assert not os.path.exists(res['outputs'][('CAT', 'random-s2', None, 'none')]['npz'])
+    assert not os.path.exists(res['differences'][('CAT', 'data', 'random-s2', None, 'none')]['npz'])
     path = str(tmp_path / 'cfg.yaml')
     with open(path, 'w') as f:
         yaml.safe_dump(cfg, f)
@@ -385,3 +385,201 @@ def test_summary_units_and_no_sed_for_diskring(capsys):
     assert scale == pytest.approx((180. * 60. / np.pi)**2) and unit == 'y sr' and 'arcmin' in label
     assert summary.display_unit('uK', 'diskring')[2] == 'uK sr'
     assert summary.display_unit('uK', FT)[:1] == (1.,) and summary.display_unit('y', 'DSigma')[2] == 'y'
+
+
+##################################################################################
+# Phase 1: selections, the unchanged default path, point-source nulling
+
+PRE_SELECTION_COMMIT = '960ef3d'   # tsz_stack.py before selection.extra (the pilot's code)
+
+
+def write_selection(root, pos, name, keep, cat_path=None):
+    path = os.path.join(root, 'selections', pos, 'full_cut', 'CAT', name + '.npz')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    meta = {'sel_name': name, 'definition': 'synthetic', 'n_obj': len(keep), 'n_keep': int(keep.sum()),
+            'catalogue_file': cat_path}
+    np.savez(path, keep=keep, meta=np.array(json.dumps(meta)))
+    return path
+
+
+def _npz_files(d):
+    return sorted(f for f in os.listdir(d) if f.endswith('.npz'))
+
+
+def test_no_extra_reproduces_the_pre_selection_code(tmp_path):
+    """Without selection.extra every array (all but meta) equals the pilot's code bit for bit."""
+    import subprocess
+    import importlib.util
+    try:
+        src = subprocess.check_output(['git', '-C', ROOT, 'show', f'{PRE_SELECTION_COMMIT}:desi/spec_Y3/tsz_stack.py'],
+                                      stderr=subprocess.DEVNULL).decode()
+    except Exception:
+        pytest.skip('git history not available')
+    old_path = tmp_path / 'old' / 'tsz_stack_old.py'
+    old_path.parent.mkdir()
+    old_path.write_text(src)
+    spec = importlib.util.spec_from_file_location('tsz_stack_old', str(old_path))
+    old = importlib.util.module_from_spec(spec)
+    sys.modules['tsz_stack_old'] = old   # the forked bootstrap workers find _boot_batch by name
+    spec.loader.exec_module(old)
+    import tsz_compare
+    cat_paths = write_inputs(str(tmp_path), 700, seed=3)
+    cfg = make_config(tmp_path, cat_paths, n_boot=40)
+    cfg['selection']['multi_map'] = ['per_map', 'union']
+    cfg_old = json.loads(json.dumps(cfg))
+    cfg_old['paths']['output_dir'] = '{tsz_root}/stacks_old/{stack_tag}'
+    res_new, res_old = ts.run(cfg), old.run(cfg_old)
+    files = _npz_files(res_new['out_dir'])
+    assert files == _npz_files(res_old['out_dir']) and len(files) == 9
+    for f in files:
+        assert tsz_compare.identical(os.path.join(res_new['out_dir'], f), os.path.join(res_old['out_dir'], f)) == []
+    # and with selection.extra = [null, ...] the full-sample files are still the same
+    keep = np.random.default_rng(0).random(700) < 0.6
+    for pos in ('data', 'random-s1'):
+        write_selection(str(tmp_path), pos, 'sel-a', keep)
+    cfg_sel = json.loads(json.dumps(cfg))
+    cfg_sel['paths']['output_dir'] = '{tsz_root}/stacks_sel/{stack_tag}'
+    cfg_sel['selection']['extra'] = [None, 'sel-a']
+    res_sel = ts.run(cfg_sel)
+    for f in files:
+        assert tsz_compare.identical(os.path.join(res_sel['out_dir'], f), os.path.join(res_old['out_dir'], f)) == []
+
+
+def test_selection_profiles_and_nested_difference(tmp_path):
+    n = 3000
+    cat_paths = write_inputs(str(tmp_path), n, seed=5)
+    rng = np.random.default_rng(1)
+    keep = rng.random(n) < 0.2
+    for pos in ('data', 'random-s1'):
+        write_selection(str(tmp_path), pos, 'sel-a', keep, cat_paths[pos])
+    cfg = make_config(tmp_path, cat_paths, n_boot=400)
+    cfg['selection'].update(extra=[None, 'sel-a'], differences=[[None, 'sel-a']], multi_map=['per_map'])
+    cfg['errors']['jackknife'].update(n_patch=60)
+    res = ts.run(cfg)
+    assert res['missing'] == []
+    for lab, outlier in (('none', 'none'), ('thumbstack-per_map', 'thumbstack')):
+        with np.load(res['outputs'][('CAT', 'data', 'sel-a', lab)]['npz']) as f:
+            prof, boot_s, meta = f['profile'], f['boot_samples'], json.loads(str(f['meta']))
+        assert meta['sel_name'] == 'sel-a'
+        with np.load(res['outputs'][('CAT', 'data', None, lab)]['npz']) as f:
+            boot_full = f['boot_samples']
+        # the selection enters before the outlier sigma, as catalogMask's extraSelection
+        for k, m in enumerate(MAPS):
+            fl = ts.load_filtering(res['inputs'][('CAT', 'data')][k])
+            mk = ts.object_mask(fl['filtmask'][:, -1], fl['filtmap'], outlier,
+                                extra=keep & np.isfinite(fl['filtmap']).all(axis=1),
+                                mvir=np.full(n, 2e13), mvir_range=[0., np.inf], z=np.full(n, 0.5), z_range=[0., 100.])
+            np.testing.assert_allclose(prof[k], fl['filtmap'][mk].mean(axis=0), rtol=1e-12)
+        with np.load(res['sel_differences'][('CAT', 'data', None, 'sel-a', lab)]['npz']) as f:
+            d, cov_b, cov_bj = f['profile'], f['cov_boot'], f['cov_boot_joint']
+            np.testing.assert_allclose(d, prof - f['profile_a'], rtol=1e-12, atol=1e-30)
+        # joint resampling over the parent: the difference covariance is that of the joint samples
+        np.testing.assert_allclose(cov_b, ts.sample_covariance(boot_s - boot_full), rtol=1e-10)
+        K9 = len(MAPS) * NRAP
+        np.testing.assert_allclose(cov_b, cov_bj[K9:, K9:] + cov_bj[:K9, :K9] - cov_bj[:K9, K9:] - cov_bj[K9:, :K9],
+                                   rtol=1e-8, atol=1e-12 * np.abs(cov_b).max())
+    # nested iid samples: var(mean_S - mean_N) = s^2 (1/n_S - 1/N), not s^2 (1/n_S + 1/N)
+    fl = ts.load_filtering(res['inputs'][('CAT', 'data')][1])
+    mk = ts.object_mask(fl['filtmask'][:, -1], fl['filtmap'], 'none')
+    s2 = fl['filtmap'][mk].var(axis=0)
+    expect = s2 * (1. / (mk & keep).sum() - 1. / mk.sum())
+    with np.load(res['sel_differences'][('CAT', 'data', None, 'sel-a', 'none')]['npz']) as f:
+        var_b = np.diag(f['cov_boot'])[NRAP:2 * NRAP]
+        var_j = np.diag(f['cov_jk'])[NRAP:2 * NRAP]
+    expect_indep = s2 * (1. / (mk & keep).sum() + 1. / mk.sum())   # what C1 + C2 would give
+    assert expect_indep.mean() / expect.mean() > 1.45               # keep fraction 0.2: (5 + 1) / (5 - 1)
+    # mean over the 9 independent bins: scatter ~ sqrt(2 / n) / 3
+    assert abs(np.mean(var_b / expect) - 1) < 4 * np.sqrt(2. / 400) / 3
+    assert abs(np.mean(var_j / expect) - 1) < 4 * np.sqrt(2. / 59) / 3
+    assert abs(np.mean(var_j / expect_indep) - 1) > 4 * np.sqrt(2. / 59) / 3
+    # a selection file of the wrong length is refused
+    bad = write_selection(str(tmp_path), 'data', 'bad', keep[:-1])
+    with pytest.raises(ValueError, match='shape'):
+        ts.load_selection(bad, n, {})
+
+
+def test_point_source_nulling_cancels_an_injected_source():
+    rng = np.random.default_rng(2)
+    n = NRAP
+    A = rng.normal(size=(n, n))
+    C = A @ A.T / n + np.eye(n)
+    import tsz_sed  # noqa: F401
+    sys.path.insert(0, ROOT)
+    from dsigma_lensing import bins_from_geomean_monotonic
+    edges = bins_from_geomean_monotonic(RADII, pick='geom')[0]
+    p = ts.point_source_response({'source': 'gaussian', 'fwhm': 1.4, 'sampling': 'continuous'}, RADII, edges)
+    x = rng.normal(size=n)
+    for k in (0, 4, -1):
+        M, rows = ts.nulling_matrix(p, k)
+        np.testing.assert_allclose(M @ (x + 37.5 * p), M @ x, rtol=0, atol=1e-12 * np.abs(37.5 * p).max())
+        np.testing.assert_allclose(M @ p, 0., atol=1e-15 * np.abs(p).max())
+    m0, m1 = ts.marginalise_point_source(x, C, p), ts.marginalise_point_source(x + 37.5 * p, C, p)
+    np.testing.assert_allclose(m1['x'], m0['x'], atol=1e-11)
+    assert m1['amp'] - m0['amp'] == pytest.approx(37.5, rel=1e-12)
+    assert m1['chi2'] == pytest.approx(m0['chi2'], rel=1e-10)
+    # the per-map arrays of a stack: an injected point source leaves the nulled profiles unchanged
+    prof = rng.normal(size=(2, n))
+    covs = {'boot': np.kron(np.eye(2), C), 'jk': np.kron(np.eye(2), 2 * C)}
+    a0 = ts.nulling_arrays(prof, covs, {'boot': 1000, 'jk': 100}, [p, None], -1, 'jk')
+    a1 = ts.nulling_arrays(prof + np.outer([5., 0.], p), covs, {'boot': 1000, 'jk': 100}, [p, None], -1, 'jk')
+    np.testing.assert_allclose(a1['null_x'][0], a0['null_x'][0], atol=1e-12)
+    np.testing.assert_allclose(a1['marg_x'][0], a0['marg_x'][0], atol=1e-11)
+    assert np.all(np.isnan(a0['null_x'][1]))
+
+
+def test_nulling_outputs_in_a_run(tmp_path):
+    cat_paths = write_inputs(str(tmp_path), 500, seed=4)
+    cfg = make_config(tmp_path, cat_paths, n_boot=40)
+    cfg['selection'].update(outlier=['none'])
+    cfg['nulling'] = {'ref_bin': -1, 'weight_cov': 'jk', 'responses': {
+        'by_route': {'N': {'source': 'gaussian', 'fwhm': 1.6, 'sampling': 'continuous'},
+                     'S': {'source': 'gaussian', 'fwhm': 1.4, 'sampling': 'continuous'}}}}
+    res = ts.run(cfg)
+    path = res['nulling'][('outputs', 'CAT', 'data', None, 'none')]
+    with np.load(path) as f:
+        assert f['null_x'].shape == (len(MAPS), NRAP - 1) and np.all(np.isfinite(f['null_x']))
+        assert f['null_cov_jk'].shape == (len(MAPS), NRAP - 1, NRAP - 1)
+    assert os.path.exists(res['nulling'][('differences', 'CAT', 'data', 'random-s1', None, 'none')])
+
+
+def test_singular_covariance_and_empty_patches(tmp_path, capsys):
+    # a singular covariance gives nan and a message, never a silent number
+    C = np.ones((3, 3))
+    sg = ts.significance(np.ones(3), C, None)
+    assert np.isnan(sg['chi2']) and 'singular' in sg['message']
+    assert np.isnan(ts.significance(np.ones(3), np.diag([1., 1., 1e-15]), None)['chi2'])
+    assert ts.significance(np.ones(3), np.eye(3), 3)['message']   # n <= p + 2
+    # a selection confined to a small region leaves most jackknife patches empty: counted and left out
+    n = 1500
+    cat_paths = write_inputs(str(tmp_path), n, seed=6)
+    ra = np.loadtxt(cat_paths['data'], usecols=0)
+    keep = ra < 6.
+    for pos in ('data', 'random-s1'):
+        write_selection(str(tmp_path), pos, 'west', keep)
+    cfg = make_config(tmp_path, cat_paths, n_boot=40)
+    cfg['selection'].update(extra=[None, 'west'], differences=[[None, 'west']], outlier=['none'])
+    cfg['errors']['jackknife'].update(n_patch=20)
+    res = ts.run(cfg)
+    with np.load(res['outputs'][('CAT', 'data', 'west', 'none')]['npz']) as f:
+        meta = json.loads(str(f['meta']))
+    assert meta['jk_n_patch_empty'] > 0 and meta['n_patch'] == 20 - meta['jk_n_patch_empty']
+    assert 'jackknife patches are empty' in capsys.readouterr().out
+    with np.load(res['sel_differences'][('CAT', 'data', None, 'west', 'none')]['npz']) as f:
+        assert json.loads(str(f['meta']))['jk_n_patch_empty'] == meta['jk_n_patch_empty']
+
+
+def test_response_labels_and_day_night_warning():
+    cfg = {'nulling': {'responses': {
+        'by_tag': {'sf-actplanck-night-f090-srcfree-coadd': {'source': 'beam_npz', 'key': 'p_day_ratio_pa5_f090_daydeep'}},
+        'by_band': {'f090': {'source': 'beam_npz', 'key': 'p_night_pa5_f090'}},
+        'by_route': {'N': {'source': 'gaussian', 'fwhm': 1.6}}}}}
+    dn = {'tag': 'sf-actplanck-daynight-f090-srcfree-coadd', 'band': 'f090', 'route': 'S'}
+    nt = {'tag': 'sf-actplanck-night-f090-srcfree-coadd', 'band': 'f090', 'route': 'S'}
+    y = {'tag': 'nilc-fid', 'route': 'N'}
+    sp, lab = ts.response_spec(cfg, dn)
+    assert lab.startswith('by_band[f090]') and 'night' in ts.response_warning(dn['tag'], sp)
+    sp, lab = ts.response_spec(cfg, nt)
+    assert lab.startswith('by_tag[') and 'daytime' in ts.response_warning(nt['tag'], sp)
+    sp, lab = ts.response_spec(cfg, y)
+    assert lab.startswith('by_route[N] -> gaussian:1.6') and ts.response_warning(y['tag'], sp) == ''
+    assert ts.response_spec(cfg, {'tag': 'x', 'route': 'S'}) == (None, 'none')

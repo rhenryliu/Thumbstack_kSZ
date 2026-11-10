@@ -456,6 +456,47 @@ def level1_fit(d: np.ndarray, cov: np.ndarray, bands: Dict[str, Dict], const: Di
             'a': a, 'g': g, 'T_d': T_d, 'sel': sel, 'beta_grid': grid, 'chi2_curve': curve}
 
 
+def level1_operator(cov: np.ndarray, bands: Dict[str, Dict], const: Dict[str, float], T_d: float,
+                    beta: float, sel: Optional[np.ndarray] = None, dust_convention: str = 'eq13',
+                    nu_ref: float = 220.e9, order: Sequence[str] = BANDS) -> Tuple[np.ndarray, np.ndarray]:
+    """The level 1 GLS at fixed (beta, T_d) as a matrix: theta = G d[:, sel].ravel().
+
+    The Hartlap factor scales C^-1 by a constant and cancels in G.
+
+    Args:
+        cov: (3 n, 3 n) joint covariance of the band profiles, band-major.
+        bands, const, T_d, beta, dust_convention, nu_ref, order: As level1_fit.
+        sel: (n,) bins used (default all).
+
+    Returns:
+        G (2 n_sel, 3 n_sel), whose first n_sel rows give y and last n_sel rows D, and the indices
+        into the band-major (3 n,) data vector that G acts on.
+    """
+    n = cov.shape[0] // 3
+    sel = np.ones(n, bool) if sel is None else np.asarray(sel, bool)
+    ns = int(sel.sum())
+    idx = np.concatenate([b * n + np.flatnonzero(sel) for b in range(3)])
+    a, _ = band_coefficients(bands, 1., T_d, const, dust_convention, nu_ref, order)
+    g = band_coefficients(bands, beta, T_d, const, dust_convention, nu_ref, order)[1]
+    A = level1_design(a, g, ns)
+    Cinv = np.linalg.inv(cov[np.ix_(idx, idx)])
+    return np.linalg.solve(A.T @ Cinv @ A, A.T @ Cinv), idx
+
+
+def level0_operator(beta: float, bands: Dict[str, Dict], const: Dict[str, float], T_d: float, n: int,
+                    dust_convention: str = 'eq13', nu_ref: float = 220.e9,
+                    order: Sequence[str] = BANDS) -> np.ndarray:
+    """The level 0 dust-corrected y profiles at fixed beta as a matrix: y (2 n,) = L d (3 n,)."""
+    a, _ = band_coefficients(bands, 1., T_d, const, dust_convention, nu_ref, order)
+    g = band_coefficients(bands, beta, T_d, const, dust_convention, nu_ref, order)[1]
+    L = np.zeros((2 * n, 3 * n))
+    eye = np.eye(n)
+    for b in range(2):
+        L[b * n:(b + 1) * n, b * n:(b + 1) * n] = eye / a[b]
+        L[b * n:(b + 1) * n, 2 * n:] = -(g[b] / g[2]) / a[b] * eye
+    return L
+
+
 ##################################################################################
 # Table of effective coefficients
 

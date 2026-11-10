@@ -220,3 +220,23 @@ def test_passband_conventions_on_act_bands():
     f090 = [r for r in rows if r['array'] == 'pa5_f090'][0]
     const = sed.get_constants()
     assert sed.f_tsz(80e9, const) < f090['f_passband_rj'] < sed.f_tsz(110e9, const)
+
+
+def test_level0_and_level1_operators():
+    rng = np.random.default_rng(7)
+    n = len(RADII)
+    d, _, _ = synthetic_bands(beta=1.5, T_d=20.)
+    cov = random_spd(3 * n, rng, 0.05)
+    const, bands = sed.get_constants(), sed.make_bands('nominal')
+    a, _ = sed.band_coefficients(bands, 1., 20., const)
+    g_func = lambda b: sed.band_coefficients(bands, b, 20., const)[1]
+    L = sed.level0_operator(1.5, bands, const, 20., n)
+    y, cy = sed.deprojected_profiles(1.5, d, cov, a, g_func, 'joint')
+    np.testing.assert_allclose(L @ d.ravel(), y.ravel(), rtol=1e-12)
+    np.testing.assert_allclose(L @ cov @ L.T, cy, rtol=1e-12)
+    sel = RADII >= 2.
+    G, idx = sed.level1_operator(cov, bands, const, 20., 1.5, sel)
+    r = sed.level1_fit(d, cov, bands, const, 20., sel=sel, beta_fixed=1.5)
+    ns = int(sel.sum())
+    np.testing.assert_allclose(G[:ns] @ d.ravel()[idx], r['y'], rtol=1e-10)
+    np.testing.assert_allclose(G[ns:] @ d.ravel()[idx], r['D'], rtol=1e-10)
