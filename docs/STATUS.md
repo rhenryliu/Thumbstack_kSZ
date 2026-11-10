@@ -1,26 +1,24 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-10, all Phase 1 filtering done;
-**the Phase 1 stacks and summary are running.***
+to resume from this file alone. Last update: 2026-11-10. **Phase 0, decision tests T1–T9 and T15,
+and Phase 1 are complete and waiting for review; nothing is running.***
 
 ## Scope
 
-Phase 0 is complete (`docs/tsz_pilot_results.md`). On 2026-11-10 the user approved: decision tests
-T7, T8 and T9; downloading NVSS for the radio split (T15; the catalogue choice may be revisited);
-and Phase 1 of `docs/tsz_plan.md`. The run continues under the rules of the delegated Phase 0 run
-(this is the session's assumption: the user gave the go-ahead without restating the mode). Stop
-early only if a check fails that cannot be explained: a Gaussian known-answer test, a
-random-position null, the pytest suites, or a non-empty diff to existing files.
-
-The pilot defaults are still pilot defaults: in Phase 1 the cheap alternatives are run alongside
-them, not chosen between. Design given to the Phase 1 builders:
-`/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/tsz/design_phase1.md`.
+Done: Phase 0 (`docs/tsz_pilot_results.md`); decision tests T1–T9 and T15
+(`docs/tsz_decision_tests.md`); Phase 1 (`docs/tsz_phase1_results.md`), approved by the user on
+2026-11-10 and run under the rules of the delegated Phase 0 run (the session's assumption). The
+stop conditions were not triggered, with one flagged exception: the random-position null fails at
+f220 for LRG bin 2 (explained as a survey-selection effect that data minus random removes, not
+tested directly; see the Phase 1 results, "Checks"). **Phase 2 (simulations), Phase 3 (ratios) and
+the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 ## Read these first
 
 | What | Where |
 |---|---|
+| Phase 1 results | `docs/tsz_phase1_results.md` |
 | Pilot results | `docs/tsz_pilot_results.md` |
 | Tests that would inform the pilot defaults, with measured costs | `docs/tsz_decision_tests.md` |
 | Plan | `docs/tsz_plan.md` |
@@ -46,7 +44,7 @@ SED fits), `pilot/beams/` (T6), `pilot/digest/` (the compact tables behind the r
 Environment for this repo: `module load python; eval "$(conda shell.bash hook)"; conda activate rhliu_tSZ`
 (python must be `/global/homes/r/rhliu/.conda/envs/rhliu_tSZ/bin/python`). Plain
 `conda activate rhliu_tSZ` without the hook silently leaves NERSC's python active. Tests:
-`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (95 passed). SimulationStacker: the
+`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (199 passed). SimulationStacker: the
 cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-node CPU.
 
 ## How to run things
@@ -96,24 +94,27 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 
 ## Running
 
-- **Phase 1 stacks and summary.** Job **61108180** (interactive, 1 node, `-t 01:35:00`), launcher
-  `desi/spec_Y3/slurm/tsz_phase1_stack.sh`, log `/pscratch/sd/r/rhliu/logs/tsz-phase1-stack-20261110-135341.log`, per-step logs
-  `/pscratch/sd/r/rhliu/logs/tsz_phase1_*_61108180.log`. Outputs: `$TSZ/stacks/phase1_*`,
-  `$TSZ/phase1/summary/`. Every step can be rerun on its own (commands in the launcher).
+- Nothing.
 
 Finished since the last update:
 
-- **Phase 1 random-position filtering:** job 61098529, COMPLETED 0:0, 1 h 20 min 22 s on 4 nodes;
-  104 LRG and 20 BGS runs; every sample has the 28 maps at `random-s1` (140 files).
-- **Selection files for the random catalogues of LRG bins 2–4** (`3c2b391`): 116 LRG selections,
-  `n_keep` of the 77 existing ones unchanged; the radio-clean 1′ cut keeps 95.5% of random
-  positions in every bin.
+- **Phase 1 stacks and summary:** job 61108180, COMPLETED 0:0, 20 min 05 s; all ten stack steps
+  and the summary exited 0. Tables and figures in `$TSZ/phase1/summary/` (its `README.md`
+  describes each).
+- **Phase 1 results written** (`docs/tsz_phase1_results.md`, `43fe828`).
 
-## Next
+## Next (all need the user's go-ahead)
 
-1. Check every step's log and exit code; read `$TSZ/phase1/summary/`.
-2. Write `docs/tsz_phase1_results.md` from the summary tables; update the decision log; final
-   report to the user.
+1. The y maps reconvolved to the single-frequency beam, for a like-for-like comparison of the two
+   routes. Needs a small extension of `make_tsz_common_beam_maps.py` (a route-N input with a 1.6′
+   Gaussian input beam), one transform per map, about ten node-minutes of filtering per map for the
+   five samples, and a restack.
+2. Random catalogues drawn before the survey vetoes, or a larger random set: the f220
+   random-position offset, and a smaller data-minus-random error.
+3. Phase 2 of the plan: simulated y maps through the same filter (units settled: divide
+   SimulationStacker's output by f), including the nulled combination, for the beam factors.
+4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins.
+5. Decision tests still not run: T10 beyond the nine maps, T11–T14, T17–T19.
 
 **Job cap:** lifted by the user for this session on 2026-11-10 ("the cap doesn't apply for this
 session"). The other job rules stand: interactive first, one interactive slot, allocations under
@@ -121,19 +122,23 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 
 ## Open issues
 
-- **The foreground routes disagree** (26–37% for LRG bin 1, a factor of several for BGS), and the
-  single-frequency fit returns a dust index too steep to be dust. Not attributed.
-- A1: whether the day+night coadds carry the night beams. T6 bounds the error at up to 12.6% at
-  $R_0 \ge 3'$ and 31% inside if they do not.
-- A2: the passbands of the ACT+Planck coadds, and the passband convention (`rj` default against
-  `intensity`), which is not cross-checked against published band centres.
-- The Appendix C reference script (`~/projects/ThumbStack_new/scripts/ThumbStack_DustDeproject_zenodo.py`)
-  multiplies the dust spectrum by dB/dT where the published equation divides
-  (`NOTES/decisions.md`, S7). Not edited; reported to the user.
-- No CIGALE-specific BGS randoms: the BGS null uses the general BGS randoms.
-- SimulationStacker: the `tau` path multiplies by the same nominal pixel area, so the production
-  kSZ predictions carry the same factor f (0.03–0.74%), by reading only; and the 2D map cache does
-  not record the beam (`docs/tsz_units_test.md` there). Nothing changed.
+- **Random-position null at f220** fails for LRG bin 2 (PTE down to 5e-8) and the f220 random
+  stacks are negative in all five samples. Interpreted as survey selection correlating with
+  Galactic dust; not tested. The measurement is data minus random.
+- **Routes not yet compared at one beam.** Single-frequency y over the fiducial y map: 0.77–1.13
+  with the tapered maps (1.88′), 0.53–0.86 with the f090 beam (2.07′); the y maps are at 1.6′.
+- **The y-map family disagrees** by 5–16 times the fiducial error per bin (LRG bin 1).
+- **BGS**: the tSZ + dust model does not fit (dust index at the edge of the grid).
+- A1 (night beam for day+night coadds): holds at f090 (0.4%), matters at f220 inner bins (T8),
+  open at f150. A2 (passbands of the ACT+Planck coadds; `rj` convention not cross-checked).
+- "cb1.6" maps are not at 1.6′: effective FWHM 1.88′ with the default taper (the taper is in the
+  tag; the actual beam is in each map's `_beam.txt`).
+- The Appendix C reference script multiplies the dust spectrum by dB/dT where the published
+  equation divides (`NOTES/decisions.md`, S7). Not edited; reported to the user.
+- SimulationStacker: the `tau` path carries the same nominal-pixel-area factor f (0.03–0.74%), by
+  reading only; the 2D map cache does not record the beam. Nothing changed.
+- NVSS: the raw table has 37,184 more rows than the listing used; fractions change by under 0.1%.
+- No CIGALE-specific BGS randoms; BGS field selections verified by rule only.
 - The CAP amplitude on the spectroscopic bin 1 is 0.75–0.85 of the published photometric pz1 one.
 
 ## Blocked (needs the user)
@@ -155,7 +160,7 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 | 61088773 | common-beam maps (9 + 2) and bright-source validation | COMPLETED 0:0, 00:03:04 |
 | 61094823 | Phase 1 data filtering, LRG bins 1–4 and BGS, 4 nodes | COMPLETED 0:0, 01:15:23 |
 | 61098529 | Phase 1 random-position filtering, 4 nodes | COMPLETED 0:0, 01:20:22 |
-| 61108180 | Phase 1 stacks and summary | running |
+| 61108180 | Phase 1 stacks and summary | COMPLETED 0:0, 00:20:05 |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -179,6 +184,8 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 - `07b47cf` Add the Phase 1 stack configs, per-variant fits, random-corrected selections and the summary tables
 - `2e9c4b7` status update
 - `3c2b391` List the Phase 1 random catalogues of LRG bins 2-4 in the selections config
+- `5a1e82b` status update
+- `43fe828` Add the tSZ Phase 1 results
 
 ## Commits on `tsz` (SimulationStacker)
 
