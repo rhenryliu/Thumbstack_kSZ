@@ -1,16 +1,26 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-09, M2 (build) done and committed, M3 (smoke
-test) running.*
+to resume from this file alone. Last update: 2026-11-10. **Phase 0 is complete and waiting for
+review; nothing is running.***
 
-## Scope of the current run
+## Scope of the run that just finished
 
-Delegated, unattended. **Phase 0 of `docs/tsz_plan.md` only** (0a: mean-ΔT restack of the hILC
-filtering; 0b: the pilot on route N and route S), plus the simulation units test of Phase 2. Stop
-when the pilot results and `docs/tsz_decision_tests.md` are ready for review. Stop early only if a
-check fails that cannot be explained: the Gaussian known-answer test, the random-position null, the
-pytest suites, or a non-empty diff to existing files.
+Delegated, unattended. Phase 0 of `docs/tsz_plan.md` only (0a: mean-ΔT restack of the hILC
+filtering; 0b: the pilot on route N and route S), plus the simulation units test of Phase 2. The
+stop conditions (Gaussian known-answer test, random-position null, pytest suites, non-empty diff to
+existing files) were not triggered. **Phase 1 and anything in `docs/tsz_decision_tests.md` beyond
+T1–T6 need the user's go-ahead.**
+
+## Read these first
+
+| What | Where |
+|---|---|
+| Pilot results | `docs/tsz_pilot_results.md` |
+| Tests that would inform the pilot defaults, with measured costs | `docs/tsz_decision_tests.md` |
+| Plan | `docs/tsz_plan.md` |
+| Decision log (pilot default / informed) | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/decisions.md` (git-ignored, main checkout) |
+| Design given to subagents; earlier reports; paper texts | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/tsz/` |
 
 ## Where everything is
 
@@ -19,19 +29,20 @@ pytest suites, or a non-empty diff to existing files.
 | Code (this repo), branch `tsz` | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ-tsz` (worktree of `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ`) |
 | SimulationStacker, branch `tsz` | `/global/u2/r/rhliu/projects/SimulationStacker-tsz` |
 | Paper-state tags (local, not pushed) | `pre-tsz-20261109` on `main` of ThumbStack_kSZ (55f1fc0), SimulationStacker (85ae8ed), DESIxHSC-Lensing (390b133) |
-| Plan | `docs/tsz_plan.md` (this branch) |
-| Decision tests | `docs/tsz_decision_tests.md` (this branch) |
-| Decision log (pilot default / informed) | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/decisions.md` (git-ignored, main checkout) |
-| Design and interfaces given to subagents | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/tsz/design.md` |
-| Earlier subagent reports, paper texts | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/tsz/reports/` |
 | Outputs (`$TSZ`) | `/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/` |
-| Logs | `/pscratch/sd/r/rhliu/logs/` (`tsz-*.log`, `tsz_filter_*.log`) |
+| Logs | `/pscratch/sd/r/rhliu/logs/` (`tsz-*.log`, `tsz_{filter,stack,summary,0a}_*.log`) |
+
+Inside `$TSZ`: `spec_Y3_{DSigma_lensing,diskring}/{map_tag}/kszmask/{data,random-s1}/...` (per-object
+filtering, 33 `.npz` files plus 2 smoke-test ones under `_limit20000`; 6.3 GB in all), `catalogues/random-s1/`
+(random subsamples with their row indices), `stacks/pilot_*/`, `pilot/pilot_*/` (tables, figures,
+SED fits), `pilot/beams/` (T6), `pilot/digest/` (the compact tables behind the results doc),
+`hilc_meanT/` (Phase 0a), `thumbstack_cwd/` and `figs/` (empty folders ThumbStack creates).
 
 Environment for this repo: `module load python; eval "$(conda shell.bash hook)"; conda activate rhliu_tSZ`
 (python must be `/global/homes/r/rhliu/.conda/envs/rhliu_tSZ/bin/python`). Plain
-`conda activate rhliu_tSZ` without the hook silently leaves NERSC's python active. Run the tests
-with `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (91 passed at `c07b6e4`).
-SimulationStacker: the cosmodesi DR1 venv; its full suite costs about an hour of login-node CPU.
+`conda activate rhliu_tSZ` without the hook silently leaves NERSC's python active. Tests:
+`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (95 passed). SimulationStacker: the
+cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-node CPU.
 
 ## How to run things
 
@@ -39,91 +50,89 @@ SimulationStacker: the cosmodesi DR1 venv; its full suite costs about an hour of
   `salloc -q interactive -C cpu -N 1 -t HH:MM:SS -A desi -J NAME bash desi/spec_Y3/slurm/tsz_pilot_filter.sh [-k K] [-s] CONFIG IDX... > LOG 2>&1`
   (`CONFIG` in `desi/spec_Y3/configs/tsz/`, `IDX` the 0-based map indices; `-s` skips outputs that
   already match). Dry run on a login node: `python make_tsz_stacks_yaml.py -p CONFIG --dry-run`.
-- Offline stacks: `python desi/spec_Y3/tsz_stack.py -p desi/spec_Y3/configs/tsz/stack_pilot_{LRG_z1,BGS}.yaml [--nproc P]` (in a job).
+  A new map is a new entry in a config's `maps:` list; its tag and output folder follow from its keys.
+- Offline stacks: `python desi/spec_Y3/tsz_stack.py -p desi/spec_Y3/configs/tsz/stack_pilot_{LRG_z1,BGS,LRG_z1_diskring}.yaml [--nproc P]` (in a job).
 - Summary tables and figures: `python desi/spec_Y3/tsz_pilot_summary.py -p <same stack config>`.
+- Everything after the data filtering in one allocation: `desi/spec_Y3/slurm/tsz_pilot_finish.sh`.
 - Phase 0a: from `$TSZ/hilc_meanT`, under `srun`:
   `python -u desi/spec_Y3/make_stacks_yaml.py -p desi/spec_Y3/configs/tsz/restack_hilc_meanT_{LRG,BGS}.yaml`
   (the existing production driver, unchanged; it loads the library from the main checkout).
+- Measured costs: `docs/tsz_decision_tests.md`, "Measured costs".
 
 ## Rules in force
 
 - New files only: zero diff to existing tracked files in every repo
-  (`git diff --diff-filter=M --stat pre-tsz-20261109` must be empty). Production kSZ scripts,
-  configs and outputs are not touched.
+  (`git diff --diff-filter=M --stat pre-tsz-20261109` must be empty; it is). Production kSZ
+  scripts, configs and outputs are not touched.
 - Commits on the `tsz` branches only, by the orchestrator after reviewing the diff (and a
-  code-reviewer pass per unit). No pushes.
+  code-reviewer pass per code unit). No pushes.
 - Jobs: submitted and watched by the orchestrator only; account `desi`; one interactive slot;
-  allocations under 1 h 50; at most 10 jobs in the session.
+  allocations under 1 h 50; at most 10 jobs in a session (5 used in this one).
 - Overwrites allowed only inside `$TSZ`, temp-then-replace.
 
 ## Done
 
 - **M1, set-up.** Reports copied to `NOTES/tsz/reports/`; tags and worktrees created;
   `NOTES/decisions.md` and `NOTES/tsz/design.md` written. Baseline tests: 22 passed.
-- **M2, build.** Three Opus subagents, login node only. Each unit reviewed by the orchestrator and
-  by a code-reviewer agent (no Critical findings; the Warnings were fixed before the commit).
-  - Driver: `desi/spec_Y3/tsz_maps.py`, `make_tsz_stacks_yaml.py`, `make_tsz_random_catalog.py`,
-    `configs/tsz/pilot_*.yaml`, `configs/tsz/restack_hilc_meanT_*.yaml`,
-    `slurm/tsz_pilot_{smoke,filter}.sh` (git-ignored by `*.sh`, force-added), `tests/test_tsz_driver.py`.
-  - Stacking and SED: `desi/spec_Y3/tsz_stack.py`, `tsz_sed.py`, `tsz_pilot_summary.py`,
-    `configs/tsz/stack_pilot_*.yaml`, `tests/test_tsz_stack.py`, `tests/test_tsz_sed.py`.
-  - Simulation units test (SimulationStacker-tsz, not yet committed, review running):
-    `tests/test_tsz_dsigma_lensing_units.py`, `docs/tsz_units_test.md`. Result: `stackMap` returns
-    ⟨Δy⟩ × f, f = (pixelSize / arcminPerPixel)², 1.0003–1.0074 for the production maps at 0.5′.
-    New test file 10 passed; full suite 271 passed (261 before). `src/` untouched.
-
-- **M3, smoke test (done).** Job 61077037, COMPLETED 0:0, 1 min 42 s. 20,000 LRG z1 objects per map
-  in 9 s of filtering; 14,654 pass the mask. Outputs under `.../full_no_src_with_cluster_mask_limit20000/`.
-- **Simulation units test committed** (SimulationStacker `tsz`, `ca78349`), after review.
-- **Decision test T6 (day against night beams) done and committed** (`738ef94`). Recorded run:
-  `$TSZ/pilot/beams/tsz_beam_day_night.md`. Largest change of the filter's point-source response:
-  at R0 ≥ 3′, 3.8 / 3.3 / 2.3% (f090 / f150 / f220) if the day beams are rescaled to the night ones
-  at ℓ 1000–2000, but 4.7 / 10.5 / 12.6% with the daytime files' absolute response; inner bins up
-  to 31%. Upper bounds if the daynight coadds were reconvolved to the night beams (not verified).
-- **M4a, LRG z1 filtering (done).** Job 61077078, COMPLETED 0:0, 21 min 08 s: 8 data maps, 4 random
-  maps (597,109 of 3,177,544 random rows, seed 1), `diskring` on `nilc-fid`. 13 `.npz` files.
-  4.7 min per map with 4 maps at once (`-k 4 -c 64`); 7.4 GB peak per step. 436,690 objects pass
-  the mask, the number the kSZ stacks.
-  Quick look (naive σ/√N errors, not the result): `nilc-fid` is negative in the 1′ and 1.6′ bins
-  and positive beyond; f150 is positive inside 2.5′; f220 is positive in every bin; all random
-  means are within 2σ of zero.
+- **M2, build.** Three Opus subagents, login node only. Each code unit was read by the orchestrator
+  and reviewed by a code-reviewer agent; no Critical code findings, Warnings fixed before commit.
+  Driver (`make_tsz_stacks_yaml.py`, `tsz_maps.py`, `make_tsz_random_catalog.py`), offline stacking
+  and SED fits (`tsz_stack.py`, `tsz_sed.py`, `tsz_pilot_summary.py`), configs in
+  `desi/spec_Y3/configs/tsz/`, launchers in `desi/spec_Y3/slurm/` (git-ignored by `*.sh`,
+  force-added), tests `tests/test_tsz_*.py`.
+- **Simulation units test** (SimulationStacker `tsz`): `stackMap(pType='tSZ', filterType='DSigma_lensing')`
+  returns ⟨Δy⟩ × f, f = (pixelSize / arcminPerPixel)², 1.0003–1.0074 for the production maps at 0.5′.
+  `tests/test_tsz_dsigma_lensing_units.py`, `docs/tsz_units_test.md`. `src/` untouched.
+- **M3, smoke test.** 20,000 objects, 2 maps.
+- **M4, pilot filtering.** LRG bin 1 and BGS; 8 maps at data and random positions; CAP on `nilc-fid`
+  for LRG bin 1.
+- **M5, stacks, SED fits, summaries, Phase 0a, CAP cross-check, decision tests T1–T6.**
+- **M6, write-up.** `docs/tsz_pilot_results.md`; costs and results in `docs/tsz_decision_tests.md`.
 
 ## Running
 
-- **M4b, BGS filtering.** One interactive allocation (`-t 01:30:00`, job name `tsz-pilot-BGS`), log
-  `/pscratch/sd/r/rhliu/logs/tsz-pilot-BGS-*.log` (the job ID is on its "Granted" line; per-map logs
-  `tsz_filter_pilot_BGS_map*_<job>.log`): `pilot_BGS.yaml` maps 0–7, then `pilot_random_BGS.yaml`
-  maps 0–3. Expected about 18 min per wave of 4 maps. If it dies part-way, rerun the same
-  launcher line with `-s` (skips outputs that match).
+- Nothing.
 
-## Next
+## Next (all need the user's go-ahead)
 
-1. M5, one more allocation: offline stacks (`tsz_stack.py` on `stack_pilot_LRG_z1.yaml` and
-   `stack_pilot_BGS.yaml`), then Phase 0a (`restack_hilc_meanT_{LRG,BGS}.yaml` with the existing
-   driver, from `$TSZ/hilc_meanT`), then `tsz_pilot_summary.py` (login node is enough).
-2. M6: write up the pilot (`docs/tsz_pilot_results.md`), fill "Measured costs" and "Results" in
-   `docs/tsz_decision_tests.md`, final report.
+1. Choose which decision tests to run. The results point to T7 (`map` against `map_srcfree`), T8
+   (night-only coadds, which also settles the beam question), T9 (ACT only) and T15 (radio split,
+   needs a catalogue download) first, and T16 (common beam) before any inner bin of route S is
+   used. T7–T9 together are about 50 node-minutes and one allocation.
+2. Phase 1 of the plan (all samples, both routes) once the defaults are informed.
+3. Optional: the old photometric pz1 catalogue through the new driver on the DR6.02 and internal y
+   maps, to explain the 15–25% CAP amplitude difference from 2502.08850.
 
 ## Open issues
 
-- A1: beam model for the daynight coadds (night beam files as a working approximation; T6 pending).
-- A2: passbands of the ACT+Planck coadds (ACT array passbands; nominal frequencies as brackets);
-  the passband convention (`rj` default, `intensity` behind a key) is itself not cross-checked.
-- The Appendix C reference script multiplies the dust spectrum by dB/dT where the published
-  equation divides (`NOTES/decisions.md`, S7). Not edited; to be reported to the user.
+- **The foreground routes disagree** (26–37% for LRG bin 1, a factor of several for BGS), and the
+  single-frequency fit returns a dust index too steep to be dust. Not attributed.
+- A1: whether the day+night coadds carry the night beams. T6 bounds the error at up to 12.6% at
+  $R_0 \ge 3'$ and 31% inside if they do not.
+- A2: the passbands of the ACT+Planck coadds, and the passband convention (`rj` default against
+  `intensity`), which is not cross-checked against published band centres.
+- The Appendix C reference script (`~/projects/ThumbStack_new/scripts/ThumbStack_DustDeproject_zenodo.py`)
+  multiplies the dust spectrum by dB/dT where the published equation divides
+  (`NOTES/decisions.md`, S7). Not edited; reported to the user.
 - No CIGALE-specific BGS randoms: the BGS null uses the general BGS randoms.
+- SimulationStacker: the `tau` path multiplies by the same nominal pixel area, so the production
+  kSZ predictions carry the same factor f (0.03–0.74%), by reading only; and the 2D map cache does
+  not record the beam (`docs/tsz_units_test.md` there). Nothing changed.
+- The CAP amplitude on the spectroscopic bin 1 is 0.75–0.85 of the published photometric pz1 one.
 
 ## Blocked (needs the user)
 
-- Nothing.
+- Nothing was blocked on a permission. Decisions needed: see "Next".
 
-## Jobs
+## Jobs (all interactive QOS, 1 node, account `desi`)
 
-| Job | QOS | What | State |
-|---|---|---|---|
-| 61077037 | interactive | smoke test | COMPLETED 0:0, 00:01:42 |
-| 61077078 | interactive | LRG z1 filtering (data, random, CAP) | COMPLETED 0:0, 00:21:08 |
-| (see log) | interactive | BGS filtering (data, random) | running |
+| Job | What | State |
+|---|---|---|
+| 61077037 | smoke test | COMPLETED 0:0, 00:01:42 |
+| 61077078 | LRG bin 1 filtering (data, random, CAP) | COMPLETED 0:0, 00:21:08 |
+| 61077614 | BGS filtering (data, random) | COMPLETED 0:0, 00:57:01 |
+| 61079144 | remaining randoms, stacks, summaries, Phase 0a | COMPLETED 0:0, 01:07:18 |
+| 61080944 | CAP cross-check stack and summary | COMPLETED 0:0, 00:01:05 |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -131,6 +140,9 @@ SimulationStacker: the cosmodesi DR1 venv; its full suite costs about an hour of
 - `2ca160f` Add the tSZ per-object filtering driver
 - `c07b6e4` Add the offline tSZ stacking, the multi-frequency SED fits and the pilot summary
 - `738ef94` Add the day-against-night beam check of the v2 filter's point-source response
+- `33f614b` Update the tSZ status: build, smoke test and LRG filtering done
+- `032f6a2` Add the deprojected y maps to the random-position configs and the pilot's finishing launcher
+- (last) the pilot results, the CAP cross-check config, the decision-test results and this file
 
 ## Commits on `tsz` (SimulationStacker)
 

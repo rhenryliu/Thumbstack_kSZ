@@ -1,0 +1,48 @@
+# tSZ pilot cross-check: the CAP filter (diskring) on the fiducial NILC y map at the LRG bin 1 kSZ objects,
+# against the published CAP profile of the photometric pz1 sample of arXiv:2502.08850
+# (SimulationStacker data/tSZ/fig4.csv, column pz1_act_dr6_fiducial, y arcmin^2). The stack is in y sr;
+# summary.cap_comparison.scale = (180*60/pi)^2 converts it to y arcmin^2. Different samples (spectroscopic
+# DR2 bin 1 against photometric pz1) and different y maps (DR6.02 against the earlier internal map): a
+# consistency check of shape and amplitude, not an identity. Made from stack_pilot_LRG_z1.yaml.
+#   python tsz_stack.py -p configs/tsz/stack_pilot_LRG_z1_diskring.yaml [--nproc P]
+#   python tsz_pilot_summary.py -p configs/tsz/stack_pilot_LRG_z1_diskring.yaml
+stack_tag: pilot_LRG_z1_diskring
+output: {root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI}
+paths: {tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI,
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz',
+  output_dir: '{tsz_root}/stacks/{stack_tag}', summary_dir: '{tsz_root}/pilot/{stack_tag}'}
+data:
+  filterType: diskring
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names: [DESIY3_LRG_z1]
+  positions: [data]
+  differences: []
+  catalogue: {data: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt'}
+  catalogue_columns: {ra: 0, dec: 1, z: 2, mvir: 20}
+maps:
+- {tag: nilc-fid, route: N, unit: y}
+selection:
+  mvir_range: [0.0, .inf]
+  z_range: [0.0, 100.0]
+  outlier: [none, thumbstack]
+  multi_map: [per_map, union]
+  drop_nonfinite: true
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife: {enabled: true, method: kmeans, n_patch: 100, seed: 1, n_iter: 50, n_sample: 200000}
+summary:
+  positions: [data]
+  raw_y_coefficients: nominal
+  route_n_reference: nilc-cib_b1.6_T10.7
+  cap_comparison:
+    stack_npz: '{tsz_root}/stacks/pilot_LRG_z1_diskring/DESIY3_LRG_z1_data_none.npz'
+    map_tag: nilc-fid
+    reference_csv: /global/homes/r/rhliu/projects/SimulationStacker/data/tSZ/fig4.csv
+    columns: {radius: RApArcmin, value: pz1_act_dr6_fiducial, error: pz1_act_dr6_fiducial_err}
+    scale: 11818102.86004228

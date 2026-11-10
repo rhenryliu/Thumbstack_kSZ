@@ -190,8 +190,40 @@ its per-object files; the lensing needs a rerun in DESIxHSC-Lensing, after its p
 
 ## Measured costs
 
-*To be filled in from the smoke test and the pilot run (see `docs/STATUS.md`).*
+From the pilot jobs (2026-11-09 and 10; logs under `/pscratch/sd/r/rhliu/logs/`, job IDs in
+`docs/STATUS.md`). One CPU node has 256 logical CPUs; the launcher runs four maps at once on 64
+each.
+
+| Item | LRG bin 1 (597,109 objects) | BGS (2,224,546 objects) |
+|---|---|---|
+| One filtering run, wall time at a quarter node | 4.7 min | 17.5 min |
+| One filtering run, node time | 1.2 node-min | 4.4 node-min |
+| Peak memory per step | 7.4 GB | 13 GB |
+| Disk per map and position set | 65 MB | 240 MB |
+| Offline restack, all maps (8 maps, data and random, 3 selections, bootstrap and jackknife) | 2 min | 8 min |
+
+So a test of three extra maps on the same objects (T7, T8 or T9) costs about 3.5 + 13 = 17
+node-minutes of filtering for both samples, twice that if the random positions are filtered too,
+plus a 10-minute restack. T7, T8 and T9 together (nine maps per sample, data positions) are about
+50 node-minutes and fit in one interactive allocation of about 70 minutes. T12 (six per-array
+maps) is about 34 node-minutes; T10 with four maps about 22. The whole pilot, including the
+smoke test, the randoms, the stacks and Phase 0a, used 2.5 node-hours in five allocations.
 
 ## Results
 
-*None yet.*
+Run in the pilot (details and numbers in `docs/tsz_pilot_results.md`):
+
+| Test | Outcome | Label of the default now |
+|---|---|---|
+| T1 outlier cut | At most 3 (LRG) and 12 (BGS) objects removed per map; amplitude ratio 1.000 | informed: "none", the cut is a no-op at this depth |
+| T2 dust temperature | y moves by less than 1% across 10.7, 20, 24 K | informed: any of the three |
+| T3 band coefficients | Nominal against passband moves y by 10% (LRG) and 4% (BGS); NILC-nominal against passband by 2% | matters; passband is the default, its convention unverified (`NOTES/decisions.md`, S8) |
+| T4 covariance | Level 0 β moves by +0.5 (LRG) and −0.9 (BGS), within its errors; y unchanged | informed: joint covariance. Fit range not tested |
+| T5 error estimate | Jackknife errors exceed bootstrap by up to 28% (y maps) and 40–66% (frequency maps) in the outer bins | matters; informed: jackknife |
+| T6 day and night beams | Point-source response at $R_0 \ge 3'$ changes by up to 3.8% (shape only) or 12.6% (absolute); up to 31% inside | open; T8 resolves it |
+
+Not run: T7–T19. The pilot's main finding, that the single-frequency fit and the NILC maps
+disagree by 26–37% for LRG bin 1 and by a factor of several for BGS, with a fitted dust index too
+steep to be dust, makes T7 (`map` against `map_srcfree`), T8 (night only), T9 (ACT only) and T15
+(radio) the tests to run first, and T16 (a common beam) the precondition for using any inner bin
+of route S.
