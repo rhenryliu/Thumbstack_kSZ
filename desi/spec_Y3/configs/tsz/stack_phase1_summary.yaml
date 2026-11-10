@@ -1,0 +1,26 @@
+# tsz_phase1_summary.py: compact tables and figures across the five Phase 1 samples, from the outputs of the
+# stack_phase1_*.yaml and stack_phase1_sel_*.yaml stacks (paths relative to desi/spec_Y3). Analysis keys are in each
+# stack config's phase1 section.
+#   python tsz_phase1_summary.py -p configs/tsz/stack_phase1_summary.yaml
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+out_dir: '{tsz_root}/phase1/summary'
+tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+samples:
+  LRG_z1:
+    stack: configs/tsz/stack_phase1_LRG_z1.yaml
+    sel: configs/tsz/stack_phase1_sel_LRG_z1.yaml
+  LRG_z2:
+    stack: configs/tsz/stack_phase1_LRG_z2.yaml
+    sel: configs/tsz/stack_phase1_sel_LRG_z2.yaml
+  LRG_z3:
+    stack: configs/tsz/stack_phase1_LRG_z3.yaml
+    sel: configs/tsz/stack_phase1_sel_LRG_z3.yaml
+  LRG_z4:
+    stack: configs/tsz/stack_phase1_LRG_z4.yaml
+    sel: configs/tsz/stack_phase1_sel_LRG_z4.yaml
+  BGS:
+    stack: configs/tsz/stack_phase1_BGS.yaml
+    sel: configs/tsz/stack_phase1_sel_BGS.yaml
+redshift_from_catalogue: true
+template_sample: LRG_z1

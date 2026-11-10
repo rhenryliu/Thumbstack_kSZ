@@ -646,7 +646,12 @@ def point_source_response(spec: Dict, radii: np.ndarray, edges: Optional[np.ndar
             {'source': 'gaussian', 'fwhm': 1.6, 'sampling': 'stamp' | 'continuous',
             'pixwin': True | False}: 'stamp' samples the profile at the 0.25' stamp pixel centres
             as ThumbStack does (with the isotropised 0.5' pixel window if pixwin), via
-            checks/tsz_beam_day_night.py; 'continuous' is dsigma_lensing's exact Gaussian.
+            checks/tsz_beam_day_night.py; 'continuous' is dsigma_lensing's exact Gaussian; or
+            {'source': 'sidecar', 'path': ..., 'pixwin': True}: a common-beam map's output beam B_out
+            from its sidecar ({tag}_beam.txt; normalised by its ell = 0 value), band-limited at the
+            sidecar's ell_max (zero beyond: the map has no power there; 'tail': 'gaussian' extends it
+            with a fitted Gaussian instead), times the isotropised 0.5' pixel window if pixwin, through
+            the same Hankel transform and 0.25' stamp as the measured beams.
         radii: The stack's aperture radii [arcmin] (checked against the source).
         edges: The bin edges (needed for 'continuous').
         tsz_root: Substituted for {tsz_root} in a path.
@@ -677,7 +682,36 @@ def point_source_response(spec: Dict, radii: np.ndarray, edges: Optional[np.ndar
             bl = bc.gaussian_bl(fwhm) * (bc.pixel_window() if key[1] else 1.)
             _RESPONSE_CACHE[key] = bc.response_grid(bc.hankel(bl))[0]
         return _RESPONSE_CACHE[key]
+    if src == 'sidecar':
+        path = _fmt(spec['path'], tsz_root=tsz_root)
+        tail = spec.get('tail', 'none')
+        key = ('sidecar', os.path.realpath(path), bool(spec.get('pixwin', True)), tail,
+               float(spec.get('zero_tail', 1e-6)))
+        if key not in _RESPONSE_CACHE:
+            bc = _beam_check()
+            if not np.allclose(bc.R0, radii):
+                raise ValueError("[tsz_stack] the stamp response is computed on the 1-6' grid only")
+            data = np.loadtxt(path, comments='#', ndmin=2)
+            ell, b = data[:, 0], data[:, 1] / data[0, 1]
+            if not np.array_equal(ell, np.arange(len(ell))):
+                raise ValueError(f"[tsz_stack] {path}: the sidecar's ell column is not 0, 1, 2, ...")
+            if tail == 'gaussian' and abs(b[-1]) > key[4]:
+                full = bc.extend(ell, b)                 # Gaussian tail fitted to the last 20 %
+            elif tail in ('none', 'gaussian'):
+                full = np.zeros(bc.ELL_EXT + 1)          # band-limited at the sidecar's ell_max
+                full[:min(len(b), bc.ELL_EXT + 1)] = b[:bc.ELL_EXT + 1]
+            else:
+                raise ValueError(f"[tsz_stack] unknown sidecar tail {tail!r}")
+            pw = bc.pixel_window() if key[2] else 1.
+            _RESPONSE_CACHE[key] = bc.response_grid(bc.hankel(full * pw))[0]
+        return _RESPONSE_CACHE[key]
     raise ValueError(f"[tsz_stack] unknown point-source response source {src!r}")
+
+
+def _beam_check():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'checks'))
+    import tsz_beam_day_night as bc
+    return bc
 
 
 def response_spec(cfg: Dict, m: Dict) -> Tuple[Optional[Dict], str]:
@@ -687,15 +721,42 @@ def response_spec(cfg: Dict, m: Dict) -> Tuple[Optional[Dict], str]:
     for group, key in (('by_tag', m['tag']), ('by_band', m.get('band')), ('by_route', m.get('route'))):
         spec = (resp.get(group) or {}).get(key)
         if spec is not None:
-            what = (f"beam_npz:{spec.get('key')}" if spec.get('source') == 'beam_npz'
-                    else f"gaussian:{spec.get('fwhm')}':{spec.get('sampling', 'stamp')}:pixwin={spec.get('pixwin', True)}")
+            if spec.get('source') == 'beam_npz':
+                what = f"beam_npz:{spec.get('key')}"
+            elif spec.get('source') == 'sidecar':
+                what = f"sidecar:{os.path.basename(str(spec.get('path')))}:pixwin={spec.get('pixwin', True)}"
+            else:
+                what = f"gaussian:{spec.get('fwhm')}':{spec.get('sampling', 'stamp')}:pixwin={spec.get('pixwin', True)}"
             return spec, f"{group}[{key}] -> {what}"
     return None, 'none'
 
 
-def response_warning(tag: str, spec: Optional[Dict]) -> str:
-    """A warning when a map's time (tag) and its beam-file response disagree (approximation A1)."""
-    if not spec or spec.get('source') != 'beam_npz':
+def sidecar_header(path: str) -> Dict:
+    """The JSON of a common-beam sidecar's first '#' line ({} if absent or unreadable)."""
+    try:
+        with open(path) as f:
+            line = f.readline()
+        return json.loads(line.lstrip('#').strip()) if line.startswith('#') else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def response_warning(tag: str, spec: Optional[Dict], tsz_root: str = '') -> str:
+    """A warning when a map's time (tag) and its response's beam disagree (approximation A1):
+    a beam-file response (key p_night... / p_day...), or a common-beam sidecar whose input beam
+    (header beam_in.kind) was the night beam."""
+    if not spec:
+        return ''
+    if spec.get('source') == 'sidecar':
+        path = _fmt(str(spec.get('path')), tsz_root=tsz_root)
+        kind = (sidecar_header(path).get('beam_in') or {}).get('kind')
+        if '-daynight-' in tag and kind == 'night':
+            return (f"{tag}: daynight map reconvolved from the night input beam (sidecar beam_in.kind = 'night'; "
+                    "approximation A1)")
+        if '-night-' in tag and kind == 'day':
+            return f"{tag}: night map reconvolved from a daytime input beam"
+        return ''
+    if spec.get('source') != 'beam_npz':
         return ''
     key = str(spec.get('key', ''))
     night_resp, day_resp = key.startswith('p_night'), key.startswith('p_day')
@@ -746,13 +807,20 @@ def nulling_arrays(profile: np.ndarray, covs: Dict[str, np.ndarray], n_samples: 
         if p is None:
             continue
         sl = slice(k * n, (k + 1) * n)
+        bad = {c: covariance_ok(C[sl, sl])[1] for c, C in covs.items() if not covariance_ok(C[sl, sl])[0]}
         M, rows = nulling_matrix(p, ref_bin)
         out['p'][k], out['null_x'][k] = p, M @ profile[k]
         out['null_bins'] = rows
+        if bad:
+            print(f"[tsz_stack] nulling of map {k}: covariance {bad}; those entries are nan")
+            if wc in bad:
+                continue
         P = point_source_projector(p, covs[wc][sl, sl])
         mw = marginalise_point_source(profile[k], covs[wc][sl, sl], p, n_samples[wc])
         out['marg_x'][k], out['marg_amp'][k], out['marg_amp_err'][k] = mw['x'], mw['amp'], mw['amp_err']
         for c, C in covs.items():
+            if c in bad:
+                continue
             Ck = C[sl, sl]
             Cn = M @ Ck @ M.T
             out[f'null_cov_{c}'][k] = Cn
@@ -818,9 +886,15 @@ def resolve(cfg: Dict) -> Dict:
     for a, b in sel_pairs:
         if a not in sels or b not in sels:
             raise ValueError(f"[tsz_stack] selection difference {(a, b)} uses a selection not in selection.extra")
+    sel_pos = (cfg.get('selection') or {}).get('positions') or {}
+    for s_ in sel_pos:
+        if s_ not in sels:
+            raise ValueError(f"[tsz_stack] selection.positions names {s_!r}, which is not in selection.extra")
+    sels_at = {pos: [s_ for s_ in sels if s_ is None or s_ not in sel_pos or pos in sel_pos[s_]]
+               for pos in d['positions']}
     res = {'tags': tags, 'out_dir': out_dir, 'outlier_labels': labels, 'selections': sels,
-           'inputs': {}, 'catalogues': {}, 'selection_files': {}, 'outputs': {}, 'differences': {},
-           'sel_differences': {}, 'nulling': {}}
+           'selections_at': sels_at, 'inputs': {}, 'catalogues': {}, 'selection_files': {}, 'outputs': {},
+           'differences': {}, 'sel_differences': {}, 'dd_differences': {}, 'rc_differences': {}, 'nulling': {}}
     cat_templates = d.get('catalogue') or {}
     sel_tmpl = p.get('selection_template', SELECTION_TEMPLATE)
     for cat_name in d['cat_names']:
@@ -831,7 +905,7 @@ def resolve(cfg: Dict) -> Dict:
             tmpl = cat_templates.get(pos)
             res['catalogues'][key] = None if tmpl is None else _fmt(tmpl, cat_name=cat_name,
                                                                     positions=pos, **common)
-            for s in sels:
+            for s in sels_at[pos]:
                 if s is not None:
                     res['selection_files'][key + (s,)] = _fmt(sel_tmpl, positions=pos, cat_name=cat_name,
                                                               sel_name=s, **common)
@@ -840,18 +914,40 @@ def resolve(cfg: Dict) -> Dict:
                     res['outputs'][key + (s, lab)] = {'npz': stem + '.npz',
                                                       'csv': [f"{stem}_{t}.csv" for t in tags]}
             for a, b in sel_pairs:
+                if a not in sels_at[pos] or b not in sels_at[pos]:
+                    continue
                 for lab in labels:
                     stem = os.path.join(out_dir, f"{cat_name}_{pos}_{sel_label(b)}-minus-{sel_label(a)}_{lab}")
                     res['sel_differences'][key + (a, b, lab)] = {'npz': stem + '.npz',
                                                                  'csv': [f"{stem}_{t}.csv" for t in tags]}
         for pair in d.get('differences', []):
-            for s in sels:
+            both = [s_ for s_ in sels if s_ in sels_at[pair[0]] and s_ in sels_at[pair[1]]]
+            for s in both:
                 for lab in labels:
                     stem = os.path.join(out_dir, f"{cat_name}_{pair[0]}-minus-{pair[1]}{_sel_token(s)}_{lab}")
                     res['differences'][(cat_name, pair[0], pair[1], s, lab)] = {
                         'npz': stem + '.npz', 'csv': [f"{stem}_{t}.csv" for t in tags]}
+            # double differences: (data - random) of selection b minus that of selection a
+            for a, b in sel_pairs:
+                if a not in both or b not in both:
+                    continue
+                for lab in labels:
+                    stem = os.path.join(out_dir, f"{cat_name}_{pair[0]}-minus-{pair[1]}_"
+                                                 f"{sel_label(b)}-minus-{sel_label(a)}_{lab}")
+                    res['dd_differences'][(cat_name, pair[0], pair[1], a, b, lab)] = {
+                        'npz': stem + '.npz', 'csv': [f"{stem}_{t}.csv" for t in tags]}
+            # random-corrected nested pairs for a selection b that exists at the data end only (e.g.
+            # stellar-mass bins): both vectors corrected by the random stack of the reference a
+            for a, b in sel_pairs:
+                if a not in both or b not in sels_at[pair[0]] or b in sels_at[pair[1]]:
+                    continue
+                for lab in labels:
+                    stem = os.path.join(out_dir, f"{cat_name}_{pair[0]}-rc-{pair[1]}_"
+                                                 f"{sel_label(b)}-minus-{sel_label(a)}_{lab}")
+                    res['rc_differences'][(cat_name, pair[0], pair[1], a, b, lab)] = {
+                        'npz': stem + '.npz', 'csv': [f"{stem}_{t}.csv" for t in tags]}
     if cfg.get('nulling'):
-        for group in ('outputs', 'differences', 'sel_differences'):
+        for group in ('outputs', 'differences', 'sel_differences', 'dd_differences'):
             for key, out in res[group].items():
                 res['nulling'][(group,) + key] = out['npz'][:-4] + '_psnull.npz'
     return res
@@ -890,8 +986,8 @@ def output_root(cfg: Dict) -> str:
 
 def check_outputs(res: Dict, root: str) -> None:
     """Check every output path of resolve() against root before anything is written."""
-    for group in ('outputs', 'differences', 'sel_differences'):
-        for out in res[group].values():
+    for group in ('outputs', 'differences', 'sel_differences', 'dd_differences', 'rc_differences'):
+        for out in res.get(group, {}).values():
             for path in [out['npz']] + out['csv']:
                 check_inside(path, root)
     for path in res.get('nulling', {}).values():
@@ -1016,11 +1112,11 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
             for path in paths:
                 print(f"    {path}{'' if os.path.exists(path) else '   (missing)'}")
             print(f"    catalogue: {res['catalogues'][key]}")
-            for s in res['selections']:
+            for s in res['selections_at'][key[1]]:
                 if s is not None:
                     path = res['selection_files'][key + (s,)]
                     print(f"    selection {s}: {path}{'' if os.path.exists(path) else '   (missing)'}")
-        for group in ('outputs', 'differences', 'sel_differences'):
+        for group in ('outputs', 'differences', 'sel_differences', 'dd_differences', 'rc_differences'):
             for key, out in res[group].items():
                 print(f"[tsz_stack] {group} {' / '.join(sel_label(k) if k is None else str(k) for k in key)}:")
                 for path in [out['npz']] + out['csv']:
@@ -1039,17 +1135,17 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
     n_patch = int(jk_cfg.get('n_patch', 0)) if do_jk else None
     cat_cols = d.get('catalogue_columns', CATALOGUE_COLUMNS)
     drop_nonfinite = bool(sel.get('drop_nonfinite', True))
-    tags, metas_maps, sels = res['tags'], cfg['maps'], res['selections']
+    tags, metas_maps = res['tags'], cfg['maps']
     K = len(tags)
     null_cfg = cfg.get('nulling') or {}
     responses = None
     if null_cfg:
         for mm in cfg['maps']:
             sp, lab_r = response_spec(cfg, mm)
-            w = response_warning(mm['tag'], sp)
+            w = response_warning(mm['tag'], sp, cfg['paths']['tsz_root'])
             print(f"[tsz_stack] nulling response of {mm['tag']}: {lab_r}" + (f"\n[tsz_stack] warning: {w}" if w else ''))
     commit = _git_commit()
-    jk_samples, profiles, centres = {}, {}, {}
+    jk_samples, profiles, centres, nested = {}, {}, {}, {}
     radii = edges = None
 
     def write_nulling(nkey, profile, cov_b, cov_j):
@@ -1062,7 +1158,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
         arr = nulling_arrays(profile, covs, {'boot': n_boot, 'jk': n_patch}, responses,
                              int(null_cfg.get('ref_bin', -1)), null_cfg.get('weight_cov', 'jk'))
         labels = [response_spec(cfg, mm) for mm in metas_maps]
-        warnings = [response_warning(mm['tag'], sp) for mm, (sp, _) in zip(metas_maps, labels)]
+        warnings = [response_warning(mm['tag'], sp, cfg['paths']['tsz_root']) for mm, (sp, _) in zip(metas_maps, labels)]
         meta = {'stack_tag': cfg['stack_tag'], 'key': [str(k) for k in nkey], 'nulling': null_cfg,
                 'map_tags': tags, 'response_used': {mm['tag']: lab for mm, (_, lab) in zip(metas_maps, labels)},
                 'response_warnings': [w for w in warnings if w], 'git_commit': commit,
@@ -1073,6 +1169,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
     for cat_name in d['cat_names']:
         for pos in d['positions']:
             key = (cat_name, pos)
+            sels = res['selections_at'][pos]
             absent = [p for p in res['inputs'][key] if not os.path.exists(p)]
             absent += [res['selection_files'][key + (s,)] for s in sels
                        if s is not None and not os.path.exists(res['selection_files'][key + (s,)])]
@@ -1139,10 +1236,12 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                                                      shape=(n_patch, len(lab_p))) @ W   # (n_patch, S K)
 
                 def nonempty(*slices):
-                    """Patches with objects in every given selection block (empty ones are left out)."""
-                    ok = np.ones(n_patch, bool)
+                    """Patches with objects in any of the given selection blocks. A patch empty in all of
+                    them leaves every leave-one-out sample unchanged: it is not a jackknife sample and is
+                    left out (for disjoint selections a patch with objects in one of them counts)."""
+                    ok = np.zeros(n_patch, bool)
                     for sl_ in slices:
-                        ok &= np.asarray(patch_counts[:, sl_].sum(axis=1)).ravel() > 0
+                        ok |= np.asarray(patch_counts[:, sl_].sum(axis=1)).ravel() > 0
                     return ok
 
                 counts_all = W.sum(axis=0)
@@ -1217,6 +1316,8 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                                   map_bands=np.array([mm.get('band', '') for mm in metas_maps]))
                     if cov_jj is not None:
                         arrays['cov_jk_joint'] = cov_jj
+                    nested[(c_, p_, a, bsel, l_)] = {'diff': diff, 'cov_b': cov_b,
+                                                     'cov_bj': arrays['cov_boot_joint']}
                     meta = {'stack_tag': cfg['stack_tag'], 'cat_name': cat_name, 'positions': pos,
                             'sel_a': a, 'sel_b': bsel, 'outlier_label': lab, 'filterType': filterType,
                             'n_boot': n_boot, 'n_patch': n_used, 'jk_n_patch_empty': n_empty,
@@ -1245,7 +1346,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
             # same patches (the first positions' k-means centres) for both: difference of samples.
             # The reference error for the null: both catalogues share the map's large-scale noise.
             (ja, nea), (jb, neb) = jk_samples[(cat_name, pa, s, lab)], jk_samples[(cat_name, pb, s, lab)]
-            ne = nea & neb
+            ne = nea | neb
             n_used = int(ne.sum())
             if not ne.all():
                 print(f"[tsz_stack] {cat_name} {pa} - {pb} / {sel_label(s)} / {lab}: {int((~ne).sum())} empty "
@@ -1267,6 +1368,83 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
               f"{np.round(arrays['chi2_boot'], 2).tolist()}"
               + (f", jk {np.round(arrays['chi2_jk'], 2).tolist()}" if 'chi2_jk' in arrays else '')
               + f" for {nrap} dof")
+    # double differences: (data - random) of selection b minus (data - random) of selection a
+    for (cat_name, pa, pb, sa_, sb_, lab), out in res['dd_differences'].items():
+        if (cat_name, pa) in res['missing'] or (cat_name, pb) in res['missing']:
+            print(f"[tsz_stack] {cat_name} ({pa} - {pb}) {sel_label(sb_)} - {sel_label(sa_)} / {lab}: "
+                  "not written (inputs missing)")
+            continue
+        na, nb = nested[(cat_name, pa, sa_, sb_, lab)], nested[(cat_name, pb, sa_, sb_, lab)]
+        nrap = na['diff'].shape[1]
+        dd = na['diff'] - nb['diff']
+        prof = {(p_, s_): profiles[(cat_name, p_, s_, lab)][0] for p_ in (pa, pb) for s_ in (sa_, sb_)}
+        # bootstrap: the data and random catalogues are independent, so their nested covariances add
+        cov_b = na['cov_b'] + nb['cov_b']
+        cov_bj = na['cov_bj'] + nb['cov_bj']
+        cov_j = cov_jj = None
+        n_used = n_empty = None
+        if do_jk and (cat_name, pa, sa_, lab) in jk_samples:
+            (jda, nda), (jdb, ndb) = jk_samples[(cat_name, pa, sa_, lab)], jk_samples[(cat_name, pa, sb_, lab)]
+            (jra, nra), (jrb, nrb) = jk_samples[(cat_name, pb, sa_, lab)], jk_samples[(cat_name, pb, sb_, lab)]
+            ne = nda | ndb | nra | nrb
+            n_used, n_empty = int(ne.sum()), int((~ne).sum())
+            xa, xb = (jda - jra)[ne], (jdb - jrb)[ne]
+            cov_j = jackknife_covariance(xb - xa)
+            cov_jj = jackknife_covariance(np.concatenate([xa, xb], axis=1))
+        arrays = _error_arrays(dd, cov_b, cov_j, n_boot, n_used, nrap)
+        arrays.update(profile_a=prof[(pa, sa_)] - prof[(pb, sa_)], profile_b=prof[(pa, sb_)] - prof[(pb, sb_)],
+                      cov_boot_joint=cov_bj, RApArcmin=radii, map_tags=np.array(tags),
+                      filterType=np.array(filterType))
+        if cov_jj is not None:
+            arrays['cov_jk_joint'] = cov_jj
+        meta = {'stack_tag': cfg['stack_tag'], 'cat_name': cat_name, 'minuend': pa, 'subtrahend': pb,
+                'sel_a': sa_, 'sel_b': sb_, 'outlier_label': lab, 'filterType': filterType, 'n_boot': n_boot,
+                'n_patch': n_used, 'jk_n_patch_empty': n_empty,
+                'covariance': 'profile = (data - random)_b - (data - random)_a; profile_a/_b the two '
+                              'data-minus-random profiles; bootstrap: sum of the nested data and random '
+                              'covariances (independent catalogues); jackknife: from the four selections\' '
+                              'leave-one-patch-out samples on shared patches (the reference)',
+                'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'}
+        _write_result(out, arrays, radii, tags, meta, root)
+        write_nulling(('dd_differences', cat_name, pa, pb, sa_, sb_, lab), dd, cov_b, cov_j)
+        print(f"[tsz_stack] {cat_name} ({pa} - {pb}) {sel_label(sb_)} - {sel_label(sa_)} / {lab}: chi2 jk "
+              f"{np.round(arrays['chi2_jk'], 2).tolist() if 'chi2_jk' in arrays else None}")
+    # random-corrected nested pairs (selection b at the data end only): (d_a - r_a, d_b - r_a)
+    for (cat_name, pa, pb, sa_, sb_, lab), out in res['rc_differences'].items():
+        if (cat_name, pa) in res['missing'] or (cat_name, pb) in res['missing']:
+            print(f"[tsz_stack] {cat_name} {sel_label(sb_)} - {sel_label(sa_)} random-corrected / {lab}: "
+                  "not written (inputs missing)")
+            continue
+        da, db = profiles[(cat_name, pa, sa_, lab)][0], profiles[(cat_name, pa, sb_, lab)][0]
+        ra, rboot = profiles[(cat_name, pb, sa_, lab)]
+        nrap = da.shape[1]
+        nd = nested[(cat_name, pa, sa_, sb_, lab)]
+        Cr = sample_covariance(rboot)
+        cov_bj = nd['cov_bj'] + np.kron(np.ones((2, 2)), Cr)   # data and random catalogues independent
+        cov_j = cov_jj = None
+        n_used = n_empty = None
+        if do_jk and (cat_name, pa, sa_, lab) in jk_samples:
+            (jda, nda), (jdb, ndb) = jk_samples[(cat_name, pa, sa_, lab)], jk_samples[(cat_name, pa, sb_, lab)]
+            jra, nra = jk_samples[(cat_name, pb, sa_, lab)]
+            ne = nda | ndb | nra
+            n_used, n_empty = int(ne.sum()), int((~ne).sum())
+            xa, xb = (jda - jra)[ne], (jdb - jra)[ne]
+            cov_j = jackknife_covariance(xb - xa)
+            cov_jj = jackknife_covariance(np.concatenate([xa, xb], axis=1))
+        arrays = _error_arrays(db - da, nd['cov_b'], cov_j, n_boot, n_used, nrap)
+        arrays.update(profile_a=da - ra, profile_b=db - ra, cov_boot_joint=cov_bj, RApArcmin=radii,
+                      map_tags=np.array(tags), filterType=np.array(filterType))
+        if cov_jj is not None:
+            arrays['cov_jk_joint'] = cov_jj
+        meta = {'stack_tag': cfg['stack_tag'], 'cat_name': cat_name, 'minuend': pa, 'subtrahend': pb,
+                'sel_a': sa_, 'sel_b': sb_, 'outlier_label': lab, 'filterType': filterType, 'n_boot': n_boot,
+                'n_patch': n_used, 'jk_n_patch_empty': n_empty,
+                'covariance': 'profile_a = d_a - r_a, profile_b = d_b - r_a (b has no random counterpart: the '
+                              'reference selection\'s random stack corrects both); profile = d_b - d_a. '
+                              'Jackknife: joint leave-one-patch-out samples of the three stacks (the reference); '
+                              'bootstrap: nested data covariance plus the random covariance in every block',
+                'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'}
+        _write_result(out, arrays, radii, tags, meta, root)
     if res['missing']:
         print(f"[tsz_stack] error: inputs missing for {res['missing']}; those stacks and their "
               "differences were not written")

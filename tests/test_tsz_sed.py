@@ -240,3 +240,27 @@ def test_level0_and_level1_operators():
     ns = int(sel.sum())
     np.testing.assert_allclose(G[:ns] @ d.ravel()[idx], r['y'], rtol=1e-10)
     np.testing.assert_allclose(G[ns:] @ d.ravel()[idx], r['D'], rtol=1e-10)
+
+
+def test_level2_point_source_plus_extended_dust():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+    from dsigma_lensing import bins_from_geomean_monotonic, gaussian_lensing_bin_profile
+    n = len(RADII)
+    edges = bins_from_geomean_monotonic(RADII, pick='geom')[0]
+    resp = lambda fwhm: gaussian_lensing_bin_profile(edges, RADII, fwhm / np.sqrt(8 * np.log(2))) / (np.pi * RADII**2)
+    p_bands = np.stack([resp(2.1), resp(1.4), resp(1.0)])
+    q = resp(5.0)
+    const, bands = sed.get_constants(), sed.make_bands('nominal')
+    a, g = sed.band_coefficients(bands, 1.7, 20., const)
+    y = 3e-7 * np.exp(-RADII / 2.5)
+    A, B = 4.0, 1.5
+    d = np.outer(a, y) + g[:, None] * (A * p_bands + B * q[None, :])
+    cov = random_spd(3 * n, np.random.default_rng(8), 0.01)
+    r = sed.level2_fit(d, cov, bands, const, 20., p_bands, q, beta_grid=np.arange(1.0, 2.5, 0.05))
+    assert r['beta'] == pytest.approx(1.7, abs=1e-4) and r['chi2'] < 1e-6
+    assert r['A'] == pytest.approx(A, rel=1e-4) and r['B'] == pytest.approx(B, rel=1e-4)
+    np.testing.assert_allclose(r['y'], y, rtol=1e-4)
+    assert r['dof'] == 3 * n - (n + 2) - 1
+    # point-source and extended shapes identical: degenerate, nan with a message
+    r2 = sed.level2_fit(d, cov, bands, const, 20., np.stack([q, q, q]), q, beta_grid=np.arange(1.0, 2.5, 0.25))
+    assert np.isnan(r2['beta']) and 'degenerate' in r2['message']

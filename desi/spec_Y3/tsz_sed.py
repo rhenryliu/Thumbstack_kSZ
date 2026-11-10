@@ -456,6 +456,83 @@ def level1_fit(d: np.ndarray, cov: np.ndarray, bands: Dict[str, Dict], const: Di
             'a': a, 'g': g, 'T_d': T_d, 'sel': sel, 'beta_grid': grid, 'chi2_curve': curve}
 
 
+def level2_design(a: np.ndarray, g: np.ndarray, p_bands: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """Design matrix (3 n, n + 2) of level 2: parameters (y_1..y_n, A, B).
+
+    d_{b,i} = a_b y_i + g_b (A p_{b,i} + B q_i): the dust is a point source (amplitude A, through
+    each band's own point-source response p_b) plus an extended part of fixed shape q (amplitude B).
+    """
+    n = len(q)
+    rows = []
+    for b in range(len(a)):
+        rows.append(np.hstack([a[b] * np.eye(n), (g[b] * p_bands[b])[:, None], (g[b] * q)[:, None]]))
+    return np.vstack(rows)
+
+
+def level2_fit(d: np.ndarray, cov: np.ndarray, bands: Dict[str, Dict], const: Dict[str, float], T_d: float,
+               p_bands: np.ndarray, q: np.ndarray, beta_grid: Optional[np.ndarray] = None,
+               sel: Optional[np.ndarray] = None, dust_convention: str = 'eq13', nu_ref: float = 220.e9,
+               hartlap: float = 1., cond_max: float = 1.e12, order: Sequence[str] = BANDS) -> Dict:
+    """Level 2: y free per bin; dust = A x (point-source response) + B x (extended shape q).
+
+    Linear at fixed (beta, T_d); beta by profile likelihood on a grid, as level 1. Two modelling
+    choices, stated: the extended part has the fixed shape q (e.g. the bin response to a broad
+    Gaussian), and q is not convolved with each band's beam (p_b is). If the Fisher matrix is
+    singular or ill-conditioned (A and B degenerate), the result is nan with a message.
+
+    Args:
+        d, cov, bands, const, T_d, beta_grid, sel, dust_convention, nu_ref, hartlap, order: as level1_fit.
+        p_bands: (3, n) point-source response per band (the units of p fix those of A).
+        q: (n,) shape of the extended part.
+        cond_max: Largest accepted condition number of the Fisher matrix normalised by its diagonal.
+
+    Returns:
+        Dict with beta, beta_lo/hi, chi2, dof (3 n_sel - n_sel - 2 - 1), y, cov_y, A, A_err, B, B_err,
+        cov_AB, a, g, sel, the chi2 curve and 'message'.
+    """
+    n = d.shape[1]
+    sel = np.ones(n, bool) if sel is None else np.asarray(sel, bool)
+    ns = int(sel.sum())
+    idx = np.concatenate([b * n + np.flatnonzero(sel) for b in range(3)])
+    dv, C = d[:, sel].ravel(), cov[np.ix_(idx, idx)]
+    a, _ = band_coefficients(bands, 1., T_d, const, dust_convention, nu_ref, order)
+    cinv = np.linalg.inv(C)
+    P, Q = np.asarray(p_bands)[:, sel], np.asarray(q)[sel]
+
+    def fit(beta):
+        g = band_coefficients(bands, beta, T_d, const, dust_convention, nu_ref, order)[1]
+        A = level2_design(a, g, P, Q)
+        F = A.T @ cinv @ A
+        dg = np.sqrt(np.abs(np.diag(F)))
+        if np.any(dg == 0):
+            return None, g
+        w = np.linalg.eigvalsh(0.5 * (F + F.T) / np.outer(dg, dg))   # scale-free: y, A, B differ in units
+        if w[0] <= 0 or w[-1] / w[0] > cond_max:
+            return None, g
+        return gls(dv, None, A, hartlap, cinv=cinv), g
+
+    nanres = {'beta': np.nan, 'beta_lo': np.nan, 'beta_hi': np.nan, 'chi2': np.nan, 'dof': 2 * ns - 3,
+              'y': np.full(ns, np.nan), 'cov_y': np.full((ns, ns), np.nan), 'A': np.nan, 'A_err': np.nan,
+              'B': np.nan, 'B_err': np.nan, 'cov_AB': np.full((2, 2), np.nan), 'a': a, 'g': np.full(3, np.nan),
+              'sel': sel, 'beta_grid': None, 'chi2_curve': None}
+    grid = np.arange(0.5, 3.5001, 0.01) if beta_grid is None else np.asarray(beta_grid, float)
+    results = [fit(b)[0] for b in grid]
+    if any(r is None for r in results):
+        nanres['message'] = ('level 2: the Fisher matrix is singular or ill-conditioned (the point-source and '
+                             'extended dust shapes are degenerate here): no fit')
+        print(f"[tsz_sed] {nanres['message']}")
+        return nanres
+    curve = np.array([r['chi2'] for r in results])
+    beta = _refine(lambda b: (fit(b)[0] or {'chi2': np.inf})['chi2'], grid, curve)
+    res, g = fit(beta)
+    lo, hi = _interval(grid, curve, res['chi2'], beta)
+    th, ct = res['theta'], res['cov_theta']
+    return {'beta': beta, 'beta_lo': lo, 'beta_hi': hi, 'chi2': res['chi2'], 'dof': 3 * ns - (ns + 2) - 1,
+            'y': th[:ns], 'cov_y': ct[:ns, :ns], 'A': th[ns], 'A_err': float(np.sqrt(ct[ns, ns])),
+            'B': th[ns + 1], 'B_err': float(np.sqrt(ct[ns + 1, ns + 1])), 'cov_AB': ct[ns:, ns:],
+            'a': a, 'g': g, 'sel': sel, 'beta_grid': grid, 'chi2_curve': curve, 'message': ''}
+
+
 def level1_operator(cov: np.ndarray, bands: Dict[str, Dict], const: Dict[str, float], T_d: float,
                     beta: float, sel: Optional[np.ndarray] = None, dust_convention: str = 'eq13',
                     nu_ref: float = 220.e9, order: Sequence[str] = BANDS) -> Tuple[np.ndarray, np.ndarray]:

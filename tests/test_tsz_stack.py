@@ -564,8 +564,10 @@ def test_singular_covariance_and_empty_patches(tmp_path, capsys):
         meta = json.loads(str(f['meta']))
     assert meta['jk_n_patch_empty'] > 0 and meta['n_patch'] == 20 - meta['jk_n_patch_empty']
     assert 'jackknife patches are empty' in capsys.readouterr().out
+    # the nested difference uses every patch with objects in either sample, i.e. here every patch of the
+    # full sample: none is empty
     with np.load(res['sel_differences'][('CAT', 'data', None, 'west', 'none')]['npz']) as f:
-        assert json.loads(str(f['meta']))['jk_n_patch_empty'] == meta['jk_n_patch_empty']
+        assert json.loads(str(f['meta']))['jk_n_patch_empty'] == 0
 
 
 def test_response_labels_and_day_night_warning():
@@ -583,3 +585,154 @@ def test_response_labels_and_day_night_warning():
     sp, lab = ts.response_spec(cfg, y)
     assert lab.startswith('by_route[N] -> gaussian:1.6') and ts.response_warning(y['tag'], sp) == ''
     assert ts.response_spec(cfg, {'tag': 'x', 'route': 'S'}) == (None, 'none')
+
+
+##################################################################################
+# Phase 1: sidecar responses, data-only selections, double differences
+
+def test_sidecar_response_matches_gaussian(tmp_path):
+    sys.path.insert(0, os.path.join(ROOT, 'desi', 'spec_Y3', 'checks'))
+    import tsz_beam_day_night as bc
+    ell = np.arange(30001)
+    path = str(tmp_path / 'g_beam.txt')
+    with open(path, 'w') as f:
+        f.write('# {"tag": "synthetic"}\n# columns: ell, B_out, ...\n')
+        np.savetxt(f, np.column_stack([ell, bc.gaussian_bl(1.6, 30000), np.ones(len(ell))]))
+    p_side = ts.point_source_response({'source': 'sidecar', 'path': path, 'pixwin': True}, RADII)
+    p_gaus = ts.point_source_response({'source': 'gaussian', 'fwhm': 1.6, 'sampling': 'stamp', 'pixwin': True}, RADII)
+    np.testing.assert_allclose(p_side, p_gaus, rtol=1e-6)
+    # a beam tapered to zero before the end of the file: no tail fit, no error
+    b = bc.gaussian_bl(1.4, 12000) * np.clip((11400 - np.arange(12001)) / 3000., 0., 1.)
+    path0 = str(tmp_path / 't_beam.txt')
+    np.savetxt(path0, np.column_stack([np.arange(12001), b]), header='{"tag": "tapered"}')
+    p0 = ts.point_source_response({'source': 'sidecar', 'path': path0}, RADII)
+    assert np.all(np.isfinite(p0)) and p0[-1] > 0
+    sp, lab = ts.response_spec({'nulling': {'responses': {'by_tag': {'x-daynight-f090': {'source': 'sidecar', 'path': path}}}}},
+                               {'tag': 'x-daynight-f090', 'route': 'S'})
+    assert lab.startswith('by_tag[x-daynight-f090] -> sidecar:g_beam.txt') and ts.response_warning('-daynight-', sp) == ''
+    # a sidecar reconvolved from the night input beam carries approximation A1 for a daynight map
+    path_n = str(tmp_path / 'n_beam.txt')
+    np.savetxt(path_n, np.column_stack([np.arange(100), np.ones(100)]),
+               header=json.dumps({'tag': 'n', 'beam_in': {'kind': 'night', 'array': 'pa5'}}))
+    spn = {'source': 'sidecar', 'path': path_n}
+    assert 'approximation A1' in ts.response_warning('sf-actplanck-daynight-f150-srcfree-coadd-cbf090', spn)
+    assert ts.response_warning('sf-actplanck-night-f150-srcfree-coadd-cbf090', spn) == ''
+
+
+def test_data_only_selection_and_double_differences(tmp_path):
+    n = 1500
+    cat_paths = write_inputs(str(tmp_path), n, seed=12)
+    rng = np.random.default_rng(3)
+    keep_a, keep_m = rng.random(n) < 0.6, rng.random(n) < 0.4
+    for pos in ('data', 'random-s1'):
+        write_selection(str(tmp_path), pos, 'sel-a', keep_a)
+    write_selection(str(tmp_path), 'data', 'mass', keep_m)          # no random counterpart
+    cfg = make_config(tmp_path, cat_paths, n_boot=60)
+    cfg['selection'].update(outlier=['none'], extra=[None, 'sel-a', 'mass'], positions={'mass': ['data']},
+                            differences=[[None, 'sel-a'], [None, 'mass']])
+    cfg['errors']['jackknife'].update(n_patch=15)
+    res = ts.run(cfg)
+    assert res['missing'] == []
+    assert ('CAT', 'random-s1', 'mass', 'none') not in res['outputs']
+    assert os.path.exists(res['outputs'][('CAT', 'data', 'mass', 'none')]['npz'])
+    assert ('CAT', 'data', 'random-s1', 'mass', 'none') not in res['differences']
+    assert ('CAT', 'random-s1', None, 'mass', 'none') not in res['sel_differences']
+    assert list(res['dd_differences']) == [('CAT', 'data', 'random-s1', None, 'sel-a', 'none')]
+    with np.load(res['dd_differences'][('CAT', 'data', 'random-s1', None, 'sel-a', 'none')]['npz']) as f:
+        dd, cov_b, cov_j, cov_jj, pa, pb = (f['profile'], f['cov_boot'], f['cov_jk'], f['cov_jk_joint'],
+                                            f['profile_a'], f['profile_b'])
+    get = lambda grp, key, k: np.load(res[grp][key]['npz'])[k]
+    np.testing.assert_allclose(pb, get('differences', ('CAT', 'data', 'random-s1', 'sel-a', 'none'), 'profile'), rtol=1e-12)
+    np.testing.assert_allclose(pa, get('differences', ('CAT', 'data', 'random-s1', None, 'none'), 'profile'), rtol=1e-12)
+    np.testing.assert_allclose(dd, pb - pa, rtol=1e-10, atol=1e-30)
+    np.testing.assert_allclose(cov_b, get('sel_differences', ('CAT', 'data', None, 'sel-a', 'none'), 'cov_boot')
+                               + get('sel_differences', ('CAT', 'random-s1', None, 'sel-a', 'none'), 'cov_boot'), rtol=1e-12)
+    m = len(MAPS) * NRAP
+    np.testing.assert_allclose(cov_j, cov_jj[m:, m:] + cov_jj[:m, :m] - cov_jj[:m, m:] - cov_jj[m:, :m],
+                               rtol=1e-8, atol=1e-12 * np.abs(cov_j).max())
+
+
+def _replay_jackknife(cfg, res, pos, sels, keeps, centres=None):
+    """Independent replay of the run's patches and leave-one-patch-out samples at one position."""
+    jk_cfg = cfg['errors']['jackknife']
+    m = ts.load_maps(res['inputs'][('CAT', pos)], cfg['maps'], FT)
+    cat = ts.read_catalogue(cfg['data']['catalogue'][pos])
+    cuts = dict(mvir=cat['mvir'], mvir_range=[0., np.inf], z=cat['z'], z_range=[0., 100.])
+    masks = np.stack([ts.map_masks(m['ps'], m['filtmap'], 'none', keep=keeps.get(s), **cuts) for s in sels])
+    X, W, idx = ts.masked_values(m['filtmap'], masks)
+    lab, centres = ts.kmeans_patches(cat['ra'][idx], cat['dec'][idx], jk_cfg['n_patch'], seed=jk_cfg['seed'],
+                                     n_iter=jk_cfg['n_iter'], n_sample=jk_cfg['n_sample'], centres=centres)
+    jk = ts.jackknife(X, W, lab, jk_cfg['n_patch'])
+    counts = np.array([np.bincount(lab[W[:, j * len(MAPS)] > 0], minlength=jk_cfg['n_patch']) for j in range(len(sels))])
+    return jk, counts, centres
+
+
+def test_double_difference_jackknife_against_an_independent_replay(tmp_path):
+    n = 1500
+    cat_paths = write_inputs(str(tmp_path), n, seed=21)
+    rng = np.random.default_rng(4)
+    keep = {pos: rng.random(n) < 0.6 for pos in ('data', 'random-s1')}
+    for pos in keep:
+        write_selection(str(tmp_path), pos, 'sel-a', keep[pos])
+    cfg = make_config(tmp_path, cat_paths, n_boot=40)
+    cfg['selection'].update(outlier=['none'], extra=[None, 'sel-a'], differences=[[None, 'sel-a']])
+    cfg['errors']['jackknife'].update(n_patch=15)
+    res = ts.run(cfg)
+    K = len(MAPS)
+    jd, cd, centres = _replay_jackknife(cfg, res, 'data', [None, 'sel-a'], {'sel-a': keep['data']})
+    jr, cr, _ = _replay_jackknife(cfg, res, 'random-s1', [None, 'sel-a'], {'sel-a': keep['random-s1']}, centres)
+    ne = (cd.sum(axis=0) > 0) | (cr.sum(axis=0) > 0)
+    samples = (jd[:, K:] - jd[:, :K]) - (jr[:, K:] - jr[:, :K])
+    cov_ref = ts.jackknife_covariance(samples[ne])
+    with np.load(res['dd_differences'][('CAT', 'data', 'random-s1', None, 'sel-a', 'none')]['npz']) as f:
+        cov_j = f['cov_jk']
+    np.testing.assert_allclose(cov_j, cov_ref, rtol=1e-8, atol=1e-12 * np.abs(cov_ref).max())
+    # random patches misaligned by one: a different covariance, which the comparison must catch
+    shifted = (jd[:, K:] - jd[:, :K]) - np.roll(jr[:, K:] - jr[:, :K], 1, axis=0)
+    assert not np.allclose(ts.jackknife_covariance(shifted[ne]), cov_j, rtol=1e-3)
+
+
+def test_empty_random_patch_against_the_pre_selection_code(tmp_path):
+    """A patch empty at the random positions: what changes relative to 960ef3d, exactly.
+
+    960ef3d kept every patch; the empty patch's leave-one-out sample is the full mean, which adds a
+    zero-information sample to the random stack's jackknife (and its Hartlap n). Now it is left out:
+    the random stack's jackknife arrays differ, nothing else. The data stack has no empty patch, and
+    the data-minus-random difference uses the patches with objects in either catalogue (all of
+    them), so both are unchanged bit for bit.
+    """
+    import subprocess
+    import importlib.util
+    try:
+        src = subprocess.check_output(['git', '-C', ROOT, 'show', f'{PRE_SELECTION_COMMIT}:desi/spec_Y3/tsz_stack.py'],
+                                      stderr=subprocess.DEVNULL).decode()
+    except Exception:
+        pytest.skip('git history not available')
+    old_path = tmp_path / 'old2' / 'tsz_stack_old2.py'
+    old_path.parent.mkdir()
+    old_path.write_text(src)
+    spec = importlib.util.spec_from_file_location('tsz_stack_old2', str(old_path))
+    old = importlib.util.module_from_spec(spec)
+    sys.modules['tsz_stack_old2'] = old
+    spec.loader.exec_module(old)
+    import tsz_compare
+    cat_paths = write_inputs(str(tmp_path), 800, seed=8)
+    cat = np.loadtxt(cat_paths['random-s1'])
+    cat[cat[:, 0] < 16., 0] += 20.           # no random position west of RA = 16 deg
+    np.savetxt(cat_paths['random-s1'], cat)
+    cfg = make_config(tmp_path, cat_paths, n_boot=30)
+    cfg['selection'].update(outlier=['none'])
+    cfg['errors']['jackknife'].update(n_patch=12)
+    cfg_old = json.loads(json.dumps(cfg))
+    cfg_old['paths']['output_dir'] = '{tsz_root}/stacks_old/{stack_tag}'
+    res_new, res_old = ts.run(cfg), old.run(cfg_old)
+    with np.load(res_new['outputs'][('CAT', 'random-s1', None, 'none')]['npz']) as f:
+        assert json.loads(str(f['meta']))['jk_n_patch_empty'] > 0
+    jk_arrays = {'cov_jk', 'chi2_jk', 'pte_jk', 'snr_bin_jk', 'snr_total_jk', 'snr_excess_jk', 'hartlap_jk',
+                 'err_ratio_jk_boot'}
+    for name in _npz_files(res_old['out_dir']):
+        bad = set(tsz_compare.identical(os.path.join(res_new['out_dir'], name), os.path.join(res_old['out_dir'], name)))
+        if name.startswith('CAT_random-s1_'):
+            assert bad and bad <= jk_arrays, (name, bad)
+        else:
+            assert bad == set(), (name, bad)
