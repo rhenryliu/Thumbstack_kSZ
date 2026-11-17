@@ -2,9 +2,8 @@
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
 to resume from this file alone. Last update: 2026-11-16. **Phase 0, decision tests T1–T9 and T15,
-and Phase 1 are complete and waiting for review; nothing is running. Several decisions are waiting
-on the user ("Waiting on the user", below). The next task is the tSZ stack on the lensing galaxies
-("Next", item 6).***
+Phase 1 and the tSZ stack on the HSC lensing galaxies ("Next", item 6) are complete and waiting for
+review; nothing is running. Several decisions are waiting on the user ("Waiting on the user", below).***
 
 ## Scope
 
@@ -20,6 +19,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| tSZ on the HSC lensing galaxies (2026-11-16) | `docs/tsz_hsc_lens_results.md` |
 | Phase 1 results | `docs/tsz_phase1_results.md` |
 | Pilot results | `docs/tsz_pilot_results.md` |
 | Tests that would inform the pilot defaults, with measured costs | `docs/tsz_decision_tests.md` |
@@ -43,11 +43,15 @@ filtering, 33 `.npz` files plus 2 smoke-test ones under `_limit20000`; 6.3 GB in
 (random subsamples with their row indices), `stacks/pilot_*/`, `pilot/pilot_*/` (tables, figures,
 SED fits), `pilot/beams/` (T6), `pilot/digest/` (the compact tables behind the results doc),
 `hilc_meanT/` (Phase 0a), `thumbstack_cwd/` and `figs/` (empty folders ThumbStack creates).
+Since 2026-11-16 also: `hsc_lens/` (summary tables and figures of the tSZ on the HSC lensing galaxies),
+`stacks/hsc_lens_*/`, `selections/{data,random-s1,random-lenshsc-s1}/.../hsc-paired.npz`,
+`catalogues/source/lenshsc/` (the lensing's BGS random set with pairs, the source of the new randoms),
+`catalogues/random-lenshsc-s1/` and the filtering at `random-lenshsc-s1` positions (28 maps, BGS).
 
 Environment for this repo: `module load python; eval "$(conda shell.bash hook)"; conda activate rhliu_tSZ`
 (python must be `/global/homes/r/rhliu/.conda/envs/rhliu_tSZ/bin/python`). Plain
 `conda activate rhliu_tSZ` without the hook silently leaves NERSC's python active. Tests:
-`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (199 passed). SimulationStacker: the
+`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (208 passed on 2026-11-16). SimulationStacker: the
 cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-node CPU.
 
 ## How to run things
@@ -64,6 +68,12 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   `python -u desi/spec_Y3/make_stacks_yaml.py -p desi/spec_Y3/configs/tsz/restack_hilc_meanT_{LRG,BGS}.yaml`
   (the existing production driver, unchanged; it loads the library from the main checkout).
 - Measured costs: `docs/tsz_decision_tests.md`, "Measured costs".
+- The tSZ stack on the HSC lensing galaxies, end to end (lensing random source, BGS randoms and their
+  filtering, selections, stacks, summary, figures; 29 min in job 61449266):
+  `salloc -q interactive -C cpu -N 1 -t 01:30:00 -A desi -J tsz-hsc-lens bash desi/spec_Y3/slurm/tsz_hsc_lens.sh [STAGE ...] > LOG 2>&1`
+  (stages `source filter sel stack summary`). The `source` stage keeps an up-to-date BGS source catalogue
+  (rewriting it would make `make_tsz_random_catalog.py --if-needed` refuse the randoms drawn from it); pass
+  `--force` to `make_tsz_lensing_random_source.py` only together with redrawing and refiltering the randoms.
 
 ## Rules in force
 
@@ -95,6 +105,12 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   for LRG bin 1.
 - **M5, stacks, SED fits, summaries, Phase 0a, CAP cross-check, decision tests T1–T6.**
 - **M6, write-up.** `docs/tsz_pilot_results.md`; costs and results in `docs/tsz_decision_tests.md`.
+- **Phase 1** (2026-11-10): `docs/tsz_phase1_results.md`.
+- **tSZ on the HSC lensing galaxies** (2026-11-16, "Next" item 6): `docs/tsz_hsc_lens_results.md`.
+  Selection `hsc-paired` (`tsz_selections.py` kind `lensing`) exact against the lensing's `SM_NLP` in
+  all five samples; new BGS randoms from the lensing's random set (`random-lenshsc-s1`,
+  `make_tsz_lensing_random_source.py`); stacks `stack_hsc_lens_*.yaml`; figures in
+  `$TSZ/hsc_lens/figures/` and the main checkout's `desi/figures/2026-11/11-16/`.
 
 ## Running
 
@@ -102,10 +118,9 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 
 Finished since the last update:
 
-- **Phase 1 stacks and summary:** job 61108180, COMPLETED 0:0, 20 min 05 s; all ten stack steps
-  and the summary exited 0. Tables and figures in `$TSZ/phase1/summary/` (its `README.md`
-  describes each).
-- **Phase 1 results written** (`docs/tsz_phase1_results.md`, `43fe828`).
+- **tSZ on the HSC lensing galaxies:** job 61449266 (all stages), COMPLETED 0:0, 29 min 16 s; job
+  61450704 (BGS selection rerun with the all-rows check, summary, figures after the code review),
+  COMPLETED 0:0, 5 min 35 s. Results in `docs/tsz_hsc_lens_results.md`.
 
 ## Next (all need the user's go-ahead)
 
@@ -119,17 +134,12 @@ Finished since the last update:
    SimulationStacker's output by f), including the nulled combination, for the beam factors.
 4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins.
 5. Decision tests still not run: T10 beyond the nine maps, T11–T14, T17–T19.
-6. **The tSZ stack on the exact galaxies of the lensing measurement (HSC)**, added by the user on
-   2026-11-16 as a task for the session of that day. The lensing (v2.1, v2.2, v2.3) uses the stacked
-   set (the objects the kSZ stacks, `esd.sample_match` in DESIxHSC-Lensing) where they have HSC
-   source pairs: for LRG bin 1, 39,133 of the 436,690 stacked objects (9.0%), counted in that session
-   from the precompute tables `hsc/precomputed/spec_Y3_v2/precomputed_tomo_hscy3_bin{2,3,4}_LRG_bin_1.fits`
-   and `desi/spec_Y3/lensing/ksz_stacked/desi_LRG_bin1_ksz_stacked.fits`. The data side needs no new
-   filtering (an offline selection); the randoms need the same footprint rule, and the jackknife
-   patches have to lie inside HSC. The kSZ was not stacked on this set because its S/N there is low;
-   the √N scaling suggests the tSZ does about 1.5 times better per sample. Plan and open questions
-   (weighting, the definition of "used in the lensing", samples, randoms) were given to the user on
-   2026-11-16; not started.
+6. **Done (2026-11-16): the tSZ stack on the exact galaxies of the lensing measurement (HSC)**,
+   unweighted, five fiducial samples, existing randoms for LRG and new ones for BGS
+   (`docs/tsz_hsc_lens_results.md`; decisions U8–U11 in `docs/tsz_decisions.md`). Follow-ups, not
+   started: the lensing-weighted version (U9, "maybe later"); more random positions inside HSC (a
+   smaller error and a test of the LRG bin 1 f090 null); whether LRG bin 2's low amplitude
+   (2.3–2.4σ) is a fluctuation.
 7. Later: the same with DES lensing instead of HSC (no DES lensing measurement on these samples
    exists yet).
 8. The CAP cross-check (pilot): run the photometric pz1 catalogue through the new driver on the
@@ -199,6 +209,8 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61094823 | Phase 1 data filtering, LRG bins 1–4 and BGS, 4 nodes | COMPLETED 0:0, 01:15:23 |
 | 61098529 | Phase 1 random-position filtering, 4 nodes | COMPLETED 0:0, 01:20:22 |
 | 61108180 | Phase 1 stacks and summary | COMPLETED 0:0, 00:20:05 |
+| 61449266 | tSZ on the HSC lensing galaxies: all stages | COMPLETED 0:0, 00:29:16 |
+| 61450704 | the same: BGS selection, summary, figures (after the review) | COMPLETED 0:0, 00:05:35 |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 

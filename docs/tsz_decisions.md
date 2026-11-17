@@ -99,3 +99,18 @@ Evidence: `docs/tsz_phase1_results.md` on branch `tsz`; tables in `$TSZ/phase1/s
 | D2 | Route N deprojection set | still **pilot default**; nine maps carried | The family spread is 5-16 times the fiducial error per bin (LRG bin 1): no y map can be singled out |
 | D3 | Radio | NVSS 1 arcmin cut, random-corrected, carried as a selection | Changes the three inner bins only |
 | D1 | Selection and mask | still **pilot default** | Not tested (T13, T14) |
+
+## tSZ on the HSC lensing galaxies (2026-11-16)
+
+Evidence: `docs/tsz_hsc_lens_results.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U8 | Task | A tSZ stack on exactly the galaxies of the HSC lensing measurement, for this session; DES lensing as an alternative later | informed (user) | The kSZ was not stacked on this set because of its S/N there |
+| U9 | Weighting | Unweighted (option a); the lensing's lens weights (w_sys × Σ w_ls per radial bin) "maybe later" | informed (user) | Matches lensing v2.1 (no completeness weights) |
+| U10 | "Used in the lensing" | At least one source pair in any radial bin of any HSC source bin the lensing combines (`sum 1` > 0 in its precompute tables) | informed (user) | With ThumbStack's point-source cut, exact against `SM_NLP` in all five samples |
+| U11 | Samples and randoms | The five fiducial samples; existing randoms for now. For BGS, whose existing randoms are not rows of the lensing's random file: new randoms drawn from the lensing's own BGS random set with pairs | informed (user) | Alternatives offered: a nearest-neighbour proxy, exact pair counts with dsigma, LRG only |
+| S23 | Position matching | KD-tree on the catalogue, tables streamed; every catalogue row matched once per table within 0.01″; a count mismatch stops the run | informed | Largest separation 4e-10″ |
+| S24 | Number of new BGS randoms | 144,163, as many as the BGS data stacked (`SM_NLP`), seed 1, tag `random-lenshsc-s1` | session's choice, following S5 (N_random = N_data) | More randoms are cheap (about 1 min of filtering per map) |
+| S25 | Jackknife | 100 k-means patches fitted on the subsample (inside HSC) | informed | Its errors scale as √N with the full sample's and agree with the bootstrap as in Phase 1 |
+| S26 | Comparison statistics | Template S/N (the full sample's profile fitted to the subsample) next to Phase 1's √χ²; the amplitude against the full sample with the two stacks treated as independent | informed | √χ² is biased high at low S/N (5.1σ against 4.2σ for LRG bin 1); the independence makes the error conservative |
