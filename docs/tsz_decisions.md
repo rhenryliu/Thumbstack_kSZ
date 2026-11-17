@@ -1,0 +1,101 @@
+# tSZ decisions log
+
+Each decision is labelled **pilot default** (chosen to get going; the alternatives are untested and
+are scheduled in `docs/tsz_decision_tests.md`) or **informed** (with the evidence). Newest entries
+at the bottom of each section. Plan: `docs/tsz_plan.md` on branch `tsz`
+(`/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ-tsz`).
+
+## Decisions by the user (2026-11-09)
+
+| # | Decision | Value | Label | Evidence / note |
+|---|---|---|---|---|
+| U1 | Driver | New script `make_tsz_stacks_yaml.py`; production driver untouched | informed | Revision of the kSZ paper in progress; reproducibility |
+| U2 | Outlier rejection in tSZ stacks | Report both (none, and ThumbStack's cut) | informed | The cut can clip real clusters (`thumbstack.py:986-1010`); both are cheap offline |
+| U3 | Pilot includes the single-frequency route | yes | informed | User request |
+| D1 | Selection and mask | The kSZ objects (`no_src_with_cluster_mask`) and the kSZ mask, as they are now | **pilot default** | Untested against the 10-15' source/cluster masking of 2608.00164 and 2609.08939 |
+| D2 | Route N deprojection set | As 2609.08939: beta = 1.6 at T = 10.7 and 24 K (CIB and CIB+dbeta), plus the fiducial map | **pilot default** | Follows the closest precedent; other beta untested |
+| D3 | Radio | Skipped for now | **pilot default** | 2609.08939 finds a large effect; no catalogue located on Perlmutter |
+| D4 | Freeze | Tags `pre-tsz-20261109` on `main` of ThumbStack_kSZ (55f1fc0), SimulationStacker (85ae8ed), DESIxHSC-Lensing (390b133) | informed | Done 2026-11-09, local tags, not pushed |
+| D5 | Route S time | `daynight` | **pilot default** | Night beams only on CFS: see A1 |
+| D6 | Route S data | ACT+Planck (`act-planck_dr6.02`) | **pilot default** | No passband for the coadd: see A2 |
+| D7 | Route S sources | `map_srcfree` | **pilot default** | Subtraction threshold undocumented |
+| D8 | Route S granularity | The three frequency coadds | **pilot default** | Per-array maps untested |
+| D9 | Dust temperature grid | 10.7, 20, 24 K | informed (a grid, not a choice) | beta and T_d degenerate over 90-220 GHz |
+
+All of D1-D3 and D5-D8 are config keys encoded in the output map tag; none is hardcoded.
+
+## Working approximations made by the session (delegated run)
+
+| # | Issue | Approximation | Alternatives | How to revert / test | Status |
+|---|---|---|---|---|---|
+| A1 | Beam of the daynight coadds: the beam files on CFS (`beams/main_beams/nominal/`) are nighttime only | Use the nighttime `coadd_{pa5_f090,pa5_f150,pa4_f220}_night_beam_tform_jitter_cmb.txt` beams for the daynight coadds (LAMBDA's map notes: the coadds are convolved to the PA5 beam at f090/f150 and the PA4 beam at f220; they do not distinguish daynight). In the pilot the beam enters only the point-source response and the interpretation of the inner bins, not the stacks | Daytime beam files (`beams/daytime_beams/beam_full_{array}_{freq}_day{deep,wide}_beam.txt`, per array and region); night-only coadds | Size of the error: compare day and night B_ell per array (to do in the pilot); decision test T-time | open |
+| A2 | Passband of the ACT+Planck coadds: passbands exist per ACT array only | Band coefficients from the ACT array passbands (pa5 for f090 and f150, pa4 for f220), with the nominal (90/150/220 GHz) and NILC-nominal (93/148/225 GHz) delta functions as brackets. Level 0 does not use a_220; level 1 does | ACT-only coadds; per-array maps with their own passbands; adding the Planck HFI passbands with scale-dependent weights | The spread of the level 1 y between the three coefficient sets is reported in the pilot; decision tests T-data and T-granularity | open |
+
+## Design choices by the session
+
+| # | Choice | Label | Note |
+|---|---|---|---|
+| S1 | Worktrees `ThumbStack_kSZ-tsz` and `SimulationStacker-tsz`, branch `tsz` | informed | User instruction; follows the existing `-compweight`, `-fgas` siblings |
+| S2 | Per-object filtering stored as `.npz` via a subclass of `ThumbStack` in the new driver (overrides only `saveFiltering`/`loadFiltering`) | informed | Text output would be ~5 GB per map for data + randoms; the per-object values still come from the unchanged `analyzeObject` and are tested equal to the text path |
+| S3 | Pilot samples: `DESIY3_LRG_z1` and `DESIY3_BGS` (all z), the paper's two headline samples | **pilot default** | Assumed from the plan; the user did not answer the sample question explicitly |
+| S4 | SED fits with scipy (profile likelihood on a beta grid), not emcee | informed | `rhliu_tSZ` has no emcee and environments are not to be changed without asking |
+| S5 | Random-position null from a subsample of the existing kSZ random catalogues, N_random = N_data | **pilot default** | The full BGS randoms (14.1M) took 5 h as a kSZ job |
+
+## Added during the build (2026-11-09)
+
+| # | Choice | Label | Note |
+|---|---|---|---|
+| S6 | Outlier mode `per_map`: each map's profile is a ratio estimator over its own kept objects, and the joint covariance is the bootstrap of those estimators over objects kept by any map (not the intersection, as `NOTES/tsz/design.md` first said) | informed | Profile and covariance then refer to the same samples; confirmed by the code review. `union` mode is also available |
+| S7 | Dust spectrum in CMB units: modified blackbody **divided** by dB/dT (equation 13 of arXiv:2609.08939) is the default (`dust_convention: eq13`) | informed | Intensity / (dB/dT) is a CMB temperature. The Appendix C reference script `~/projects/ThumbStack_new/scripts/ThumbStack_DustDeproject_zenodo.py` **multiplies** by dB/dT (`f_CIB`, lines 45-47); its behaviour is kept behind `dust_convention: zenodo_script` and `constants: zenodo_script`. The two change the band ratios by more than 10% (builder's test). The script was not edited. For the user: this may affect Figure 15 / Appendix C of arXiv:2502.08850 |
+| S8 | Passband convention: `rj` (weight tau nu^-2 dB/dT) is the default; `intensity` (tau dB/dT) behind a key | **pilot default** | README: "response to a Rayleigh-Jeans source (the FTS measurement has not been divided by nu^2)". Effective f_tSZ for pa4_f220: +0.0138 (rj), +0.0776 (intensity), +0.0383 (nominal 220 GHz); values from `python tsz_sed.py`. Not cross-checked against published band centres. Decision test T3 reports the spread |
+| S9 | Null errors: the jackknife of the data-minus-random difference is the reference; the bootstrap version (C_data + C_random) assumes independent catalogues | informed | Both catalogues share the map's large-scale noise (code review) |
+| S10 | BGS random null uses the general BGS randoms (`spec_Y3_random/BGS_catalogues/`), not a CIGALE-specific set (none exists) | **pilot default** | Same pairing as the existing kSZ BGS nulls |
+| S11 | Simulated tSZ through the v2 filter: divide SimulationStacker's `stackMap` output by f = (pixelSize / arcminPerPixel)^2 to get the dimensionless bin average | informed | Units test in `SimulationStacker-tsz` (`tests/test_tsz_dsigma_lensing_units.py`, `docs/tsz_units_test.md`); f = 1.0003-1.0074 for the production maps at 0.5'. `src/` not changed |
+
+## After the pilot (2026-11-10)
+
+Evidence: `docs/tsz_pilot_results.md` and `docs/tsz_decision_tests.md` on branch `tsz`.
+
+| # | Decision | Label now | Evidence |
+|---|---|---|---|
+| U2 | Outlier rejection reported both ways | informed: it is a no-op | At most 3 (LRG bin 1) and 12 (BGS) objects removed per map; amplitude ratio 1.000 (T1) |
+| D9 | Dust temperature grid | informed: y does not depend on it | Level 1 y moves by less than 1% across 10.7, 20, 24 K (T2) |
+| S4/T4 | Joint covariance across bands | informed | Level 0 beta moves by +0.5 (LRG) and -0.9 (BGS) against the independent-band version, within its errors; y unchanged |
+| T5 | Error estimate: patch jackknife, not object bootstrap | informed | Jackknife errors exceed bootstrap by up to 28% (y maps) and 40-66% (frequency maps) in the outer bins |
+| S8 | Band coefficients: passband (`rj`) | still **pilot default** | Nominal against passband moves y by 10% (LRG) and 4% (BGS) (T3), so the choice matters; the convention is not cross-checked |
+| A1 | Night beams for the daynight coadds | still open | T6: up to 3.8% (shape) or 12.6% (absolute response) at R0 >= 3', up to 31% inside; an upper bound if the coadds were reconvolved to the night beams |
+| D1, D2, D3, D5, D6, D7, D8, S3, S5, S10 | Selection and mask; deprojection set; no radio cut; daynight; ACT+Planck; srcfree; frequency coadds; pilot samples; random subsample; BGS randoms | still **pilot default** | Not tested. The routes disagree (26-37% for LRG bin 1, a factor of several for BGS) and the fitted dust index is too steep to be dust, which makes D3, D5, D6 and D7 the first to test (T15, T8, T9, T7) |
+| S12 | Random-position nulls filtered for all eight pilot maps, not only four | informed | The stack config needs a random stack per map; 8 extra filtering runs (job 61079144) |
+
+## Phase 1 go-ahead (2026-11-10)
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U4 | Run decision tests T7, T8, T9 | yes | informed (user) | Filtering job 61084954 |
+| U5 | Radio catalogue | NVSS, downloaded | **pilot default** (user: "may revisit") | VLASS is the alternative (2608.00164) |
+| U6 | Phase 1 | go ahead | informed (user) | As `docs/tsz_plan.md` section 6 |
+| S13 | Mode of the Phase 1 run | Continues under the delegated rules of the Phase 0 run | assumption of the session | The user gave the go-ahead without restating the mode |
+| S14 | Pilot defaults in Phase 1 | Cheap alternatives are run alongside the defaults, not chosen between | informed | The defaults were given as the user's pilot defaults; the choice stays with the user |
+| S15 | Radio match radii | 1.0, 2.1, 2.7 arcmin (as arXiv:2609.08939) and 6.34 arcmin (the filter's outer edge), all written as selections | **pilot default** | Offline, so every radius is available |
+| S16 | Route N maps added in Phase 1 | beta = 1.2 and 1.8 at 10.7 K for `cib` and `cib-dbeta` (decision test T10's suggested set) | **pilot default** | The plan's "deprojection family"; other beta and the 24 K versions are one config line each |
+| U7 | Session job cap | Does not apply to this session | informed (user, 2026-11-10) | Other job rules unchanged |
+| S17 | Common-beam target and taper | Gaussian 1.6 arcmin with a cosine taper 8400-11400 (output beam 1.88 arcmin FWHM, all bands alike), and the f090-beam target with no sharpening | **pilot default** | A true 1.6 arcmin beam for f090 needs its beam beyond the measured range and 2-17 times the noise (builder's table); the taper is in every tag; alternative `taper: [10000, 13000]` |
+| S18 | NVSS source | NRAO `FullNVSSCat.text` (1,773,488 sources); CDS/VizieR unreachable from the login node | informed | README in `$TSZ/external/nvss/`; the raw table has 37,184 more rows whose omission from the listing is not explained (fractions change by 0.0003-0.0008) |
+| A1 (update) | Night beam for the daynight coadds | informed at f090, open at f150, matters at f220 inner bins | f090: the same 269 bright sources have daynight and night profiles agreeing to 0.4% in the core (common-beam validation, job 61088773, re-analysed by the builder). f220: T8 finds the night stack 4-6% brighter in the inner bins. f150: T8 consistent within errors (s = 1.008 +- 0.025 LRG) |
+| S19 | Common-beam maps accepted for use | informed | Flux conserved to 0.3% (aperture photometry on the bright half of the validation sources); output beam matches the sidecar to 1-3% of the peak, limited by how well the input beam model fits radio sources; no positional shift |
+| S20 | Phase 1 map set | 28 maps: 9 NILC; native trios default / night / ACT-only; common-beam trios for default and night (both targets). The `map` trio dropped | informed by T7 (equivalent), T8 and T9 (both matter, so both carried) | The choice among default, night and ACT-only stays with the user |
+| S21 | Radio selection in Phase 1 | `radio-clean_nvss_r1.0`, always as data minus random under the same cut | informed by T15 | Larger radii remove mostly chance alignments and bias the stack |
+
+## After Phase 1 (2026-11-10)
+
+Evidence: `docs/tsz_phase1_results.md` on branch `tsz`; tables in `$TSZ/phase1/summary/`.
+
+| # | Decision | Label now | Evidence |
+|---|---|---|---|
+| S22 | Measurement = data minus random (same selection on both) | informed | T15; and random-position stacks are not null at f220 (LRG bin 2 PTE down to 5e-8; negative in all five samples) |
+| S23 | Common beam before any multi-frequency fit | informed | Fitted dust index for LRG bin 1 falls from 2.6-2.7 (native beams) to 1.8-1.9, with a good chi2 in all nine bins |
+| D5 | Route S time (night / daynight) | still the user's pilot default (daynight); night carried alongside | Fitted y agrees within errors; night has the exact beam at every band |
+| D6 | Route S data (ACT+Planck / ACT only) | still the user's pilot default; ACT-only carried alongside | ACT-only y lower for LRG bins 1-2 in the outer bins; f220 errors 2.3-2.9 times larger |
+| D2 | Route N deprojection set | still **pilot default**; nine maps carried | The family spread is 5-16 times the fiducial error per bin (LRG bin 1): no y map can be singled out |
+| D3 | Radio | NVSS 1 arcmin cut, random-corrected, carried as a selection | Changes the three inner bins only |
+| D1 | Selection and mask | still **pilot default** | Not tested (T13, T14) |
