@@ -1,8 +1,10 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-10. **Phase 0, decision tests T1–T9 and T15,
-and Phase 1 are complete and waiting for review; nothing is running.***
+to resume from this file alone. Last update: 2026-11-16. **Phase 0, decision tests T1–T9 and T15,
+and Phase 1 are complete and waiting for review; nothing is running. Several decisions are waiting
+on the user ("Waiting on the user", below). The next task is the tSZ stack on the lensing galaxies
+("Next", item 6).***
 
 ## Scope
 
@@ -73,6 +75,7 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 - Jobs: submitted and watched by the orchestrator only; account `desi`; one interactive slot;
   allocations under 1 h 50. The 10-job session cap was lifted by the user for this session.
 - Overwrites allowed only inside `$TSZ`, temp-then-replace.
+- Decisions are logged in `docs/tsz_decisions.md` (committed), not in `NOTES/`.
 
 ## Done
 
@@ -116,6 +119,26 @@ Finished since the last update:
    SimulationStacker's output by f), including the nulled combination, for the beam factors.
 4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins.
 5. Decision tests still not run: T10 beyond the nine maps, T11–T14, T17–T19.
+6. **The tSZ stack on the exact galaxies of the lensing measurement (HSC)**, added by the user on
+   2026-11-16 as a task for the session of that day. The lensing (v2.1, v2.2, v2.3) uses the stacked
+   set (the objects the kSZ stacks, `esd.sample_match` in DESIxHSC-Lensing) where they have HSC
+   source pairs: for LRG bin 1, 39,133 of the 436,690 stacked objects (9.0%), counted in that session
+   from the precompute tables `hsc/precomputed/spec_Y3_v2/precomputed_tomo_hscy3_bin{2,3,4}_LRG_bin_1.fits`
+   and `desi/spec_Y3/lensing/ksz_stacked/desi_LRG_bin1_ksz_stacked.fits`. The data side needs no new
+   filtering (an offline selection); the randoms need the same footprint rule, and the jackknife
+   patches have to lie inside HSC. The kSZ was not stacked on this set because its S/N there is low;
+   the √N scaling suggests the tSZ does about 1.5 times better per sample. Plan and open questions
+   (weighting, the definition of "used in the lensing", samples, randoms) were given to the user on
+   2026-11-16; not started.
+7. Later: the same with DES lensing instead of HSC (no DES lensing measurement on these samples
+   exists yet).
+8. The CAP cross-check (pilot): run the photometric pz1 catalogue through the new driver on the
+   DR6.02 map and on the earlier internal map (`ilc_SZ_yy.fits`), two filtering runs, to separate the
+   sample from the map as the cause of the 0.75–0.85 amplitude.
+9. T4's fit range, not run: β fitted on the core and the outskirts separately (2609.08939 needed a
+   lower β for R < 2′); interpretable now that the common-beam maps exist.
+10. Cross-check the passband convention (`rj` against `intensity`, S8 and A2) against published
+    band centres or colour corrections.
 
 **Job cap:** lifted by the user for this session on 2026-11-10 ("the cap doesn't apply for this
 session"). The other job rules stand: interactive first, one interactive slot, allocations under
@@ -142,9 +165,23 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 - No CIGALE-specific BGS randoms; BGS field selections verified by rule only.
 - The CAP amplitude on the spectroscopic bin 1 is 0.75–0.85 of the published photometric pz1 one.
 
-## Blocked (needs the user)
+## Waiting on the user
 
-- Nothing.
+Nothing is blocked in the sense of a broken job, but these choices are the user's and are open
+(labels and evidence in `docs/tsz_decisions.md`). Where an alternative is cheap, both are carried.
+
+- **Route S time (D5):** night or day+night. Both carried; the fitted y agrees within errors; night
+  has the exact beam.
+- **Route S data (D6):** ACT+Planck or ACT only. Both carried; they differ in the outer bins; which
+  is unbiased is not established.
+- **Which y map (D2):** nine carried; the family spread is 5–16 times the fiducial error per bin.
+- **Selection and mask (D1):** keep the kSZ objects and mask, or test the 10–15′ source and cluster
+  masking of 2608.00164 and 2609.08939 (T13, T14).
+- **Radio catalogue (U5):** NVSS, "may revisit"; VLASS is the alternative.
+- **The Appendix C dust convention (S7):** the reference script multiplies by dB/dT where the
+  published equation divides; whether this affects Figure 15 / Appendix C of arXiv:2502.08850 is
+  for the user.
+- **Go-ahead** for every item under "Next".
 
 ## Jobs (all interactive QOS, 1 node, account `desi`)
 
@@ -187,6 +224,10 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 - `3c2b391` List the Phase 1 random catalogues of LRG bins 2-4 in the selections config
 - `5a1e82b` status update
 - `43fe828` Add the tSZ Phase 1 results
+- `7376e0d` status update
+- `024481d` Add the tSZ decision log to the branch
+- `36e3aa0` Add the tSZ design briefs of the pilot and Phase 1
+- `775f7ca` Point the tSZ docs at the committed decision log and design briefs
 
 ## Commits on `tsz` (SimulationStacker)
 
