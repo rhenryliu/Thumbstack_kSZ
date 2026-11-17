@@ -106,7 +106,7 @@ def random_plan(cfg: dict, cat_names: Optional[List[str]] = None) -> List[dict]:
     field, filter_cut = data['field'], data['filter_cut']
     cat_fn = data['cat_fn'].format(field=field, filter_cut=filter_cut)
     src_fn = pos.get('source_cat_fn', data['cat_fn']).format(field=field, filter_cut=filter_cut)
-    cat_dir = random_catalogue_dir(cfg['output']['root'], pos['seed'])
+    cat_dir = random_catalogue_dir(cfg['output']['root'], pos['seed'], pos.get('label'))
     n_random = pos.get('n_random')
     plan = []
     for cat_name in (cat_names if cat_names is not None else data['cat_names']):

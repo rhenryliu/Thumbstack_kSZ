@@ -2,11 +2,12 @@
 tsz_selections.py
 Row-aligned sub-sample selections of the tSZ catalogues (NOTES/tsz/design_phase1.md, "Shared
 interface: selection files"): radio-clean / radio-matched (NVSS, tsz_radio.py), NGC / SGC,
-DES / non-DES and stellar-mass bins. Each is a boolean ``keep`` over the rows of the ThumbStack
-``.txt`` catalogue that was filtered, applied offline by the stacking (no refiltering).
+DES / non-DES, stellar-mass bins and the objects of the HSC lensing measurement. Each is a boolean
+``keep`` over the rows of the ThumbStack ``.txt`` catalogue that was filtered, applied offline by
+the stacking (no refiltering).
 
     python -u tsz_selections.py -p configs/tsz/selections_LRG.yaml [--cat-names ...]
-        [--positions data random-s1] [--only radio field mass] [--workers 4] [--dry-run]
+        [--positions data random-s1] [--only radio field mass lensing] [--workers 4] [--dry-run]
 
 Output: ``{root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz`` with
 ``keep`` (N,) bool, ``meta`` (a JSON string: sel_name, definition, parameters, source files,
@@ -33,6 +34,15 @@ Definitions, as in the existing kSZ pipeline:
   (``mass_filter_utils.get_csv_path``); with ``drop_zero_mass`` (the default, as in every v2-filter
   mass config) LOGMSTAR <= 0 is no mass and in no bin. Otherwise the name ends in ``-withzero``.
 - ``radio-clean_nvss_r{R}`` / ``radio-matched_nvss_r{R}``: tsz_radio.py.
+- ``hsc-paired`` (the name is a config key): objects with at least one HSC source pair in any
+  radial bin of any HSC source bin the lensing combines for the sample, i.e. the objects that enter
+  the DESIxHSC-Lensing ΔΣ. Pair counts (``sum 1``) from its precompute tables, the lens tables at
+  data positions and the random tables at random positions (the tSZ randoms are rows of the
+  lensing's random files), matched to the catalogue by position (every catalogue row exactly once
+  per table, within ``match_tol_arcsec``); the source bins from the lensing config's
+  ``hsc.z_bins``. The lensing additionally keeps only objects that pass ThumbStack's point-source
+  cut, which the stacking applies too; the verification applies that cut from a filtering file
+  and compares with the lensing product's ``SM_NLP`` header (stacked-set lenses with pairs).
 
 Every selection's meta also holds ``code`` (path, size, SHA-256 of tsz_radio.py, tsz_selections.py
 and the config, and the git state) and ``verification`` with a ``status`` (``exact``, ``MISMATCH``
@@ -59,7 +69,7 @@ import pandas as pd  # noqa: E402
 import yaml  # noqa: E402
 
 import tsz_radio  # noqa: E402
-from tsz_maps import check_inside  # noqa: E402
+from tsz_maps import check_inside, positions_tag as tsz_maps_positions_tag  # noqa: E402
 
 # RA, DEC [deg] of a CSV must equal the catalogue's to this tolerance to count as row aligned
 POSITION_TOLERANCE = 1.e-8
@@ -70,11 +80,9 @@ FIELD_METHODS = ('galactic_b',)
 # Paths, files and metadata
 
 def positions_tag(pos_cfg: dict) -> str:
-    """``data`` or ``random-s{seed}``."""
-    if pos_cfg.get('type') == 'data':
-        return 'data'
-    if pos_cfg.get('type') == 'random':
-        return f"random-s{int(pos_cfg['seed'])}"
+    """``data``, ``random-s{seed}`` or ``random-{label}-s{seed}`` (tsz_maps.positions_tag)."""
+    if pos_cfg.get('type') in ('data', 'random'):
+        return tsz_maps_positions_tag(pos_cfg)
     raise ValueError(f"positions type must be 'data' or 'random', got {pos_cfg!r}")
 
 
@@ -524,6 +532,127 @@ def mass_selections(entry: dict, cfg: dict, ra: np.ndarray, dec: np.ndarray, cst
     return rows
 
 
+def hsc_bins_from_lensing_config(path: str, lens_bin: int) -> List[int]:
+    """HSC source bins the lensing combines for one DESI bin: ``hsc.z_bins`` parallel to ``desi.desi_bins``."""
+    with open(path) as f:
+        lcfg = yaml.safe_load(f)
+    desi_bins = list(lcfg['desi']['desi_bins'])
+    if int(lens_bin) not in desi_bins:
+        raise ValueError(f"{path}: DESI bin {lens_bin} not in desi.desi_bins {desi_bins}")
+    return [int(b) for b in lcfg['hsc']['z_bins'][desi_bins.index(int(lens_bin))]]
+
+
+def pair_counts_by_position(ra: np.ndarray, dec: np.ndarray, tables: List[str], tol_arcsec: float,
+                            chunk: int = 2000000, workers: int = 1) -> Tuple[np.ndarray, np.ndarray]:
+    """Total source pairs per catalogue row, summed over precompute tables matched by position.
+
+    The KD-tree is built on the catalogue and each table is streamed in chunks of rows (the random
+    tables are up to 23 GB), so nothing assumes the table rows are aligned with the catalogue.
+
+    Args:
+        ra, dec: Catalogue positions [deg].
+        tables: dsigma precompute tables (columns ``ra``, ``dec`` [deg], ``sum 1`` per radial bin).
+        tol_arcsec: A table row matches the nearest catalogue row within this separation.
+        chunk: Table rows read at a time.
+        workers: KD-tree query threads.
+
+    Returns:
+        ``(n_pairs, max_sep_arcsec)``: (N,) int64 pairs summed over the radial bins and tables, and
+        the largest separation of a match.
+
+    Raises:
+        ValueError: If a catalogue row is matched by no row or by more than one row of a table.
+    """
+    import fitsio
+    from scipy.spatial import cKDTree
+    tree = cKDTree(tsz_radio.radec_to_xyz(ra, dec))
+    tol = 2. * np.sin(np.radians(tol_arcsec / 3600.) / 2.)
+    n_pairs = np.zeros(ra.size, dtype=np.int64)
+    max_sep = 0.
+    for path in tables:
+        n_match = np.zeros(ra.size, dtype=np.int64)
+        with fitsio.FITS(path) as f:
+            n_rows = f[1].get_nrows()
+            for start in range(0, n_rows, chunk):
+                t = f[1].read(columns=['ra', 'dec', 'sum 1'], rows=np.arange(start, min(start + chunk, n_rows)))
+                d, i = tree.query(tsz_radio.radec_to_xyz(t['ra'], t['dec']), distance_upper_bound=tol,
+                                  workers=workers)
+                hit = np.isfinite(d)
+                if hit.any():
+                    np.add.at(n_match, i[hit], 1)
+                    np.add.at(n_pairs, i[hit], t['sum 1'][hit].sum(axis=1).astype(np.int64))
+                    max_sep = max(max_sep, float(np.degrees(2. * np.arcsin(d[hit].max() / 2.)) * 3600.))
+        if np.any(n_match != 1):
+            raise ValueError(f"{path}: {int(np.sum(n_match == 0))} catalogue rows unmatched and "
+                             f"{int(np.sum(n_match > 1))} matched more than once within {tol_arcsec} arcsec")
+        print(f"[lensing] {os.path.basename(path)}: {n_rows} rows, every catalogue row matched once")
+    return n_pairs, max_sep
+
+
+def lensing_selections(entry: dict, cfg: dict, ra: np.ndarray, dec: np.ndarray, cstat: dict,
+                       workers: int = 1) -> List[dict]:
+    """The objects of the HSC lensing measurement (see the module docstring), verified against the
+    lensing product's count after ThumbStack's point-source cut."""
+    root, data = cfg['output']['root'], cfg['data']
+    lcfg = cfg['selections']['lensing']
+    name, cat = lcfg.get('sel_name', 'hsc-paired'), entry['cat_name']
+    lens_bin = int(lcfg['lens_bin'][cat])
+    hsc_bins = hsc_bins_from_lensing_config(lcfg['lensing_config'], lens_bin)
+    kind = 'data' if entry['positions'] == 'data' else 'random'
+    tables = [os.path.join(lcfg['precompute_dir'], lcfg['table_fn'][kind].format(hsc_bin=h, bin=lens_bin))
+              for h in hsc_bins]
+    tol = float(lcfg.get('match_tol_arcsec', 0.01))
+    t0 = time.time()
+    n_pairs, max_sep = pair_counts_by_position(ra, dec, tables, tol, workers=workers)
+    keep = n_pairs > 0
+    print(f"[lensing] {entry['positions']}/{cat}: {int(keep.sum())} of {keep.size} rows with HSC pairs "
+          f"(source bins {hsc_bins}; max match separation {max_sep:.2g} arcsec; {time.time() - t0:.0f} s)")
+    definition = (f"at least one HSC source pair in any radial bin of HSC source bins {hsc_bins} "
+                  f"(sum 1 > 0 in the DESIxHSC-Lensing precompute tables of DESI bin {lens_bin}, "
+                  f"{kind} positions)")
+    verify = {}
+    vcfg = lcfg.get('verify') or {}
+    fpath = vcfg.get('filtering')
+    if fpath:
+        fpath = fpath.format(tsz_root=root, positions=entry['positions'], field=data['field'],
+                             filter_cut=data['filter_cut'], cat_name=cat)
+        with np.load(fpath) as f:
+            ps = np.abs(f['filtmask'][:, -1]) < 1   # tsz_stack.object_mask's point-source test
+        if ps.size != keep.size:
+            raise ValueError(f"{fpath}: {ps.size} rows, the catalogue has {keep.size}")
+        verify.update(filtering=fpath, n_pass_ps_cut=int(ps.sum()), n_keep_and_ps_cut=int(np.sum(keep & ps)),
+                      frac_keep_among_ps=float(np.sum(keep & ps) / max(1, ps.sum())))
+    if kind == 'data' and vcfg.get('product') and fpath:
+        import fitsio
+        ppath = vcfg['product'].format(bin=lens_bin)
+        expected = int(fitsio.read_header(ppath, 1)[vcfg.get('header_key', 'SM_NLP')])
+        verify.update(product=ppath, header_key=vcfg.get('header_key', 'SM_NLP'), expected_n_keep_and_ps_cut=expected,
+                      exact=expected == verify['n_keep_and_ps_cut'])
+        verify['status'] = 'exact' if verify['exact'] else 'MISMATCH'
+        print(f"[lensing] {cat}: {verify['n_keep_and_ps_cut']} pass the point-source cut, the lensing product "
+              f"has {expected}: {verify['status']}")
+    else:
+        verify['status'] = ('no reference: random positions (the lensing count is over its own random file)'
+                            if kind == 'random' else 'no reference: verify.product or verify.filtering not set')
+    if kind == 'random' and vcfg.get('expect_all_random'):
+        verify['all_random_rows_kept'] = bool(keep.all())
+        verify['status'] = 'exact' if keep.all() else 'MISMATCH'
+        print(f"[lensing] {cat}: {int(keep.sum())} of {keep.size} random rows kept, all expected: {verify['status']}")
+    meta = dict(cstat, sel_name=name, definition=definition, kind='lensing',
+                parameters={'lens_bin': lens_bin, 'hsc_bins': hsc_bins, 'lensing_config': lcfg['lensing_config'],
+                            'match_tol_arcsec': tol, 'max_match_sep_arcsec': max_sep, 'tables': tables},
+                sources=[tsz_radio.file_info(p) for p in tables + [lcfg['lensing_config']]], verification=verify)
+    spath = selection_path(root, entry['positions'], data['field'], data['filter_cut'], cat, name)
+    meta = write_selection(spath, root, keep, meta, cfg.get('_provenance'), n_pairs=n_pairs)
+    row = summary_row(entry, meta, spath, verify_status=verify['status'])
+    row.update({k: verify[k] for k in ('n_keep_and_ps_cut', 'expected_n_keep_and_ps_cut', 'frac_keep_among_ps')
+                if k in verify})
+    if verify['status'] == 'MISMATCH':   # written for diagnosis, but nothing downstream may use it
+        raise ValueError(f"[lensing] {entry['positions']}/{cat}: verification failed ({json.dumps(verify)}); "
+                         f"selection written to {spath}")
+    return [row]
+
+
 def summary_row(entry: dict, meta: dict, path: str, **kw) -> dict:
     row = {'positions': entry['positions'], 'cat_name': entry['cat_name'], 'sel_name': meta['sel_name'],
            'n_obj': meta['n_obj'], 'n_keep': meta['n_keep'], 'frac_keep': meta['n_keep'] / max(1, meta['n_obj']),
@@ -579,6 +708,8 @@ def run(cfg: dict, config_path: str, cat_names=None, positions=None, only=None, 
             rows += field_selections(e, cfg, ra, dec, cstat)
         if 'mass' in e['kinds']:
             rows += mass_selections(e, cfg, ra, dec, cstat)
+        if 'lensing' in e['kinds']:
+            rows += lensing_selections(e, cfg, ra, dec, cstat, workers)
         del ra, dec
     write_summary(rows, root, config_path, cat_names, positions, only)
     return rows
@@ -627,7 +758,7 @@ def main(argv=None) -> int:
     p.add_argument('-p', '--path2config', required=True)
     p.add_argument('--cat-names', nargs='+', default=None)
     p.add_argument('--positions', nargs='+', default=None, help="e.g. 'data' 'random-s1'")
-    p.add_argument('--only', nargs='+', default=None, choices=['radio', 'field', 'mass'])
+    p.add_argument('--only', nargs='+', default=None, choices=['radio', 'field', 'mass', 'lensing'])
     p.add_argument('--workers', type=int, default=4, help='KD-tree query threads (at most 4 on a login node)')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args(argv)

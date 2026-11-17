@@ -488,3 +488,182 @@ def test_cli_refuses_a_stale_nvss_npz(tmp_path):
         f.write('another listing\n')
     with pytest.raises(ValueError):
         ts.run(ts.load_config(S['cfg_path']), S['cfg_path'], only=['radio'], workers=1)
+
+
+##################################################################################
+# The objects of the HSC lensing measurement (kind 'lensing')
+
+def write_precompute(path, ra, dec, sum1):
+    """A dsigma-like precompute table: ra, dec and 'sum 1' (N, 9)."""
+    import fitsio
+    t = np.zeros(ra.size, dtype=[('ra', 'f8'), ('dec', 'f8'), ('sum 1', 'i8', (9,))])
+    t['ra'], t['dec'], t['sum 1'] = ra, dec, sum1
+    fitsio.write(path, t, clobber=True)
+
+
+def make_lensing_setup(tmp_path, n=300, n_extra=200, seed=5):
+    """A catalogue, two source-bin tables (shuffled, with extra rows), a lensing config, a filtering file
+    with a point-source mask and a product header; returns the paths and the true pair counts."""
+    import fitsio
+    rng = np.random.default_rng(seed)
+    ra, dec = rng.uniform(0., 360., n), rng.uniform(-60., 60., n)
+    ra[:3] = [359.9999, 0.0001, 180.]          # across the RA wrap
+    root = str(tmp_path / 'root')
+    cat = os.path.join(root, 'cat', 'C', 'catalog_full_cut.txt')
+    write_txt_catalogue(cat, ra, dec)
+    ra, dec = ts.read_catalogue_radec(cat)     # as the selection reads them
+    tables, total = [], np.zeros(n, dtype=np.int64)
+    for h in (3, 4):
+        pairs = rng.integers(0, 3, (n, 9)) * (rng.random((n, 1)) < 0.4)
+        total += pairs.sum(axis=1)
+        x_ra, x_dec = rng.uniform(0., 360., n_extra), rng.uniform(-60., 60., n_extra)
+        order = rng.permutation(n + n_extra)
+        t_ra, t_dec = np.r_[ra, x_ra][order], np.r_[dec, x_dec][order]
+        t_pairs = np.r_[pairs, rng.integers(0, 3, (n_extra, 9))][order]
+        path = str(tmp_path / f'pre_bin{h}_L_bin_2.fits')
+        write_precompute(path, t_ra, t_dec, t_pairs)
+        tables.append(path)
+    lcfg = str(tmp_path / 'lensing.yaml')
+    with open(lcfg, 'w') as f:
+        yaml.safe_dump({'desi': {'desi_bins': [1, 2]}, 'hsc': {'z_bins': [[2, 3, 4], [3, 4]]}}, f)
+    ps = rng.random(n) < 0.8
+    fpath = os.path.join(root, 'filt', 'data', 'C.npz')
+    os.makedirs(os.path.dirname(fpath), exist_ok=True)
+    np.savez(fpath, filtmask=np.where(ps, 0., 2.)[:, None] * np.ones((1, 9)))
+    product = str(tmp_path / 'product_bin2.fits')
+    fitsio.write(product, np.zeros(1, dtype=[('x', 'f8')]), header={'SM_NLP': int(np.sum((total > 0) & ps))}, clobber=True)
+    cfg = {'output': {'root': root},
+           'data': {'cat_type': 'L', 'field': 'full', 'filter_cut': 'cut', 'cat_names': ['C'],
+                    'cat_dir': os.path.join(root, 'cat') + '/', 'cat_fn': 'catalog_{field}_{filter_cut}.txt'},
+           'positions': [{'type': 'data', 'selections': ['lensing']}],
+           'selections': {'lensing': {'sel_name': 'hsc-paired', 'lensing_config': lcfg, 'lens_bin': {'C': 2},
+                                      'precompute_dir': str(tmp_path), 'table_fn': {'data': 'pre_bin{hsc_bin}_L_bin_{bin}.fits',
+                                                                                    'random': 'unused_{hsc_bin}_{bin}.fits'},
+                                      'match_tol_arcsec': 0.01,
+                                      'verify': {'filtering': os.path.join(root, 'filt', '{positions}', '{cat_name}.npz'),
+                                                 'product': str(tmp_path / 'product_bin{bin}.fits')}}}}
+    cfg_path = str(tmp_path / 'sel.yaml')
+    with open(cfg_path, 'w') as f:
+        yaml.safe_dump(cfg, f)
+    return {'cfg_path': cfg_path, 'root': root, 'total': total, 'ps': ps, 'tables': tables, 'ra': ra, 'dec': dec}
+
+
+def test_hsc_bins_from_lensing_config(tmp_path):
+    path = str(tmp_path / 'l.yaml')
+    with open(path, 'w') as f:
+        yaml.safe_dump({'desi': {'desi_bins': [0]}, 'hsc': {'z_bins': [[2, 3, 4]]}}, f)
+    assert ts.hsc_bins_from_lensing_config(path, 0) == [2, 3, 4]
+    with pytest.raises(ValueError):
+        ts.hsc_bins_from_lensing_config(path, 1)
+
+
+def test_pair_counts_by_position_unaligned_tables(tmp_path):
+    """Pairs are summed over shuffled tables with extra rows, whatever the chunk size."""
+    S = make_lensing_setup(tmp_path)
+    for chunk in (7, 10 ** 6):
+        n_pairs, max_sep = ts.pair_counts_by_position(S['ra'], S['dec'], S['tables'], 0.01, chunk=chunk)
+        np.testing.assert_array_equal(n_pairs, S['total'])
+        assert max_sep < 0.01
+
+
+def test_pair_counts_by_position_refuses_unmatched_and_duplicate_rows(tmp_path):
+    S = make_lensing_setup(tmp_path)
+    with pytest.raises(ValueError, match='unmatched'):   # a catalogue row with no table row
+        ts.pair_counts_by_position(np.r_[S['ra'], 10.], np.r_[S['dec'], 89.], S['tables'], 0.01)
+    dup = str(tmp_path / 'dup.fits')
+    write_precompute(dup, np.r_[S['ra'], S['ra'][0]], np.r_[S['dec'], S['dec'][0]], np.ones((S['ra'].size + 1, 9), int))
+    with pytest.raises(ValueError, match='more than once'):
+        ts.pair_counts_by_position(S['ra'], S['dec'], [dup], 0.01)
+
+
+def test_lensing_selection_end_to_end(tmp_path):
+    """keep = pairs > 0, the pair counts stored, and the verification after the point-source cut exact."""
+    S = make_lensing_setup(tmp_path)
+    rows = ts.run(ts.load_config(S['cfg_path']), S['cfg_path'], workers=1)
+    assert len(rows) == 1 and rows[0]['verify_status'] == 'exact'
+    cat = os.path.join(S['root'], 'cat', 'C', 'catalog_full_cut.txt')
+    keep, meta, extras = ts.load_selection(ts.selection_path(S['root'], 'data', 'full', 'cut', 'C', 'hsc-paired'), cat)
+    np.testing.assert_array_equal(keep, S['total'] > 0)
+    np.testing.assert_array_equal(extras['n_pairs'], S['total'])
+    assert meta['parameters']['hsc_bins'] == [3, 4] and meta['kind'] == 'lensing'
+    assert meta['verification']['n_keep_and_ps_cut'] == int(np.sum((S['total'] > 0) & S['ps']))
+
+
+def test_lensing_selection_reports_a_mismatch(tmp_path):
+    import fitsio
+    S = make_lensing_setup(tmp_path)
+    fitsio.write(str(tmp_path / 'product_bin2.fits'), np.zeros(1, dtype=[('x', 'f8')]), header={'SM_NLP': 1},
+                 clobber=True)
+    with pytest.raises(ValueError, match='verification failed'):   # stops the run; the file is kept for diagnosis
+        ts.run(ts.load_config(S['cfg_path']), S['cfg_path'], workers=1)
+    path = ts.selection_path(S['root'], 'data', 'full', 'cut', 'C', 'hsc-paired')
+    assert ts.load_selection(path)[1]['verification']['status'] == 'MISMATCH'
+
+
+def test_lensing_selection_expect_all_random(tmp_path):
+    """verify.expect_all_random: random positions that all have pairs pass; one without pairs stops the run."""
+    S = make_lensing_setup(tmp_path)
+    cfg = ts.load_config(S['cfg_path'])
+    cfg['positions'] = [{'type': 'random', 'seed': 1, 'label': 'lenshsc', 'selections': ['lensing'],
+                         'cat_dir': os.path.join(S['root'], 'cat') + '/'}]
+    lc = cfg['selections']['lensing']
+    lc['table_fn']['random'] = lc['table_fn']['data']
+    lc['verify'] = {'expect_all_random': True}
+    with pytest.raises(ValueError, match='verification failed'):   # some catalogue rows have no pairs
+        ts.run(cfg, S['cfg_path'], workers=1)
+    for path in S['tables']:   # give every row pairs
+        import fitsio
+        t = fitsio.read(path)
+        t['sum 1'][:, 0] += 1
+        fitsio.write(path, t, clobber=True)
+    rows = ts.run(cfg, S['cfg_path'], workers=1)
+    assert rows[0]['verify_status'] == 'exact' and rows[0]['positions'] == 'random-lenshsc-s1'
+
+
+def test_positions_tag_label():
+    import tsz_maps
+    assert ts.positions_tag({'type': 'random', 'seed': 1}) == 'random-s1'
+    assert ts.positions_tag({'type': 'random', 'seed': 1, 'label': 'lenshsc'}) == 'random-lenshsc-s1'
+    assert tsz_maps.positions_tag({'type': 'random', 'seed': 1, 'label': 'lenshsc'}) == 'random-lenshsc-s1'
+    assert tsz_maps.random_catalogue_dir('/T', 1, 'lenshsc') == '/T/catalogues/random-lenshsc-s1/'
+    assert tsz_maps.random_catalogue_dir('/T', 1) == '/T/catalogues/random-s1/'
+    for bad in ('Lens', 'lens-hsc', 3):
+        with pytest.raises(ValueError):
+            tsz_maps.positions_tag({'type': 'random', 'seed': 1, 'label': bad})
+
+
+def test_lensing_random_source_helpers(tmp_path):
+    """make_tsz_lensing_random_source.py: row-aligned pair sums, list membership and the catalogue rows."""
+    import make_tsz_lensing_random_source as mrs
+    rng = np.random.default_rng(1)
+    ra, dec = rng.uniform(0., 360., 50), rng.uniform(-60., 60., 50)
+    p1, p2 = rng.integers(0, 2, (50, 9)), rng.integers(0, 2, (50, 9))
+    t1, t2 = str(tmp_path / 't1.fits'), str(tmp_path / 't2.fits')
+    write_precompute(t1, ra, dec, p1)
+    write_precompute(t2, ra, dec, p2)
+    np.testing.assert_array_equal(mrs.paired_rows(ra, dec, [t1, t2], chunk=7), (p1 + p2).sum(axis=1))
+    write_precompute(t2, ra[::-1], dec[::-1], p2)
+    with pytest.raises(ValueError, match='differ'):
+        mrs.paired_rows(ra, dec, [t2])
+    member, found = mrs.in_list(ra, dec, ra[[3, 7, 9]], dec[[3, 7, 9]])
+    assert found == 3 and np.flatnonzero(member).tolist() == [3, 7, 9]
+    rows = mrs.catalogue_rows(ra[:2], dec[:2], np.array([0.1, 0.2]), {18: 2.5e11, 20: 2e13})
+    assert rows.shape == (2, 24) and rows[0, 18] == 2.5e11 and rows[1, 2] == 0.2 and rows[0, 3] == 0.
+    with pytest.raises(ValueError):
+        mrs.catalogue_rows(ra[:2], dec[:2], np.zeros(2), {1: 0.})
+
+
+def test_lensing_random_source_up_to_date(tmp_path):
+    """An existing source catalogue is kept only if its sidecar is exact and records the same inputs."""
+    import make_tsz_lensing_random_source as mrs
+    target = str(tmp_path / 'cat.txt')
+    inputs = {'random_file': {'path': '/r', 'size': 1, 'mtime': 2.}, 'hsc_bins': [2, 3, 4]}
+    assert not mrs.up_to_date(target, inputs)                     # nothing there
+    open(target, 'w').write('1 2 3\n')
+    with open(target + '.json', 'w') as f:
+        json.dump(dict(inputs, status='exact'), f)
+    assert mrs.up_to_date(target, inputs)
+    assert not mrs.up_to_date(target, dict(inputs, hsc_bins=[3, 4]))
+    with open(target + '.json', 'w') as f:
+        json.dump(dict(inputs, status='MISMATCH'), f)
+    assert not mrs.up_to_date(target, inputs)

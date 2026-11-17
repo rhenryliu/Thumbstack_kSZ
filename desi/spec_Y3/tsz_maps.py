@@ -342,10 +342,12 @@ def map_nu_hz(map_cfg: dict) -> Optional[float]:
 
 
 def positions_tag(positions_cfg: dict) -> str:
-    """'data', or 'random-s{seed}' for random positions.
+    """'data', or 'random-s{seed}' for random positions ('random-{label}-s{seed}' with the optional
+    ``label`` key, for random sets drawn from another source catalogue).
 
     Raises:
-        ValueError: On an unknown positions type or a random set without an integer seed.
+        ValueError: On an unknown positions type, a random set without an integer seed or a label
+            that is not lower-case letters and digits.
     """
     kind = positions_cfg.get('type', 'data')
     if kind == 'data':
@@ -354,7 +356,12 @@ def positions_tag(positions_cfg: dict) -> str:
         seed = positions_cfg.get('seed')
         if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
             raise ValueError(f"random positions need a non-negative integer seed, got {seed!r}")
-        return f'random-s{seed}'
+        label = positions_cfg.get('label')
+        if label is None:
+            return f'random-s{seed}'
+        if not (isinstance(label, str) and label.isalnum() and label.islower()):
+            raise ValueError(f"random positions label must be lower-case letters and digits, got {label!r}")
+        return f'random-{label}-s{seed}'
     raise ValueError(f"unknown positions type {kind!r}; 'data' or 'random'")
 
 
@@ -381,12 +388,13 @@ def filtering_path(out_dir: str, cat_name: str, filter_type: str) -> str:
     return os.path.join(out_dir, cat_name, f"{filter_type}_filtering.npz")
 
 
-def random_catalogue_dir(root: str, seed: int) -> str:
-    """ThumbStack ``cat_dir`` of the random subsample: ``{root}/catalogues/random-s{seed}/``.
+def random_catalogue_dir(root: str, seed: int, label: Optional[str] = None) -> str:
+    """ThumbStack ``cat_dir`` of the random subsample: ``{root}/catalogues/random-s{seed}/``
+    (``random-{label}-s{seed}`` with a label).
 
     The catalogue itself is ``{cat_dir}{cat_name}/{cat_fn}``, as for the data.
     """
-    return os.path.join(root, 'catalogues', positions_tag({'type': 'random', 'seed': seed})) + '/'
+    return os.path.join(root, 'catalogues', positions_tag({'type': 'random', 'seed': seed, 'label': label})) + '/'
 
 
 def check_inside(path: str, root: str) -> str:

@@ -102,20 +102,22 @@ class Sample:
         self.cfg_sel = _cfg(spec['sel'], base) if spec.get('sel') else None
         self.res_sel = tsz_stack.resolve(self.cfg_sel) if self.cfg_sel else None
         self.p1 = self.cfg.get('phase1') or {}
+        # phase1.selection: summarise that selection.extra entry instead of the full sample (None)
+        self.sel = self.p1.get('selection')
         self.cat = self.cfg['data']['cat_names'][0]
         self.lab = self.res['outlier_labels'][0]
         pos = self.cfg['data']['positions']
         self.data_pos = pos[0]
         self.rand_pos = pos[1] if len(pos) > 1 else None
-        self.data = load(self.res['outputs'].get((self.cat, self.data_pos, None, self.lab), {}).get('npz'))
-        self.rand = load(self.res['outputs'].get((self.cat, self.rand_pos, None, self.lab), {}).get('npz')) \
+        self.data = load(self.res['outputs'].get((self.cat, self.data_pos, self.sel, self.lab), {}).get('npz'))
+        self.rand = load(self.res['outputs'].get((self.cat, self.rand_pos, self.sel, self.lab), {}).get('npz')) \
             if self.rand_pos else None
-        dkey = (self.cat, self.data_pos, self.rand_pos, None, self.lab)
+        dkey = (self.cat, self.data_pos, self.rand_pos, self.sel, self.lab)
         self.diff = load(self.res['differences'].get(dkey, {}).get('npz'))
         self.meas_kind = self.p1.get('measurement', 'difference')
         self.meas = self.diff if self.meas_kind == 'difference' else self.data
         group = 'differences' if self.meas_kind == 'difference' else 'outputs'
-        nkey = (group,) + (dkey if self.meas_kind == 'difference' else (self.cat, self.data_pos, None, self.lab))
+        nkey = (group,) + (dkey if self.meas_kind == 'difference' else (self.cat, self.data_pos, self.sel, self.lab))
         self.null = load(self.res['nulling'].get(nkey))
         self.ok = self.meas is not None and self.data is not None
 
@@ -544,8 +546,8 @@ NOTES = {
 
 def mean_redshift(s: 'Sample') -> Tuple[Optional[float], Optional[str]]:
     """Mean catalogue redshift over the objects kept for one map (the measurement's outlier label,
-    drop_nonfinite and catalogue cuts): nilc-fid if stacked, else the first map. Columns from
-    data.catalogue_columns."""
+    drop_nonfinite, catalogue cuts and phase1.selection): nilc-fid if stacked, else the first map.
+    Columns from data.catalogue_columns."""
     cfg = s.cfg
     tags = [m['tag'] for m in cfg['maps']]
     ref = 'nilc-fid' if 'nilc-fid' in tags else tags[0]
@@ -561,8 +563,12 @@ def mean_redshift(s: 'Sample') -> Tuple[Optional[float], Optional[str]]:
     sel = cfg.get('selection', {})
     outlier, multi = tsz_stack._parse_label(s.lab)
     cuts = dict(mvir=cat.get('mvir'), mvir_range=sel.get('mvir_range'), z=cat.get('z'), z_range=sel.get('z_range'))
+    keep = None
+    if s.sel is not None:
+        keep = tsz_stack.load_selection(s.res['selection_files'][(s.cat, s.data_pos, s.sel)], len(cat['z']),
+                                        fl['meta'])[0]
     mask = tsz_stack.map_masks(fl['filtmask'][:, -1][None].astype(float), fl['filtmap'][None], outlier, multi,
-                               drop_nonfinite=bool(sel.get('drop_nonfinite', True)), **cuts)[0]
+                               drop_nonfinite=bool(sel.get('drop_nonfinite', True)), keep=keep, **cuts)[0]
     return float(np.mean(cat['z'][mask])), ref
 
 

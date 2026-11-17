@@ -1,0 +1,45 @@
+# The objects of the HSC lensing measurement (lensing v2.1, the stacked set) among the LRG tSZ catalogues
+# (tsz_selections.py, kind 'lensing'): at least one HSC source pair in any radial bin of any HSC source bin the
+# lensing combines for the bin (hsc.z_bins of lensing_config: [2,3,4], [3,4], [4], [4] for LRG bins 1-4). Data:
+# the lens precompute tables; random-s1: the random precompute tables (the tSZ LRG randoms are rows of the
+# lensing's random files). The stacking applies ThumbStack's point-source cut; the verification applies it
+# here from the nilc-fid filtering and compares with the lensing product's SM_NLP. docs/STATUS.md, "Next", item 6.
+# In a job (the random tables are 2-7 GB each), from desi/spec_Y3/:
+#   python -u tsz_selections.py -p configs/tsz/selections_hsc_lens_LRG.yaml [--dry-run]
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+
+data: # exactly the kSZ objects (configs/LRG_dsigma_lensing_full_zeroV.yaml)
+  cat_type: 'LRG'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names:
+    - 'DESIY3_LRG_z1'
+    - 'DESIY3_LRG_z2'
+    - 'DESIY3_LRG_z3'
+    - 'DESIY3_LRG_z4'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/{cat_type}_catalogues_zeroV/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+positions:
+  - type: 'data'
+    selections: ['lensing']
+  - type: 'random' # the Phase 1 random subsample (make_tsz_random_catalog.py)
+    seed: 1
+    cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/random-s1/'
+    selections: ['lensing']
+
+selections:
+  lensing:
+    sel_name: 'hsc-paired'
+    lensing_config: '/global/u2/r/rhliu/projects/DESIxHSC-Lensing/scripts/configs/v2.1/LRGY3_hsc_combined.yaml'
+    lens_bin: {DESIY3_LRG_z1: 1, DESIY3_LRG_z2: 2, DESIY3_LRG_z3: 3, DESIY3_LRG_z4: 4}
+    precompute_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/precomputed/spec_Y3_v2/' # read by lensing v2.1
+    table_fn:
+      data: 'precomputed_tomo_hscy3_bin{hsc_bin}_LRG_bin_{bin}.fits'
+      random: 'precomputed_tomo_hscy3_bin{hsc_bin}_LRG_ran_0_bin_{bin}.fits'
+    match_tol_arcsec: 0.01
+    verify:
+      filtering: '{tsz_root}/spec_Y3_DSigma_lensing/nilc-fid/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/DSigma_lensing_filtering.npz'
+      product: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1/dsigma_tomo_noboost_hscy3_bin0_LRG_bin{bin}.fits'
+      header_key: 'SM_NLP' # stacked-set lenses with pairs: 39,133 / 58,441 / 46,920 / 19,636

@@ -1,0 +1,23 @@
+# The random set of the HSC lensing of BGS (DESIxHSC-Lensing lensing v2.1, esd.sample_match) as a ThumbStack
+# source catalogue (make_tsz_lensing_random_source.py), for the tSZ stack on the lensing galaxies: the tSZ BGS
+# randoms (spec_Y3_random/BGS_catalogues/) are not rows of the lensing's BGS random file, so the
+# random-position stack of BGS uses new randoms drawn from this catalogue (user's choice, 2026-11-16).
+# make_tsz_random_catalog.py then draws the subsample (configs/tsz/hsc_lens_random_BGS.yaml). In a job:
+#   python -u make_tsz_lensing_random_source.py -p configs/tsz/hsc_lens_random_source_BGS.yaml
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+
+source:
+  random_file: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/lensing/desi_BGS_ran_0_bin0.fits'
+  stacked_list: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/lensing/ksz_stacked/desi_BGS_ran_0_bin0_ksz_stacked.fits'
+  lensing_config: '/global/u2/r/rhliu/projects/DESIxHSC-Lensing/scripts/configs/v2.1/BGSY3_hsc_combined.yaml' # hsc.z_bins
+  lens_bin: 0
+  precompute_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/precomputed/spec_Y3_v2/' # read by lensing v2.1
+  table_fn: 'precomputed_tomo_hscy3_bin{hsc_bin}_BGS_ran_0_bin_{bin}.fits'
+  product: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1/dsigma_tomo_noboost_hscy3_bin0_BGS_bin0.fits'
+  header_key: 'SM_NRP' # stacked-set randoms with pairs: 870,754
+  placeholders: # the placeholder columns of the kSZ catalogues (catalog.py: Mstellar, hasM, Mvir)
+    18: 2.595998851395220947e+11
+    19: 1.0
+    20: 2.000000001742133984e+13
+  target_file: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/source/lenshsc/DESIY3_BGS/catalog_full_no_src_with_cluster_mask.txt'

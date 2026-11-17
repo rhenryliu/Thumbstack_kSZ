@@ -1,0 +1,44 @@
+# The objects of the HSC lensing measurement (lensing v2.1, the stacked set) in the BGS (CIGALE) tSZ catalogue
+# (tsz_selections.py, kind 'lensing'): at least one HSC source pair in any radial bin of HSC source bins 2-4
+# (hsc.z_bins of lensing_config). Data: the lens precompute tables. Random positions: random-lenshsc-s1, drawn
+# from the lensing's own BGS random set with pairs (make_tsz_lensing_random_source.py), so every row must pass
+# (verify.expect_all_random); the selection is still made from the random precompute tables, as that check. The verification applies
+# ThumbStack's point-source cut from the nilc-fid filtering and compares with SM_NLP (144,163).
+# docs/STATUS.md, "Next", item 6. In a job (the BGS random tables are 23 GB each), from desi/spec_Y3/:
+#   python -u tsz_selections.py -p configs/tsz/selections_hsc_lens_BGS.yaml [--dry-run]
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+
+data: # exactly the kSZ objects (configs/BGS_dsigma_lensing_full_cigale.yaml)
+  cat_type: 'BGS'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names:
+    - 'DESIY3_BGS'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/{cat_type}_catalogues/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+positions:
+  - type: 'data'
+    selections: ['lensing']
+  - type: 'random' # drawn from the lensing's BGS random set (configs/tsz/hsc_lens_random_BGS.yaml)
+    seed: 1
+    label: 'lenshsc'
+    cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/random-lenshsc-s1/'
+    selections: ['lensing']
+
+selections:
+  lensing:
+    sel_name: 'hsc-paired'
+    lensing_config: '/global/u2/r/rhliu/projects/DESIxHSC-Lensing/scripts/configs/v2.1/BGSY3_hsc_combined.yaml'
+    lens_bin: {DESIY3_BGS: 0}
+    precompute_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/precomputed/spec_Y3_v2/' # read by lensing v2.1
+    table_fn:
+      data: 'precomputed_tomo_hscy3_bin{hsc_bin}_BGS_bin_{bin}.fits'
+      random: 'precomputed_tomo_hscy3_bin{hsc_bin}_BGS_ran_0_bin_{bin}.fits'
+    match_tol_arcsec: 0.01
+    verify:
+      filtering: '{tsz_root}/spec_Y3_DSigma_lensing/nilc-fid/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/DSigma_lensing_filtering.npz'
+      product: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1/dsigma_tomo_noboost_hscy3_bin0_BGS_bin{bin}.fits'
+      header_key: 'SM_NLP'
+      expect_all_random: true # random-lenshsc-s1 is drawn from rows with pairs: every row must pass
