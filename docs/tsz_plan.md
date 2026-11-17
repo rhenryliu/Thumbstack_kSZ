@@ -412,8 +412,8 @@ choices: (1) the kSZ objects and mask as they are; (2) the deprojections of 2609
 10.7 / 20 / 24 K grid. Items 1, 2, 3, 5, 6, 7 and 8 are uninformed: each is a config key encoded in
 the output map tag, and `docs/tsz_decision_tests.md` lists the test that would inform it. Note
 that 5, 6 and 7 differ from the proposals in section 5, which stay as the alternatives. The
-decision log with "pilot default" and "informed" labels is `NOTES/decisions.md` in the main
-checkout; progress is in `docs/STATUS.md`.
+decision log with "pilot default" and "informed" labels is `docs/tsz_decisions.md`; progress is
+in `docs/STATUS.md`.
 
 **Open when the plan was written:**
 

@@ -1,7 +1,7 @@
 # tSZ pilot (Phase 0): results
 
 *2026-11-10. Results of Phase 0 of `docs/tsz_plan.md`, run on the pilot defaults of
-`NOTES/decisions.md`: the kSZ objects and mask, the v2 filter (option C, `DSigma_lensing`), the ACT
+`docs/tsz_decisions.md`: the kSZ objects and mask, the v2 filter (option C, `DSigma_lensing`), the ACT
 DR6.02 NILC y maps (fiducial and the β = 1.6 deprojections) and the ACT+Planck day+night
 `map_srcfree` coadds at f090, f150 and f220, at their native beams, with no radio cut. Every
 number traces to a file named under "Where the numbers are". Interpretations are marked as such;

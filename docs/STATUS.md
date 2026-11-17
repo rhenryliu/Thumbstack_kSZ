@@ -22,8 +22,9 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 | Pilot results | `docs/tsz_pilot_results.md` |
 | Tests that would inform the pilot defaults, with measured costs | `docs/tsz_decision_tests.md` |
 | Plan | `docs/tsz_plan.md` |
-| Decision log (pilot default / informed) | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/decisions.md` (git-ignored, main checkout) |
-| Design given to subagents; earlier reports; paper texts | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/tsz/` |
+| Decision log (pilot default / informed) | `docs/tsz_decisions.md` (moved from the git-ignored `NOTES/decisions.md` of the main checkout on 2026-11-16; add new decisions here) |
+| Design given to subagents | `docs/tsz_design_pilot.md`, `docs/tsz_design_phase1.md` |
+| Earlier subagent reports; paper texts (git-ignored) | `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/NOTES/tsz/reports/` |
 
 ## Where everything is
 
@@ -134,7 +135,7 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 - "cb1.6" maps are not at 1.6′: effective FWHM 1.88′ with the default taper (the taper is in the
   tag; the actual beam is in each map's `_beam.txt`).
 - The Appendix C reference script multiplies the dust spectrum by dB/dT where the published
-  equation divides (`NOTES/decisions.md`, S7). Not edited; reported to the user.
+  equation divides (`docs/tsz_decisions.md`, S7). Not edited; reported to the user.
 - SimulationStacker: the `tau` path carries the same nominal-pixel-area factor f (0.03–0.74%), by
   reading only; the 2D map cache does not record the beam. Nothing changed.
 - NVSS: the raw table has 37,184 more rows than the listing used; fractions change by under 0.1%.

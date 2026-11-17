@@ -1,7 +1,7 @@
 # tSZ pilot defaults: the tests that would inform them
 
 *2026-11-09. Companion to `docs/tsz_plan.md`. The pilot runs on defaults that were chosen to get
-going, not because they were shown to be right (`NOTES/decisions.md` labels each one). This file
+going, not because they were shown to be right (`docs/tsz_decisions.md` labels each one). This file
 lists, for each default, the alternatives, the observable that would decide between them, the size
 of shift that matters, the cost and the dependencies. Tests are ordered by cost. Nothing here has
 been run unless a "Result" line says so.*
@@ -217,7 +217,7 @@ Run in the pilot (details and numbers in `docs/tsz_pilot_results.md`):
 |---|---|---|
 | T1 outlier cut | At most 3 (LRG) and 12 (BGS) objects removed per map; amplitude ratio 1.000 | informed: "none", the cut is a no-op at this depth |
 | T2 dust temperature | y moves by less than 1% across 10.7, 20, 24 K | informed: any of the three |
-| T3 band coefficients | Nominal against passband moves y by 10% (LRG) and 4% (BGS); NILC-nominal against passband by 2% | matters; passband is the default, its convention unverified (`NOTES/decisions.md`, S8) |
+| T3 band coefficients | Nominal against passband moves y by 10% (LRG) and 4% (BGS); NILC-nominal against passband by 2% | matters; passband is the default, its convention unverified (`docs/tsz_decisions.md`, S8) |
 | T4 covariance | Level 0 β moves by +0.5 (LRG) and −0.9 (BGS), within its errors; y unchanged | informed: joint covariance. Fit range not tested |
 | T5 error estimate | Jackknife errors exceed bootstrap by up to 28% (y maps) and 40–66% (frequency maps) in the outer bins | matters; informed: jackknife |
 | T6 day and night beams | Point-source response at $R_0 \ge 3'$ changes by up to 3.8% (shape only) or 12.6% (absolute); up to 31% inside | open; T8 resolves it |
