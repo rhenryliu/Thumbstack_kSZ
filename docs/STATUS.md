@@ -1,9 +1,10 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-16. **Phase 0, decision tests T1–T9 and T15,
-Phase 1 and the tSZ stack on the HSC lensing galaxies ("Next", item 6) are complete and waiting for
-review; nothing is running. Several decisions are waiting on the user ("Waiting on the user", below).***
+to resume from this file alone. Last update: 2026-11-17. **Phase 0, decision tests T1–T9 and T15,
+Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6) and the tSZ and kSZ stacks on the DES
+lensing galaxies (item 7) are complete and waiting for review; nothing is running. Several decisions are
+waiting on the user ("Waiting on the user", below).***
 
 ## Scope
 
@@ -19,6 +20,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| tSZ and kSZ on the DES lensing galaxies (2026-11-17) | `docs/tsz_des_lens_results.md`; DES pair tables: DESIxHSC-Lensing branch `des-lensing`, `docs/des_pairs.md` (worktree `/global/u2/r/rhliu/projects/DESIxHSC-Lensing-des`) |
 | tSZ on the HSC lensing galaxies (2026-11-16) | `docs/tsz_hsc_lens_results.md` |
 | Phase 1 results | `docs/tsz_phase1_results.md` |
 | Pilot results | `docs/tsz_pilot_results.md` |
@@ -47,11 +49,16 @@ Since 2026-11-16 also: `hsc_lens/` (summary tables and figures of the tSZ on the
 `stacks/hsc_lens_*/`, `selections/{data,random-s1,random-lenshsc-s1}/.../hsc-paired.npz`,
 `catalogues/source/lenshsc/` (the lensing's BGS random set with pairs, the source of the new randoms),
 `catalogues/random-lenshsc-s1/` and the filtering at `random-lenshsc-s1` positions (28 maps, BGS).
+Since 2026-11-17 also the same for DES: `des_lens/`, `stacks/des_lens_*/`, `.../des-paired.npz`,
+`catalogues/source/lensdes/`, `catalogues/random-lensdes-s1/` and its filtering; the DES pair tables in
+`/pscratch/sd/r/rhliu/projects/Weak_lensing/des/precomputed/spec_Y3_desy3/` (102 GB) and a scratch copy of the DES
+catalogue in `.../Weak_lensing/des/data/`; the kSZ selection stacks in `ksz_measurements/ACTxDESI/`
+`spec_Y3_DSigma_lensing_{deslens,hsclens,selcheck}/` and `lens_selection_summary/`.
 
 Environment for this repo: `module load python; eval "$(conda shell.bash hook)"; conda activate rhliu_tSZ`
 (python must be `/global/homes/r/rhliu/.conda/envs/rhliu_tSZ/bin/python`). Plain
 `conda activate rhliu_tSZ` without the hook silently leaves NERSC's python active. Tests:
-`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (208 passed on 2026-11-16). SimulationStacker: the
+`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest tests/ -q` (215 passed on 2026-11-17). SimulationStacker: the
 cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-node CPU.
 
 ## How to run things
@@ -71,7 +78,7 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 - The tSZ stack on the HSC lensing galaxies, end to end (lensing random source, BGS randoms and their
   filtering, selections, stacks, summary, figures; 29 min in job 61449266):
   `salloc -q interactive -C cpu -N 1 -t 01:30:00 -A desi -J tsz-hsc-lens bash desi/spec_Y3/slurm/tsz_hsc_lens.sh [STAGE ...] > LOG 2>&1`
-  (stages `source filter sel stack summary`). The `source` stage keeps an up-to-date BGS source catalogue
+  (stages `source filter sel stack summary`; with `TSZ_LENS=des` the same stages run the DES configs). The `source` stage keeps an up-to-date BGS source catalogue
   (rewriting it would make `make_tsz_random_catalog.py --if-needed` refuse the randoms drawn from it); pass
   `--force` to `make_tsz_lensing_random_source.py` only together with redrawing and refiltering the randoms.
 
@@ -106,6 +113,11 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 - **M5, stacks, SED fits, summaries, Phase 0a, CAP cross-check, decision tests T1–T6.**
 - **M6, write-up.** `docs/tsz_pilot_results.md`; costs and results in `docs/tsz_decision_tests.md`.
 - **Phase 1** (2026-11-10): `docs/tsz_phase1_results.md`.
+- **tSZ and kSZ on the DES lensing galaxies** (2026-11-17, "Next" item 7): `docs/tsz_des_lens_results.md`.
+  DES Y3 pair tables (DESIxHSC-Lensing `des-lensing`, `docs/des_pairs.md`); selection `des-paired` (conservative
+  source bins: DES 4 behind LRG bin 1, 3–4 behind BGS) exact against the stacked-set count; new BGS randoms
+  `random-lensdes-s1`; the kSZ through `make_ksz_selection_stacks.py` (production driver unchanged, an import hook
+  wraps the mask; `slurm/ksz_lens_selection.sh`), also on the HSC set.
 - **tSZ on the HSC lensing galaxies** (2026-11-16, "Next" item 6): `docs/tsz_hsc_lens_results.md`.
   Selection `hsc-paired` (`tsz_selections.py` kind `lensing`) exact against the lensing's `SM_NLP` in
   all five samples; new BGS randoms from the lensing's random set (`random-lenshsc-s1`,
@@ -140,7 +152,10 @@ Finished since the last update:
    started: the lensing-weighted version (U9, "maybe later"); more random positions inside HSC (a
    smaller error and a test of the LRG bin 1 f090 null); whether LRG bin 2's low amplitude
    (2.3–2.4σ) is a fluctuation.
-7. Later: the same with DES lensing instead of HSC (no DES lensing measurement on these samples
+7. **Done (2026-11-17): DES instead of HSC**, LRG bin 1 and BGS, tSZ and kSZ (`docs/tsz_des_lens_results.md`;
+   decisions U12–U16). Follow-ups, not started: a DES ΔΣ (after settling the catalogue's tomographic
+   assignment, `docs/des_pairs.md`), DES ∪ HSC (deferred by the user), the other LRG bins.
+   Previously: the same with DES lensing instead of HSC (no DES lensing measurement on these samples
    exists yet).
 8. The CAP cross-check (pilot): run the photometric pz1 catalogue through the new driver on the
    DR6.02 map and on the earlier internal map (`ilc_SZ_yy.fits`), two filtering runs, to separate the
@@ -211,6 +226,12 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61108180 | Phase 1 stacks and summary | COMPLETED 0:0, 00:20:05 |
 | 61449266 | tSZ on the HSC lensing galaxies: all stages | COMPLETED 0:0, 00:29:16 |
 | 61450704 | the same: BGS selection, summary, figures (after the review) | COMPLETED 0:0, 00:05:35 |
+| 61486222, 61490032 | copy of the DES Y3 working set to CFS m4031 and its checksums | TIMEOUT (copy done), COMPLETED 0:0 |
+| 61501297, 61501360 | DES pair tables: smoke test and timing | COMPLETED 0:0 |
+| 61502167 | DES pair tables, production (DESIxHSC-Lensing `des-lensing`) | COMPLETED 0:0, 00:06:48 |
+| 61502589 | tSZ on the DES lensing galaxies: all stages | COMPLETED 0:0, 00:29:29 |
+| 61503858 | kSZ selection stacks: the selection did not act (wrapper undone by a reload); outputs trashed | COMPLETED 0:0, 00:34:41 |
+| 61505638 | kSZ selection stacks, fixed (DES and HSC; no-selection check) | COMPLETED 0:0, 00:20:03 |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 

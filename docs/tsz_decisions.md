@@ -114,3 +114,20 @@ Evidence: `docs/tsz_hsc_lens_results.md`.
 | S24 | Number of new BGS randoms | 144,163, as many as the BGS data stacked (`SM_NLP`), seed 1, tag `random-lenshsc-s1` | session's choice, following S5 (N_random = N_data) | More randoms are cheap (about 1 min of filtering per map) |
 | S25 | Jackknife | 100 k-means patches fitted on the subsample (inside HSC) | informed | Its errors scale as √N with the full sample's and agree with the bootstrap as in Phase 1 |
 | S26 | Comparison statistics | Template S/N (the full sample's profile fitted to the subsample) next to Phase 1's √χ²; the amplitude against the full sample with the two stacks treated as independent | informed | √χ² is biased high at low S/N (5.1σ against 4.2σ for LRG bin 1); the independence makes the error conservative |
+
+## tSZ and kSZ on the DES lensing galaxies (2026-11-17)
+
+Evidence: `docs/tsz_des_lens_results.md`; DESIxHSC-Lensing branch `des-lensing`, `docs/des_pairs.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U12 | DES catalogues | Copy the DES Y3 working set (prepared metacal catalogue, 2pt n(z), SOMPZ v0.40) from the DESI-Lensing group folder to `/global/cfs/cdirs/m4031/rhliu/des_lensing_catalogues/desy3/`, read-only, SHA-256 checked | informed (user) | Nothing in the group folder is touched |
+| U13 | DES source bins | The conservative cut of Heydenreich et al. (2025, Table 2): DES bin 4 behind LRG bin 1, bins 3–4 behind BGS | informed (user) | Pair tables for all four bins, so another choice is a config change; the selected set moves by at most 0.25% |
+| U14 | Where and how much lensing | A new worktree and branch `des-lensing` in DESIxHSC-Lensing; pair tables only, no ΔΣ | informed (user) | |
+| U15 | kSZ on the lensing-galaxy sets | Yes, on DES (and on HSC, cheap) | informed (user) | |
+| U16 | DES ∪ HSC | Later | informed (user) | |
+| U17 | `tombin` of the DES catalogue | Used as it is for the pair tables; to be settled before any DES ΔΣ | informed (user, on the session's recommendation) | Header: built on SOMPZ v0.50; whether it is the McCullough et al. (2024) assignment is open |
+| S27 | DES randoms for BGS | New randoms drawn from the lensing's BGS random set with DES bin 3–4 pairs, as many as the BGS data stacked (281,899), seed 1, `random-lensdes-s1` | session, as for HSC (U11, S24) | |
+| S28 | kSZ on a selection | The production driver unchanged, `ThumbStack.catalogMask` wrapped by an import hook (`make_ksz_selection_stacks.py`); the selection applied before the outlier cut (as a stack of the subset alone); unweighted estimator, 10,000 bootstraps, 200 velocity shuffles | session | A first version was undone by the driver's reload (job 61503858, no selection applied, outputs trashed). The outlier cut removes nothing in the four sets, so its order makes no difference (`ksz_lens_selection_snr.csv`) |
+| S30 | Template-noise bias of the template S/N | Reported as computed (comparable with the HSC numbers of 2026-11-16), with the corrected kSZ values next to them; the tSZ ones not corrected | session | Corrected kSZ expectations 4–8% lower (`checks/ksz_lens_selection_snr.py`) |
+| S29 | Comparison statistic for the kSZ | The template S/N with the bootstrap covariance, and √χ² over all nine bins (which reproduces the quoted 10.04σ / 8.04σ) | informed | The kSZ has no jackknife in the production pipeline |
