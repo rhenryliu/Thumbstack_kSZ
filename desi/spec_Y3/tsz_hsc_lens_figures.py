@@ -13,8 +13,9 @@ Phase 1 quotes it; at low S/N it is biased high by the noise, E[chi2] = S/N^2 + 
 expectation S/N_full x sqrt(N_hsc / N_full); the template S/N of the subsample, the amplitude of the
 full sample's profile fitted to it, a / sigma_a with a = t^T A x / t^T A t, sigma_a = (t^T A t)^-1/2,
 A = h C^-1 (C the subsample's jackknife covariance, h the Hartlap factor, t the full sample's
-profile, whose own noise is ignored), and its expectation for amplitude 1, (t^T A t)^1/2 (unbiased
-at low S/N); the amplitude of the subsample relative to the full sample over
+profile, whose own noise is ignored), and its expectation for amplitude 1, (t^T A t)^1/2 (both biased high
+by the template's noise, by tr(A C_full) in t^T A t: about 5% for the kSZ on these sets, see
+checks/ksz_lens_selection_snr.py; not biased by the subset's own noise as sqrt(chi2) is); the amplitude of the subsample relative to the full sample over
 R0 >= r_min, s = x_f^T A x_h / x_f^T A x_f (A = C_ff^-1, tsz_compare.amplitude_ratio), with the
 two stacks treated as independent (the subsample is part of the full sample and shares its map
 noise, so the true error of s is smaller: the error given is conservative); the random-position
@@ -27,6 +28,11 @@ ratio (subsample over full per bin, independent errors), snr (template S/N per s
 its expectation for the full sample's amplitude), nulls (the
 subsample's random-position stacks in units of their errors), errors (jackknife over bootstrap
 error per bin of the subsample's measurement).
+
+Config keys tag, label and survey (defaults hsc, hsc-paired, HSC) name the subsample in the column names
+(n_data_{tag}, ...), the table stem ({tag}_lens_overview), the figure labels and the note, so the same script
+serves another lensing survey (e.g. DES: des, des-paired, DES); each sample's subsample stack config is
+samples.{name}.sub (or .hsc).
 
 Run from desi/spec_Y3/ in rhliu_tSZ after the stacks:
     python tsz_hsc_lens_figures.py -p configs/tsz/hsc_lens_figures.yaml
@@ -100,9 +106,10 @@ def run(cfg: Dict, base: str) -> str:
     check_inside(out_dir, root)
     rmin = float(cfg.get('r_min', 2.875))
     maps, pmaps = cfg['maps'], cfg['profile_maps']
+    tag, label, survey = cfg.get('tag', 'hsc'), cfg.get('label', 'hsc-paired'), cfg.get('survey', 'HSC')
     S: Dict[str, Dict[str, Sample]] = {}
     for name, spec in cfg['samples'].items():
-        h, f = Sample(name, {'stack': spec['hsc']}, base), Sample(name, {'stack': spec['full']}, base)
+        h, f = Sample(name, {'stack': spec.get('sub') or spec['hsc']}, base), Sample(name, {'stack': spec['full']}, base)
         if not (h.ok and f.ok and h.rand is not None):
             print(f"[hsc_lens] {name}: outputs missing, skipped")
             continue
@@ -125,19 +132,19 @@ def run(cfg: Dict, base: str) -> str:
             s, es = tsz_compare.amplitude_ratio(f.meas['profile'][kf][outer], h.meas['profile'][kh][outer], Cj)
             ts_, te_ = template_snr(f.meas['profile'][kf][outer], h.meas['profile'][kh][outer],
                                     block(h.meas, kh)[np.ix_(outer, outer)], h.meas['meta'].get('n_patch'))
-            rows.append({'sample': name, 'map': t, 'n_data_hsc': nh, 'n_random_hsc': int(h.rand['counts'][kh]),
-                         'n_data_full': nf, 'frac': nh / nf, 'n_patch_hsc': h.meas['meta'].get('n_patch'),
-                         'snr_hsc': snr_h, 'snr_full': snr_f, 'snr_expected': snr_f * np.sqrt(nh / nf),
-                         'snr_template_hsc': ts_, 'snr_template_expected': te_,
-                         'amp_hsc_over_full': s, 'amp_err_indep': es,
-                         'null_chi2_hsc': float(h.rand['chi2_jk'][kh]), 'null_pte_hsc': float(h.rand['pte_jk'][kh])})
-    write_table(rows, os.path.join(out_dir, 'hsc_lens_overview'), root,
-                note=f"tSZ on the HSC lensing galaxies against the full sample: data minus random, jackknife; S/N over "
+            rows.append({'sample': name, 'map': t, f'n_data_{tag}': nh, f'n_random_{tag}': int(h.rand['counts'][kh]),
+                         'n_data_full': nf, 'frac': nh / nf, f'n_patch_{tag}': h.meas['meta'].get('n_patch'),
+                         f'snr_{tag}': snr_h, 'snr_full': snr_f, 'snr_expected': snr_f * np.sqrt(nh / nf),
+                         f'snr_template_{tag}': ts_, 'snr_template_expected': te_,
+                         f'amp_{tag}_over_full': s, 'amp_err_indep': es,
+                         f'null_chi2_{tag}': float(h.rand['chi2_jk'][kh]), f'null_pte_{tag}': float(h.rand['pte_jk'][kh])})
+    write_table(rows, os.path.join(out_dir, f'{tag}_lens_overview'), root,
+                note=f"tSZ on the {survey} lensing galaxies against the full sample: data minus random, jackknife; S/N over "
                      f"R0 >= {rmin:g}' (Hartlap): snr_* = sqrt(chi2) against zero (biased high at low S/N), "
-                     f"snr_expected = snr_full sqrt(n_data_hsc / n_data_full); snr_template_hsc = amplitude of the full "
+                     f"snr_expected = snr_full sqrt(n_data_{tag} / n_data_full); snr_template_{tag} = amplitude of the full "
                      f"sample's profile fitted to the subsample over its error, snr_template_expected = the same for "
-                     f"amplitude 1 (unbiased); "
-                     f"amp_hsc_over_full over R0 >= {rmin:g}' with the two stacks treated as independent (conservative "
+                     f"amplitude 1 (both a few per cent high from the template's own noise); "
+                     f"amp_{tag}_over_full over R0 >= {rmin:g}' with the two stacks treated as independent (conservative "
                      f"error); null over all bins of the subsample's random stack.")
     ns = len(names)
     if not ns:
@@ -152,13 +159,13 @@ def run(cfg: Dict, base: str) -> str:
                                               replace=False)
         ax.scatter(wrap(fra[sub]), fdec[sub], s=0.1, c='0.8', rasterized=True, label='full sample (subsample)')
         rra, rdec = positions(h, h.rand_pos)
-        ax.scatter(wrap(rra), rdec, s=0.1, c='k', alpha=0.3, rasterized=True, label=f'{h.rand_pos} (hsc-paired)')
+        ax.scatter(wrap(rra), rdec, s=0.1, c='k', alpha=0.3, rasterized=True, label=f'{h.rand_pos} ({label})')
         hra, hdec = positions(h, h.data_pos)
         jk = h.cfg['errors']['jackknife']
         lab, _ = tsz_stack.kmeans_patches(hra, hdec, int(jk['n_patch']), seed=int(jk.get('seed', 0)),
                                           n_iter=int(jk.get('n_iter', 50)), n_sample=int(jk.get('n_sample', 200000)))
         ax.scatter(wrap(hra), hdec, s=0.2, c=lab, cmap='tab20', rasterized=True)
-        ax.set_title(f"{name}: hsc-paired data ({hra.size}, coloured by jackknife patch) and random positions "
+        ax.set_title(f"{name}: {label} data ({hra.size}, coloured by jackknife patch) and random positions "
                      f"({rra.size})", fontsize=8)
         ax.set_ylabel('Dec [deg]')
         ax.invert_xaxis()
@@ -177,7 +184,7 @@ def run(cfg: Dict, base: str) -> str:
             ax = axes[i, j]
             ax.errorbar(r, f.meas['profile'][kf] * 1e8, err(f.meas, kf) * 1e8, fmt='o-', ms=3, label=f"full, S/N {row['snr_full']:.1f}")
             ax.errorbar(r * 1.02, h.meas['profile'][kh] * 1e8, err(h.meas, kh) * 1e8, fmt='s-', ms=3,
-                        label=f"hsc-paired, S/N {row['snr_hsc']:.1f} (exp. {row['snr_expected']:.1f})")
+                        label=f"{label}, S/N {row[f'snr_{tag}']:.1f} (exp. {row['snr_expected']:.1f})")
             ax.axhline(0, c='k', lw=0.5)
             ax.set_title(f"{name}: {t}", fontsize=8)
             ax.legend(fontsize=6)
@@ -187,11 +194,11 @@ def run(cfg: Dict, base: str) -> str:
             x_f, x_h = f.meas['profile'][kf], h.meas['profile'][kh]
             e = np.sqrt(err(h.meas, kh)**2 + (x_h / x_f)**2 * err(f.meas, kf)**2) / np.abs(x_f)
             axes2[0, j].errorbar(r * (1 + 0.02 * i), x_h / x_f, e, fmt='o', ms=3,
-                                 label=f"{t}: s = {row['amp_hsc_over_full']:.2f} $\\pm$ {row['amp_err_indep']:.2f}")
+                                 label=f"{t}: s = {row[f'amp_{tag}_over_full']:.2f} $\\pm$ {row['amp_err_indep']:.2f}")
         axes2[0, j].axhline(1, c='k', lw=0.5)
         axes2[0, j].axvline(rmin - 0.3, c='0.6', ls=':', lw=0.8)
         axes2[0, j].set_ylim(-1, 3)
-        axes2[0, j].set_title(f"{name}: hsc-paired / full (data $-$ random)", fontsize=8)
+        axes2[0, j].set_title(f"{name}: {label} / full (data $-$ random)", fontsize=8)
         axes2[0, j].set_xlabel(r'$R_0$ [arcmin]')
         axes2[0, j].legend(fontsize=6)
     fig.tight_layout()
@@ -204,13 +211,13 @@ def run(cfg: Dict, base: str) -> str:
     for i, t in enumerate(maps):
         rs = [next(x for x in rows if x['sample'] == n_ and x['map'] == t) for n_ in names]
         xs = np.arange(ns) + (i - (len(maps) - 1) / 2) * w
-        ax.bar(xs, [x['snr_template_hsc'] for x in rs], w * 0.9, label=t)
+        ax.bar(xs, [x[f'snr_template_{tag}'] for x in rs], w * 0.9, label=t)
         ax.plot(xs, [x['snr_template_expected'] for x in rs], 'k_', ms=10, mew=2)
     ax.plot([], [], 'k_', ms=10, mew=2, label='expected for the full sample\'s amplitude')
     ax.axhline(0, c='k', lw=0.5)
     ax.set_xticks(np.arange(ns))
     ax.set_xticklabels(names)
-    ax.set_ylabel(f"template S/N, hsc-paired, R0 >= {rmin:g}'")
+    ax.set_ylabel(f"template S/N, {label}, R0 >= {rmin:g}'")
     ax.legend(fontsize=6)
     save_figure(fig, os.path.join(out_dir, 'snr'), root)
     # nulls and error ratios
@@ -221,10 +228,10 @@ def run(cfg: Dict, base: str) -> str:
             k = h.rand['tags'].index(t)
             row = next(x for x in rows if x['sample'] == name and x['map'] == t)
             axes[0, j].plot(h.radii, h.rand['profile'][k] / err(h.rand, k), 'o-', ms=2, lw=0.8,
-                            label=f"{t} (PTE {row['null_pte_hsc']:.2g})")
+                            label=f"{t} (PTE {row[f'null_pte_{tag}']:.2g})")
             axes[1, j].plot(h.radii, h.meas['err_ratio_jk_boot'][h.meas['tags'].index(t)], 'o-', ms=2, lw=0.8, label=t)
         axes[0, j].axhline(0, c='k', lw=0.5)
-        axes[0, j].set_title(f"{name}: hsc-paired random stack / jk error", fontsize=8)
+        axes[0, j].set_title(f"{name}: {label} random stack / jk error", fontsize=8)
         axes[1, j].axhline(1, c='k', lw=0.5)
         axes[1, j].set_title(f"{name}: jk / bootstrap error, data $-$ random", fontsize=8)
         axes[1, j].set_xlabel(r'$R_0$ [arcmin]')

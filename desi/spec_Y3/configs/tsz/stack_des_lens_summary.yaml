@@ -1,0 +1,15 @@
+# tsz_phase1_summary.py on the tSZ stacks of the DES lensing galaxies (stack_des_lens_*.yaml; their phase1.selection
+# is des-paired): the Phase 1 tables and figures for that subsample (significance, nulls, route N spread, route S
+# fits, nulling). No selection stacks. docs/STATUS.md, "Next".
+#   python tsz_phase1_summary.py -p configs/tsz/stack_des_lens_summary.yaml
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+out_dir: '{tsz_root}/des_lens/summary'
+tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+samples:
+  LRG_z1:
+    stack: configs/tsz/stack_des_lens_LRG_z1.yaml
+  BGS:
+    stack: configs/tsz/stack_des_lens_BGS.yaml
+redshift_from_catalogue: true
+template_sample: LRG_z1

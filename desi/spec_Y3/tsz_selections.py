@@ -591,13 +591,23 @@ def pair_counts_by_position(ra: np.ndarray, dec: np.ndarray, tables: List[str], 
 
 def lensing_selections(entry: dict, cfg: dict, ra: np.ndarray, dec: np.ndarray, cstat: dict,
                        workers: int = 1) -> List[dict]:
-    """The objects of the HSC lensing measurement (see the module docstring), verified against the
-    lensing product's count after ThumbStack's point-source cut."""
+    """The objects of a lensing measurement (see the module docstring), verified after ThumbStack's
+    point-source cut against the lensing product's count or an explicit expected count.
+
+    The source bins are ``source_bins[cat_name]`` when given (e.g. DES, which has no lensing config here),
+    otherwise ``hsc.z_bins`` of ``lensing_config``; ``survey`` (default HSC) only labels the definition.
+    The reference count is the product header (``verify.product``, ``verify.header_key``) or
+    ``verify.expected_n_keep_and_ps_cut[cat_name]``.
+    """
     root, data = cfg['output']['root'], cfg['data']
     lcfg = cfg['selections']['lensing']
     name, cat = lcfg.get('sel_name', 'hsc-paired'), entry['cat_name']
+    survey = lcfg.get('survey', 'HSC')
     lens_bin = int(lcfg['lens_bin'][cat])
-    hsc_bins = hsc_bins_from_lensing_config(lcfg['lensing_config'], lens_bin)
+    if lcfg.get('source_bins'):
+        hsc_bins = [int(b) for b in lcfg['source_bins'][cat]]
+    else:
+        hsc_bins = hsc_bins_from_lensing_config(lcfg['lensing_config'], lens_bin)
     kind = 'data' if entry['positions'] == 'data' else 'random'
     tables = [os.path.join(lcfg['precompute_dir'], lcfg['table_fn'][kind].format(hsc_bin=h, bin=lens_bin))
               for h in hsc_bins]
@@ -605,11 +615,10 @@ def lensing_selections(entry: dict, cfg: dict, ra: np.ndarray, dec: np.ndarray, 
     t0 = time.time()
     n_pairs, max_sep = pair_counts_by_position(ra, dec, tables, tol, workers=workers)
     keep = n_pairs > 0
-    print(f"[lensing] {entry['positions']}/{cat}: {int(keep.sum())} of {keep.size} rows with HSC pairs "
+    print(f"[lensing] {entry['positions']}/{cat}: {int(keep.sum())} of {keep.size} rows with {survey} pairs "
           f"(source bins {hsc_bins}; max match separation {max_sep:.2g} arcsec; {time.time() - t0:.0f} s)")
-    definition = (f"at least one HSC source pair in any radial bin of HSC source bins {hsc_bins} "
-                  f"(sum 1 > 0 in the DESIxHSC-Lensing precompute tables of DESI bin {lens_bin}, "
-                  f"{kind} positions)")
+    definition = (f"at least one {survey} source pair in any radial bin of {survey} source bins {hsc_bins} "
+                  f"(sum 1 > 0 in the precompute tables of DESI bin {lens_bin}, {kind} positions)")
     verify = {}
     vcfg = lcfg.get('verify') or {}
     fpath = vcfg.get('filtering')
@@ -622,7 +631,17 @@ def lensing_selections(entry: dict, cfg: dict, ra: np.ndarray, dec: np.ndarray, 
             raise ValueError(f"{fpath}: {ps.size} rows, the catalogue has {keep.size}")
         verify.update(filtering=fpath, n_pass_ps_cut=int(ps.sum()), n_keep_and_ps_cut=int(np.sum(keep & ps)),
                       frac_keep_among_ps=float(np.sum(keep & ps) / max(1, ps.sum())))
-    if kind == 'data' and vcfg.get('product') and fpath:
+    if vcfg.get('expected_n_keep_and_ps_cut') and vcfg.get('product'):
+        raise ValueError("verify: give product or expected_n_keep_and_ps_cut, not both")
+    expected_cfg = (vcfg.get('expected_n_keep_and_ps_cut') or {}).get(cat)
+    if kind == 'data' and expected_cfg is not None and fpath:
+        expected = int(expected_cfg)
+        verify.update(expected_n_keep_and_ps_cut=expected, expected_source=vcfg.get('expected_source'),
+                      exact=expected == verify['n_keep_and_ps_cut'])
+        verify['status'] = 'exact' if verify['exact'] else 'MISMATCH'
+        print(f"[lensing] {cat}: {verify['n_keep_and_ps_cut']} pass the point-source cut, expected {expected}: "
+              f"{verify['status']}")
+    elif kind == 'data' and vcfg.get('product') and fpath:
         import fitsio
         ppath = vcfg['product'].format(bin=lens_bin)
         expected = int(fitsio.read_header(ppath, 1)[vcfg.get('header_key', 'SM_NLP')])
@@ -633,15 +652,18 @@ def lensing_selections(entry: dict, cfg: dict, ra: np.ndarray, dec: np.ndarray, 
               f"has {expected}: {verify['status']}")
     else:
         verify['status'] = ('no reference: random positions (the lensing count is over its own random file)'
-                            if kind == 'random' else 'no reference: verify.product or verify.filtering not set')
+                            if kind == 'random' else 'no reference: verify.product, verify.expected_n_keep_and_ps_cut '
+                            'or verify.filtering not set')
     if kind == 'random' and vcfg.get('expect_all_random'):
         verify['all_random_rows_kept'] = bool(keep.all())
         verify['status'] = 'exact' if keep.all() else 'MISMATCH'
         print(f"[lensing] {cat}: {int(keep.sum())} of {keep.size} random rows kept, all expected: {verify['status']}")
     meta = dict(cstat, sel_name=name, definition=definition, kind='lensing',
-                parameters={'lens_bin': lens_bin, 'hsc_bins': hsc_bins, 'lensing_config': lcfg['lensing_config'],
-                            'match_tol_arcsec': tol, 'max_match_sep_arcsec': max_sep, 'tables': tables},
-                sources=[tsz_radio.file_info(p) for p in tables + [lcfg['lensing_config']]], verification=verify)
+                parameters={'lens_bin': lens_bin, 'survey': survey, 'source_bins': hsc_bins, 'hsc_bins': hsc_bins,
+                            'lensing_config': lcfg.get('lensing_config'), 'match_tol_arcsec': tol,
+                            'max_match_sep_arcsec': max_sep, 'tables': tables},
+                sources=[tsz_radio.file_info(p) for p in tables + ([lcfg['lensing_config']] if lcfg.get('lensing_config')
+                                                                   else [])], verification=verify)
     spath = selection_path(root, entry['positions'], data['field'], data['filter_cut'], cat, name)
     meta = write_selection(spath, root, keep, meta, cfg.get('_provenance'), n_pairs=n_pairs)
     row = summary_row(entry, meta, spath, verify_status=verify['status'])

@@ -1,0 +1,24 @@
+# tsz_hsc_lens_figures.py: diagnostic figures and an overview table of the tSZ stack on the DES lensing galaxies
+# (stack_des_lens_*.yaml) against the full sample of Phase 1 (stack_phase1_*.yaml). docs/STATUS.md, "Next".
+#   python tsz_hsc_lens_figures.py -p configs/tsz/des_lens_figures.yaml
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+out_dir: '{tsz_root}/des_lens/figures'
+tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+tag: des
+label: des-paired
+survey: DES
+r_min: 2.875 # the six bins of the Phase 1 significance
+maps: # overview table, S/N and null panels
+  - nilc-fid
+  - nilc-cib_b1.6_T24.0
+  - sf-actplanck-night-f090-srcfree-coadd
+  - sf-actplanck-night-f150-srcfree-coadd
+  - sf-actplanck-night-f220-srcfree-coadd
+profile_maps: # profile and ratio panels
+  - nilc-fid
+  - nilc-cib_b1.6_T24.0
+sky_subsample: 100000
+samples:
+  LRG_z1: {sub: configs/tsz/stack_des_lens_LRG_z1.yaml, full: configs/tsz/stack_phase1_LRG_z1.yaml}
+  BGS: {sub: configs/tsz/stack_des_lens_BGS.yaml, full: configs/tsz/stack_phase1_BGS.yaml}

@@ -1,0 +1,42 @@
+# The objects of the DES Y3 lensing (pair tables only; DES Y3 pair tables of DESIxHSC-Lensing branch des-lensing (scripts/precompute_des_pairs.py, docs/des_pairs.md)) among the LRG bin 1 tSZ catalogue
+# (tsz_selections.py, kind 'lensing'): at least one DES source pair in any radial bin of DES bin 4, the conservative
+# source bin of Heydenreich et al. (2025, Table 2) behind LRG 0.4-0.6 (user's choice, 2026-11-17). Data: the lens
+# tables; random-s1: the random tables (the tSZ LRG randoms are rows of the lensing's random file). Verified after
+# ThumbStack's point-source cut against the stacked-set lenses with DES bin-4 pairs counted from the same tables by
+# TARGETID (80,879; the session of 2026-11-17, docs/des_pairs.md 'Checks'). docs/STATUS.md, 'Next'.
+# In a job, from desi/spec_Y3/:  python -u tsz_selections.py -p configs/tsz/selections_des_lens_LRG.yaml
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+
+data: # exactly the kSZ objects (configs/LRG_dsigma_lensing_full_zeroV.yaml)
+  cat_type: 'LRG'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names:
+    - 'DESIY3_LRG_z1'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/{cat_type}_catalogues_zeroV/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+positions:
+  - type: 'data'
+    selections: ['lensing']
+  - type: 'random' # the Phase 1 random subsample (make_tsz_random_catalog.py)
+    seed: 1
+    cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/random-s1/'
+    selections: ['lensing']
+
+selections:
+  lensing:
+    sel_name: 'des-paired'
+    survey: 'DES'
+    source_bins: {DESIY3_LRG_z1: [4]} # DES bin = tombin + 1; conservative cut of Heydenreich et al. (2025)
+    lens_bin: {DESIY3_LRG_z1: 1}
+    precompute_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/des/precomputed/spec_Y3_desy3/'
+    table_fn:
+      data: 'precomputed_tomo_desy3_bin{hsc_bin}_LRG_bin_{bin}.fits'
+      random: 'precomputed_tomo_desy3_bin{hsc_bin}_LRG_ran_0_bin_{bin}.fits'
+    match_tol_arcsec: 0.01
+    verify:
+      filtering: '{tsz_root}/spec_Y3_DSigma_lensing/nilc-fid/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/DSigma_lensing_filtering.npz'
+      expected_n_keep_and_ps_cut: {DESIY3_LRG_z1: 80879}
+      expected_source: 'stacked-set lenses (lensing/ksz_stacked/) with pairs in the DES tables, counted by TARGETID on 2026-11-17 (docs/des_pairs.md, Checks)'

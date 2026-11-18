@@ -1,0 +1,22 @@
+# The random set of the DES Y3 lensing of BGS (the lensing's BGS randoms in the stacked-set list, esd.sample_match, with DES
+# bin 3-4 pairs in the DES pair tables of DESIxHSC-Lensing branch des-lensing) as a ThumbStack source catalogue
+# (make_tsz_lensing_random_source.py), for the random-position stack of the tSZ on the DES lensing galaxies: as for HSC,
+# the tSZ BGS randoms are not rows of the lensing's random file. make_tsz_random_catalog.py then draws the subsample
+# (configs/tsz/des_lens_random_BGS.yaml). In a job:
+#   python -u make_tsz_lensing_random_source.py -p configs/tsz/des_lens_random_source_BGS.yaml
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+
+source:
+  random_file: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/lensing/desi_BGS_ran_0_bin0.fits'
+  stacked_list: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/lensing/ksz_stacked/desi_BGS_ran_0_bin0_ksz_stacked.fits'
+  source_bins: [3, 4] # DES bins (tombin + 1), the conservative cut of Heydenreich et al. (2025)
+  lens_bin: 0
+  precompute_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/des/precomputed/spec_Y3_desy3/'
+  table_fn: 'precomputed_tomo_desy3_bin{hsc_bin}_BGS_ran_0_bin_{bin}.fits'
+  product: null # no DES lensing product: status unchecked (the stacked-list and row-alignment checks still apply)
+  placeholders: # the placeholder columns of the kSZ catalogues (catalog.py: Mstellar, hasM, Mvir)
+    18: 2.595998851395220947e+11
+    19: 1.0
+    20: 2.000000001742133984e+13
+  target_file: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/source/lensdes/DESIY3_BGS/catalog_full_no_src_with_cluster_mask.txt'

@@ -667,3 +667,54 @@ def test_lensing_random_source_up_to_date(tmp_path):
     with open(target + '.json', 'w') as f:
         json.dump(dict(inputs, status='MISMATCH'), f)
     assert not mrs.up_to_date(target, inputs)
+
+
+def test_lensing_selection_explicit_bins_and_expected_count(tmp_path):
+    """source_bins per catalogue (no lensing config) and verify.expected_n_keep_and_ps_cut as the reference."""
+    S = make_lensing_setup(tmp_path)
+    cfg = ts.load_config(S['cfg_path'])
+    lc = cfg['selections']['lensing']
+    lc.pop('lensing_config')
+    lc.update(source_bins={'C': [4]}, survey='DES', sel_name='des-paired')
+    n4 = ts.pair_counts_by_position(S['ra'], S['dec'], [S['tables'][1]], 0.01)[0]
+    expected = int(np.sum((n4 > 0) & S['ps']))
+    lc['verify'] = {'filtering': lc['verify']['filtering'], 'expected_n_keep_and_ps_cut': {'C': expected}}
+    rows = ts.run(cfg, S['cfg_path'], workers=1)
+    assert rows[0]['verify_status'] == 'exact' and rows[0]['sel_name'] == 'des-paired'
+    keep, meta, _ = ts.load_selection(ts.selection_path(S['root'], 'data', 'full', 'cut', 'C', 'des-paired'))
+    np.testing.assert_array_equal(keep, n4 > 0)
+    assert meta['parameters']['source_bins'] == [4] and meta['parameters']['survey'] == 'DES'
+    assert meta['parameters']['lensing_config'] is None and 'DES source pair' in meta['definition']
+    lc['verify']['expected_n_keep_and_ps_cut'] = {'C': expected + 1}
+    with pytest.raises(ValueError, match='verification failed'):
+        ts.run(cfg, S['cfg_path'], workers=1)
+
+
+def test_lensing_random_source_without_product(tmp_path):
+    """make_tsz_lensing_random_source.run with explicit source bins and no product: status unchecked, rows =
+    list members with pairs, and an unchecked sidecar counts as up to date."""
+    import fitsio
+    import make_tsz_lensing_random_source as mrs
+    rng = np.random.default_rng(2)
+    n = 60
+    ra, dec, z = rng.uniform(0., 360., n), rng.uniform(-60., 60., n), rng.uniform(0., 0.4, n)
+    rfile = str(tmp_path / 'ran.fits')
+    fitsio.write(rfile, np.rec.fromarrays([ra, dec, z], names='RA,DEC,Z'), clobber=True)
+    member = rng.random(n) < 0.5
+    lfile = str(tmp_path / 'list.fits')
+    fitsio.write(lfile, np.rec.fromarrays([ra[member], dec[member]], names='RA,DEC'), clobber=True)
+    p3, p4 = rng.integers(0, 2, (n, 9)) * (rng.random((n, 1)) < 0.5), np.zeros((n, 9), int)
+    write_precompute(str(tmp_path / 'pre_bin3_ran.fits'), ra, dec, p3)
+    write_precompute(str(tmp_path / 'pre_bin4_ran.fits'), ra, dec, p4)
+    root = str(tmp_path / 'root')
+    os.makedirs(root)
+    target = os.path.join(root, 'source', 'cat.txt')
+    cfg = {'output': {'root': root}, 'source': {'random_file': rfile, 'stacked_list': lfile, 'source_bins': [3, 4],
+           'lens_bin': 0, 'precompute_dir': str(tmp_path), 'table_fn': 'pre_bin{hsc_bin}_ran.fits', 'product': None,
+           'placeholders': {20: 2e13}, 'target_file': target}}
+    meta = mrs.run(cfg, str(tmp_path / 'cfg.yaml'))
+    want = member & (p3.sum(axis=1) > 0)
+    assert meta['status'] == 'unchecked' and meta['n_rows'] == int(want.sum())
+    np.testing.assert_array_equal(np.load(target + '.rows.npz')['rows'], np.flatnonzero(want))
+    again = mrs.run(cfg, str(tmp_path / 'cfg.yaml'))   # kept: same inputs, status unchecked
+    assert again['timestamp'] == meta['timestamp']

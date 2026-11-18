@@ -11,7 +11,9 @@ file (e.g. ``lensing/desi_BGS_ran_0_bin0.fits``) that are in the stacked-set ran
 point-source cut; matched by exact RA, Dec) and have at least one HSC source pair in any radial bin
 of any HSC source bin the lensing combines (``sum 1`` of its precompute random tables, which are
 row aligned with the random file: checked). The number of rows must equal the lensing product's
-``SM_NRP`` header; a mismatch is an error.
+``SM_NRP`` header where a product is given (a mismatch is an error); without one (e.g. DES, which has
+pair tables but no lensing product) the status is ``unchecked``. The source bins are
+``source.source_bins`` when given, otherwise ``hsc.z_bins`` of ``source.lensing_config``.
 
 Written as a ThumbStack ``.txt`` catalogue (RA, Dec, Z from the random file; the placeholder columns
 of the kSZ catalogues; zeros elsewhere) with a JSON sidecar (``.json`` appended) and the row indices
@@ -96,13 +98,14 @@ def catalogue_rows(ra: np.ndarray, dec: np.ndarray, z: np.ndarray, placeholders:
 
 
 def up_to_date(target: str, inputs: Dict) -> bool:
-    """True if *target* exists with a sidecar of status exact whose inputs equal *inputs*."""
+    """True if *target* exists with a sidecar of status exact or unchecked whose inputs equal *inputs*."""
     try:
         with open(target + '.json') as f:
             meta = json.load(f)
     except (OSError, ValueError):
         return False
-    return os.path.isfile(target) and meta.get('status') == 'exact' and all(meta.get(k) == v for k, v in inputs.items())
+    return (os.path.isfile(target) and meta.get('status') in ('exact', 'unchecked')
+            and all(meta.get(k) == v for k, v in inputs.items()))
 
 
 def run(cfg: Dict, config_path: str, dry_run: bool = False, force: bool = False) -> Dict:
@@ -111,19 +114,22 @@ def run(cfg: Dict, config_path: str, dry_run: bool = False, force: bool = False)
     root, src = cfg['output']['root'], cfg['source']
     target = src['target_file']
     check_inside(target, root)
-    hsc_bins = hsc_bins_from_lensing_config(src['lensing_config'], int(src['lens_bin']))
+    if src.get('source_bins'):
+        hsc_bins = [int(b) for b in src['source_bins']]   # the key name is kept so existing sidecars still match
+    else:
+        hsc_bins = hsc_bins_from_lensing_config(src['lensing_config'], int(src['lens_bin']))
     tables = [os.path.join(src['precompute_dir'], src['table_fn'].format(hsc_bin=h, bin=src['lens_bin']))
               for h in hsc_bins]
     print(f"[source] random file {src['random_file']}\n[source] stacked-set list {src['stacked_list']}\n"
-          f"[source] tables (HSC bins {hsc_bins}): {tables}\n[source] -> {target}")
-    for p in [src['random_file'], src['stacked_list'], src['product']] + tables:
+          f"[source] tables (source bins {hsc_bins}): {tables}\n[source] -> {target}")
+    for p in [src['random_file'], src['stacked_list']] + ([src['product']] if src.get('product') else []) + tables:
         if not os.path.isfile(p):
             raise FileNotFoundError(p)
     inputs = {'random_file': tsz_radio.file_info(src['random_file']), 'stacked_list': tsz_radio.file_info(src['stacked_list']),
-              'tables': [tsz_radio.file_info(p) for p in tables], 'hsc_bins': hsc_bins, 'product': src['product'],
+              'tables': [tsz_radio.file_info(p) for p in tables], 'hsc_bins': hsc_bins, 'product': src.get('product'),
               'placeholders': {str(k): v for k, v in (src.get('placeholders') or {}).items()}}
     if not force and up_to_date(target, inputs):
-        print(f"[source] {target} is up to date (sidecar exact, same inputs): kept; --force rewrites it")
+        print(f"[source] {target} is up to date (sidecar exact or unchecked, same inputs): kept; --force rewrites it")
         with open(target + '.json') as f:
             return json.load(f)
     if dry_run:
@@ -138,12 +144,15 @@ def run(cfg: Dict, config_path: str, dry_run: bool = False, force: bool = False)
     if n_list_found != len(lst):
         raise ValueError(f"{src['stacked_list']}: {len(lst) - n_list_found} of {len(lst)} rows not in the random file")
     keep = member & (n_pairs > 0)
-    expected = int(fitsio.read_header(src['product'], 1)[src.get('header_key', 'SM_NRP')])
-    status = 'exact' if int(keep.sum()) == expected else 'MISMATCH'
+    if src.get('product'):
+        expected = int(fitsio.read_header(src['product'], 1)[src.get('header_key', 'SM_NRP')])
+        status = 'exact' if int(keep.sum()) == expected else 'MISMATCH'
+    else:
+        expected, status = None, 'unchecked'
     print(f"[source] {ra.size} random rows, {int(member.sum())} in the stacked-set list, {int(np.sum(n_pairs > 0))} "
-          f"with pairs, {int(keep.sum())} both; the lensing product has {expected}: {status} "
+          f"with pairs, {int(keep.sum())} both; reference {expected if expected is not None else 'none (no product)'}: {status} "
           f"({time.time() - t0:.0f} s)")
-    if status != 'exact':
+    if status == 'MISMATCH':
         raise ValueError(f"{int(keep.sum())} rows selected, the lensing product's {src.get('header_key', 'SM_NRP')} "
                          f"is {expected}")
     rows = np.flatnonzero(keep)
@@ -154,10 +163,10 @@ def run(cfg: Dict, config_path: str, dry_run: bool = False, force: bool = False)
     os.replace(tmp, target)
     tsz_radio.write_npz_atomic(target + '.rows.npz', root, rows=rows)
     commit, dirty = git_state()
-    meta = {'definition': 'rows of the random file in the stacked-set list with at least one HSC source pair '
-                          'in any radial bin of the HSC source bins (sum 1 of the precompute random tables)',
+    meta = {'definition': 'rows of the random file in the stacked-set list with at least one source pair '
+                          'in any radial bin of the source bins (sum 1 of the precompute random tables)',
             **{k: inputs[k] for k in ('random_file', 'stacked_list', 'tables', 'hsc_bins', 'product')},
-            'lens_bin': int(src['lens_bin']), 'lensing_config': src['lensing_config'],
+            'lens_bin': int(src['lens_bin']), 'lensing_config': src.get('lensing_config'),
             'header_key': src.get('header_key', 'SM_NRP'), 'expected_n_rows': expected, 'status': status,
             'n_random_file': int(ra.size), 'n_in_list': int(member.sum()), 'n_paired': int(np.sum(n_pairs > 0)),
             'n_rows': int(rows.size), 'placeholders': inputs['placeholders'],
