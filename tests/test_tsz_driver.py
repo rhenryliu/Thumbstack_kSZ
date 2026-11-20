@@ -547,10 +547,14 @@ def test_common_beam_inconsistent_keys_raise(cbk):
         tsz_maps.resolve_map(dict(S_DN, freq='f150', common_beam=cbk), check_exists=False)
 
 
-def test_common_beam_not_on_route_n_and_missing_file():
-    with pytest.raises(ValueError, match='do not apply'):
-        tsz_maps.resolve_map({'route': 'N', 'root': NROOT, 'deproj': 'none',
-                              'common_beam': {'root': CBROOT, 'target': 'gauss', 'fwhm': 1.6}}, check_exists=False)
+def test_common_beam_route_n_input_beam_and_missing_file():
+    # route N takes common_beam since 2026-11-19 (tests/test_tsz_common_beam_ymaps.py), but only a
+    # Gaussian input beam: no ACT night or day beam, no array
+    for beam_in in ('night', {'kind': 'day', 'region': 'daywide'}, {'kind': 'gauss', 'array': 'pa5'}):
+        with pytest.raises(ValueError, match='route N'):
+            tsz_maps.resolve_map({'route': 'N', 'root': NROOT, 'deproj': 'none',
+                                  'common_beam': {'root': CBROOT, 'target': 'gauss', 'fwhm': 1.6, 'beam_in': beam_in}},
+                                 check_exists=False)
     with pytest.raises(FileNotFoundError):     # not made yet
         tsz_maps.resolve_map(dict(S_DN, freq='f150', common_beam={'root': '/nonexistent', 'target': 'gauss', 'fwhm': 1.6}))
 

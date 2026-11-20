@@ -1,0 +1,233 @@
+# Route N against route S like for like, BGS (DESIY3_BGS): the y maps reconvolved to the output beams of the route S night
+# maps (configs/tsz/common_beam_ymaps.yaml) against those maps; as stack_phase1_BGS.yaml (objects, positions data and
+# random-s1 and their difference, outlier, errors: bootstrap 10000 and jackknife 100 patches, SED settings, nulling
+# reference bin) on 11 maps: nilc-fid (unreconvolved, to check against Phase 1); nilc-fid and nilc-cib_b1.6_T24.0 at
+# -cb1.6-t8400-11400 and -cbf090; the night tapered trio (-cb1.6-t8400-11400); the night f090-beam set (native night f090,
+# f150 and f220 -cbf090). Nulling responses: the Phase 1 ones, and for the four new y maps their sidecar's B_out with the
+# 0.5' pixel window (as the Phase 1 y maps, Gaussian 1.6' with pixwin: true). Section phase1: read by
+# tsz_phase1_summary.py (configs/tsz/stack_ymaps_cb_summary.yaml); the like-for-like rows of route_s_amplitude are
+# night-cb1.6 against nilc-*-cb1.6-t8400-11400 and night-cbf090 against nilc-*-cbf090 (the other pairs are also written).
+#   python tsz_stack.py -p configs/tsz/stack_ymaps_cb_BGS.yaml --nproc P
+stack_tag: ymaps_cb_BGS_DSigma_lensing
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/ymaps_cb/{stack_tag}'
+data:
+  filterType: DSigma_lensing
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_BGS
+  positions:
+  - data
+  - random-s1
+  differences:
+  - - data
+    - random-s1
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: nilc-fid
+  route: N
+  unit: y
+- tag: nilc-fid-cb1.6-t8400-11400
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0-cb1.6-t8400-11400
+  route: N
+  unit: y
+- tag: nilc-fid-cbf090
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0-cbf090
+  route: N
+  unit: y
+- tag: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f220
+- tag: sf-actplanck-night-f090-srcfree-coadd
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cbf090
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cbf090
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  multi_map:
+  - per_map
+  drop_nonfinite: true
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_patch: 100
+    seed: 1
+    n_iter: 50
+    n_sample: 200000
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  coefficient_sets:
+  - nominal
+  - nilc_nominal
+  - passband
+  nominal_ghz:
+    f090: 90.0
+    f150: 150.0
+    f220: 220.0
+  nilc_nominal_ghz:
+    f090: 93.0
+    f150: 148.0
+    f220: 225.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays:
+    f090: pa5
+    f150: pa5
+    f220: pa4
+  passband_convention: rj
+  T_d_grid:
+  - 10.7
+  - 20.0
+  - 24.0
+  covariance: boot
+  hartlap: true
+  level0:
+    r_min: 3.0
+    covariance:
+    - joint
+    - independent
+    beta_grid:
+      start: 0.01
+      stop: 10.0
+      step: 0.01
+  level1:
+    r_min: 0.0
+    beta_grid:
+      start: 0.5
+      stop: 3.5
+      step: 0.01
+nulling:
+  ref_bin: 0
+  weight_cov: jk
+  responses:
+    by_tag:
+      nilc-fid:
+        source: gaussian
+        fwhm: 1.6
+        sampling: stamp
+        pixwin: true
+      nilc-fid-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/nilc-fid-cb1.6-t8400-11400_beam.txt'
+        pixwin: true
+      nilc-cib_b1.6_T24.0-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/nilc-cib_b1.6_T24.0-cb1.6-t8400-11400_beam.txt'
+        pixwin: true
+      nilc-fid-cbf090:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/nilc-fid-cbf090_beam.txt'
+        pixwin: true
+      nilc-cib_b1.6_T24.0-cbf090:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/nilc-cib_b1.6_T24.0-cbf090_beam.txt'
+        pixwin: true
+      sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400_beam.txt'
+        pixwin: true
+      sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400_beam.txt'
+        pixwin: true
+      sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400_beam.txt'
+        pixwin: true
+      sf-actplanck-night-f090-srcfree-coadd:
+        source: beam_npz
+        path: '{tsz_root}/pilot/beams/tsz_beam_day_night.npz'
+        key: p_night_pa5_f090
+      sf-actplanck-night-f150-srcfree-coadd-cbf090:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f150-srcfree-coadd-cbf090_beam.txt'
+        pixwin: true
+      sf-actplanck-night-f220-srcfree-coadd-cbf090:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f220-srcfree-coadd-cbf090_beam.txt'
+        pixwin: true
+phase1:
+  measurement: difference
+  r_min_significance: 2.875
+  y_references:
+  - nilc-fid
+  - nilc-fid-cb1.6-t8400-11400
+  - nilc-cib_b1.6_T24.0-cb1.6-t8400-11400
+  - nilc-fid-cbf090
+  - nilc-cib_b1.6_T24.0-cbf090
+  route_n:
+  - nilc-fid
+  - nilc-fid-cb1.6-t8400-11400
+  - nilc-cib_b1.6_T24.0-cb1.6-t8400-11400
+  - nilc-fid-cbf090
+  - nilc-cib_b1.6_T24.0-cbf090
+  variants:
+    night-cb1.6:
+      f090: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+      f150: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+      f220: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+    night-cbf090:
+      f090: sf-actplanck-night-f090-srcfree-coadd
+      f150: sf-actplanck-night-f150-srcfree-coadd-cbf090
+      f220: sf-actplanck-night-f220-srcfree-coadd-cbf090
+  common_beam_variants:
+  - night-cb1.6
+  - night-cbf090
+  sed_reference:
+    coefficients: passband
+    T_d: 20.0
+  sed_bracket:
+    coefficients: nominal
+    T_d: 20.0
+  level2:
+    enabled: true
+    extended_fwhm_arcmin: 4.0

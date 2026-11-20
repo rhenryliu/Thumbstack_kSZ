@@ -1,6 +1,6 @@
 """
 make_tsz_common_beam_maps.py
-Reconvolve single-frequency ACT DR6.02 maps (Stokes I) from their own beam to a common target beam.
+Reconvolve single-frequency ACT DR6.02 maps (Stokes I) and NILC y maps from their own beam to a common target beam.
 
     python -u make_tsz_common_beam_maps.py -p configs/tsz/common_beam_pilot.yaml [--map-index i ...]
         [--dry-run] [--skip-existing]                      # make the maps (one srun step per map)
@@ -16,6 +16,13 @@ Method (NOTES/tsz/design_phase1.md, component B). On the curved sky,
   instead), normalised to 1 at l = 0, extended beyond the file's l_max by the Gaussian tail of
   checks/tsz_beam_day_night.py (``extend``). Day beams are built by that script's ``day_beams``
   ('ratio' variant).
+- Route N (the DR6.02 NILC y maps, 2-D, unit Compton-y, the same 0.5' full-ring geometry as the
+  coadds): ``B_in`` is a Gaussian, ``tsz_maps.CB_N_FWHM_IN`` = 1.6' by default (``beam_in: {kind:
+  gauss, fwhm}``), ``exp(-l^2 sigma^2 / 2)`` as the Gaussian target; ``B_target`` and ``T`` are the
+  route S ones, so a route N map and a route S map with the same target have the same ``B_out``
+  (for the default Gaussian target F = T; for the f090 band target F = B_f090 / G_1.6). The
+  output's pixel window is whatever the y map carries (the DR6.02 NILC README does not say); an
+  existing output with other parameters (header ``CB*`` cards) is not replaced.
 - ``B_target``: a Gaussian of the given FWHM, or another band's night beam (same reader).
 - ``T``: a cosine roll-off from 1 at l_start to 0 at l_end (or none), the SAME for every band, so
   that all bands end with the same beam ``B_out``; ``B_out`` is written next to each map
@@ -45,7 +52,7 @@ Config keys (configs/tsz/common_beam_*.yaml):
 - ``map_defaults``: keys merged into every map of a route (as in make_tsz_stacks_yaml.py).
 - ``common_beam_defaults``: keys merged into every map's ``common_beam`` (map keys win), e.g.
   ``root`` (the folder of the reconvolved maps) and ``beam_root`` (the DR6.02 ``beams/`` folder).
-- ``maps``: route S map configs, each with a ``common_beam`` (tsz_maps.common_beam_spec).
+- ``maps``: route S or route N map configs, each with a ``common_beam`` (tsz_maps.common_beam_spec).
 - ``reconvolution``: ``sht_dtype`` (float64), ``rezero_unobserved`` (true).
 - ``report``: ``tapers`` (list of [l_start, l_end] compared for a Gaussian target),
   ``noise_ratios`` (F values whose l is listed).
@@ -57,6 +64,11 @@ Config keys (configs/tsz/common_beam_*.yaml):
 Output per map: ``{common_beam.root}/{tag}.fits`` (2-D Stokes I, float32, input WCS, every
 parameter in the header, ``CB*`` keys) and ``{tag}_beam.txt`` (ell, B_out, B_in, B_target, T, F),
 temp-then-replace. The input maps are only read.
+
+    python -u make_tsz_common_beam_maps.py -p CONFIG --compare-sidecars   # route N against route S (login node)
+
+compares the written sidecars of the route-N maps of CONFIG with those of the route-S night maps
+of the same target (``compare_sidecars``): B_out must be equal.
 """
 
 import argparse
@@ -86,6 +98,14 @@ import tsz_beam_day_night as bd  # noqa: E402  (beam readers, Gaussian tail, Han
 
 ARCMIN = np.pi / 180. / 60.
 KEEP_CARDS = ('TELESCOP', 'INSTRUME', 'RELEASE', 'SEASON', 'PATCH', 'FREQ', 'ACTTAGS', 'BUNIT')
+KEEP_CARDS_N = ('DEPROJ',)   # also kept for route N (the NILC deprojection); the coadds have no DEPROJ
+# header cards that identify a written map: an existing output whose cards differ is not replaced
+# (route N, process); CBINMTIM is compared to 1 ms
+IDENTITY_CARDS = ('CBTAG', 'CBINMAP', 'CBINSIZE', 'CBINMTIM', 'CBTARGET', 'CBFWHM', 'CBBAND', 'CBTGTFIL', 'CBLMAX',
+                  'CBTAPLO', 'CBTAPHI', 'CBBINKND', 'CBBINFWH', 'CBDTYPE', 'CBREZERO')
+DEFAULT_COMPARE = {'S': {'data': 'act-planck', 'time': 'night', 'sources': 'map_srcfree', 'granularity': 'coadd'},
+                   'freqs': ['f090', 'f150', 'f220'], 'b_in_from': {'target': 'gauss', 'fwhm': 1.6},
+                   'rtol_beam_file': 1e-9}
 DEFAULT_RECON = {'sht_dtype': 'float64', 'rezero_unobserved': True}
 DEFAULT_REPORT = {'tapers': [[6400, 11400], [8400, 11400], [9400, 11400], [10000, 13000], [12000, 15000]],
                   'noise_ratios': [2, 5, 10, 50]}
@@ -127,8 +147,14 @@ def _extended(ell: np.ndarray, b: np.ndarray, lmax: int) -> np.ndarray:
 
 
 def input_beam(spec: dict, lmax: int):
-    """The map's own beam B_in on 0..lmax and a description (file, its ell_max, kind)."""
+    """The map's own beam B_in on 0..lmax and a description (file, its ell_max, kind).
+
+    A route N map's Gaussian input beam (kind 'gauss') is ``exp(-l^2 sigma^2 / 2)``, as the
+    Gaussian target (target_beam); it has no file, so ``file_ell_max`` is None.
+    """
     bi = spec['beam_in']
+    if bi['kind'] == 'gauss':
+        return bd.gaussian_bl(bi['fwhm'], lmax), {'kind': 'gauss', 'fwhm_arcmin': bi['fwhm'], 'file_ell_max': None}
     path = night_beam_path(spec['beam_root'], bi['array'], spec['freq'])
     ell, b, head = read_beam_file(path)
     info = {'kind': bi['kind'], 'array': bi['array'], 'night_file': path, 'night_header': head,
@@ -201,7 +227,10 @@ def harmonic_filter(spec: dict) -> dict:
         raise ValueError("the input beam is not positive where the target is not zero")
     F = np.zeros(lmax + 1)
     F[need] = b_out[need] / b_in[need]
-    extrap = np.nonzero(need & (np.arange(lmax + 1) > in_info['file_ell_max']))[0]
+    if in_info['file_ell_max'] is None:                     # an analytic (Gaussian) input beam
+        extrap = []
+    else:
+        extrap = np.nonzero(need & (np.arange(lmax + 1) > in_info['file_ell_max']))[0]
     if spec['target'] == 'band' and t_info['file_ell_max'] < lmax:
         t_extrap = [t_info['file_ell_max'] + 1, lmax]
     else:
@@ -352,8 +381,8 @@ def map_configs(cfg: dict) -> list:
     for m in cfg['maps']:
         merged = dict(defaults.get(m.get('route'), {}) or {})
         merged.update(m)
-        if merged.get('route') != 'S' or not isinstance(merged.get('common_beam'), dict):
-            raise ValueError(f"every map needs route S and a common_beam dict: {m}")
+        if merged.get('route') not in ('S', 'N') or not isinstance(merged.get('common_beam'), dict):
+            raise ValueError(f"every map needs route S or N and a common_beam dict: {m}")
         cb = dict(cb_defaults)
         cb.update(merged['common_beam'])
         merged['common_beam'] = cb
@@ -397,7 +426,7 @@ def beam_files(entry: dict) -> list:
     """The beam files a map reads."""
     spec = entry['spec']
     bi = spec['beam_in']
-    out = [night_beam_path(spec['beam_root'], bi['array'], spec['freq'])]
+    out = [] if bi['kind'] == 'gauss' else [night_beam_path(spec['beam_root'], bi['array'], spec['freq'])]
     if bi['kind'] == 'day':
         out.append(day_beam_path(spec['beam_root'], bi['array'], spec['freq'], bi['region']))
     if spec['target'] == 'band':
@@ -434,6 +463,10 @@ def print_plan(cfg: dict, entries: list) -> int:
             print(f"    input shape {tuple(shape)}; arrays at the peak {mem['total']:.1f} GB "
                   f"(+ libsharp buffers; float64 transforms)")
         st = 'exists, would be replaced' if os.path.isfile(e['out_path']) else 'new'
+        if st != 'new' and spec['beam_in']['kind'] == 'gauss':
+            diff = existing_differs(e, section(cfg, 'reconvolution', DEFAULT_RECON))
+            st = (f"exists with other parameters {diff}: would be REFUSED" if diff else
+                  'exists with the same parameters, would be replaced')
         print(f"    [{st}] output {e['out_tag']}: {e['out_path']}")
         print(f"    [{'exists' if os.path.isfile(e['beam_path']) else 'new'}] beam sidecar {e['beam_path']}")
     print(f"{len(entries)} maps, {sum(not e['spec']['identity'] for e in entries)} to write, {n_missing} missing inputs")
@@ -476,13 +509,14 @@ def header_cards(entry: dict, filt: dict, recon: dict, extra: dict) -> list:
     taper = spec['taper']
     ext = filt['divides_extrapolated']
     text = lambda v: 'none' if v is None else str(v)  # noqa: E731
-    return [
+    gauss_in = bi['kind'] == 'gauss'                      # route N: a 2-D y map with a Gaussian beam
+    cards = [
         ('CBTAG', entry['out_tag'], ''),
         ('CBINTAG', entry['in_tag'], ''),
         ('CBINMAP', entry['in_path'], ''),
         ('CBINSIZE', extra['in_size'], 'input file size [bytes]'),
         ('CBINMTIM', extra['in_mtime'], 'input file mtime [s]'),
-        ('CBSTOKES', 'I', 'Stokes I only'),
+        ('CBSTOKES', 'none', '2-D map (no Stokes axis)') if gauss_in else ('CBSTOKES', 'I', 'Stokes I only'),
         ('CBTARGET', spec['target'], 'target beam: gauss or band'),
         ('CBFWHM', text(spec['fwhm']), 'Gaussian target FWHM [arcmin]'),
         ('CBFWHMEF', round(filt['fwhm_eff_arcmin'], 4), 'FWHM of B_out [arcmin], no pixel window'),
@@ -493,16 +527,18 @@ def header_cards(entry: dict, filt: dict, recon: dict, extra: dict) -> list:
         ('CBTAPER', 'cosine' if taper is not None else 'none', 'taper of B_out = B_target T'),
         ('CBTAPLO', text(None if taper is None else taper[0]), 'taper: T = 1 up to this ell'),
         ('CBTAPHI', text(None if taper is None else taper[1]), 'taper: T = 0 from this ell'),
-        ('CBBINKND', bi['kind'], 'input beam: night or day'),
-        ('CBBINARR', bi['array'], 'array of the input beam'),
+        ('CBBINKND', bi['kind'], 'input beam: Gaussian' if gauss_in else 'input beam: night or day'),
+        ('CBBINARR', text(bi.get('array')), 'array of the input beam'),
         ('CBBINREG', text(bi.get('region')), 'day beam region'),
         ('CBBINVAR', text(bi.get('variant')), 'day beam variant (checks/tsz_beam_day_night)'),
-        ('CBBINFIL', filt['beam_in'].get('day_file', filt['beam_in']['night_file']), ''),
-        ('CBBINLMX', filt['beam_in']['file_ell_max'], 'ell_max of the input beam file'),
+        ('CBBINFIL', 'none' if gauss_in else filt['beam_in'].get('day_file', filt['beam_in']['night_file']), ''),
+        ('CBBINLMX', text(filt['beam_in']['file_ell_max']) if gauss_in else filt['beam_in']['file_ell_max'],
+         'ell_max of the input beam file'),
         ('CBEXTRAP', 'none' if ext is None else f"{ext[0]}-{ext[1]}", 'ell where F divides by the Gaussian-tail beam'),
         ('CBTEXTRP', 'none' if filt['target_extrapolated'] is None else
          '{}-{}'.format(*filt['target_extrapolated']), 'ell where the band target is the Gaussian tail'),
         ('CBBEAM', os.path.basename(entry['beam_path']), ''),
+        ('CBPIXWIN', 'unchanged', "the y map's own (README silent)") if gauss_in else
         ('CBPIXWIN', 'unchanged', 'the input pixel window stays (beams exclude it)'),
         ('CBDTYPE', recon['sht_dtype'], 'precision of the transforms'),
         ('CBREZERO', bool(recon['rezero_unobserved']), 'unobserved input pixels set to 0 in the output'),
@@ -517,6 +553,50 @@ def header_cards(entry: dict, filt: dict, recon: dict, extra: dict) -> list:
         ('CBDATE', extra['timestamp'], 'UTC'),
         ('CBELAPS', round(extra['elapsed_s'], 1), 'wall time of read + transforms [s]'),
     ]
+    if gauss_in:
+        i = [c[0] for c in cards].index('CBBINLMX') + 1
+        cards.insert(i, ('CBBINFWH', bi['fwhm'], 'FWHM of the Gaussian input beam [arcmin]'))
+    return cards
+
+
+def identity_values(entry: dict, recon: dict) -> dict:
+    """The values of IDENTITY_CARDS, in that order, that a map written now would carry (no map is read)."""
+    spec = entry['spec']
+    taper = spec['taper']
+    st = os.stat(entry['in_path'])
+    text = lambda v: 'none' if v is None else str(v)  # noqa: E731
+    target_file = (night_beam_path(spec['beam_root'], spec['target_array'], spec['band'])
+                   if spec['target'] == 'band' else None)               # target_beam's 'file'
+    values = {'CBTAG': entry['out_tag'], 'CBINMAP': entry['in_path'], 'CBINSIZE': int(st.st_size),
+              'CBINMTIM': float(st.st_mtime), 'CBTARGET': spec['target'], 'CBFWHM': text(spec['fwhm']),
+              'CBBAND': text(spec['band']), 'CBTGTFIL': text(target_file), 'CBLMAX': spec['lmax'],
+              'CBTAPLO': text(None if taper is None else taper[0]), 'CBTAPHI': text(None if taper is None else taper[1]),
+              'CBBINKND': spec['beam_in']['kind'], 'CBBINFWH': spec['beam_in'].get('fwhm'),
+              'CBDTYPE': recon['sht_dtype'], 'CBREZERO': bool(recon['rezero_unobserved'])}
+    return {k: values[k] for k in IDENTITY_CARDS}
+
+
+def existing_differs(entry: dict, recon: dict) -> list:
+    """IDENTITY_CARDS where the existing output's header differs from a map written now ([] if
+    they agree; ['not a common-beam map'] if the file has no CBTAG card)."""
+    hdr = fits.getheader(entry['out_path'])
+    if 'CBTAG' not in hdr:
+        return ['not a common-beam map']
+    out = []
+    values = identity_values(entry, recon)
+    for key in IDENTITY_CARDS:
+        want, got = values[key], hdr.get(key)
+        if key == 'CBINMTIM':
+            same = got is not None and abs(float(got) - want) < 1e-3
+        elif want is None:
+            same = got is None
+        elif isinstance(want, float) and not isinstance(want, bool):
+            same = got is not None and not isinstance(got, (bool, str)) and float(got) == want
+        else:
+            same = got == want
+        if not same:
+            out.append(key)
+    return out
 
 
 ##################################################################################
@@ -534,8 +614,14 @@ def process(entry: dict, cfg: dict, recon: dict, config_path: Optional[str] = No
     spec = entry['spec']
     root = cfg['output']['root']
     tsz_maps.check_inside(entry['out_path'], root)
+    gauss_in = spec['beam_in']['kind'] == 'gauss'
+    if gauss_in and os.path.isfile(entry['out_path']):
+        diff = existing_differs(entry, recon)
+        if diff:
+            raise FileExistsError(f"{entry['out_path']} exists with other parameters (header cards {diff}): "
+                                  "not replaced")
     t0 = time.time()
-    drv.check_unit(entry['in_path'], 'uK')
+    drv.check_unit(entry['in_path'], entry['unit'])
     st = os.stat(entry['in_path'])
     imap = drv.read_map_intensity(entry['in_path'])
     t_read = time.time() - t0
@@ -559,7 +645,8 @@ def process(entry: dict, cfg: dict, recon: dict, config_path: Optional[str] = No
     del unobserved
     commit, dirty = drv.git_state()
     in_header = fits.getheader(entry['in_path'])
-    kept = [(k, in_header[k], in_header.comments[k]) for k in KEEP_CARDS if k in in_header]
+    keep = KEEP_CARDS + (KEEP_CARDS_N if gauss_in else ())
+    kept = [(k, in_header[k], in_header.comments[k]) for k in keep if k in in_header]
     extra = dict(in_size=int(st.st_size), in_mtime=float(st.st_mtime), n_nonfinite=n_bad, n_unobserved=n_unobs,
                  config_path=config_path, git_commit=commit, git_dirty=dirty,
                  timestamp=datetime.datetime.utcnow().isoformat() + 'Z', elapsed_s=time.time() - t0)
@@ -645,7 +732,9 @@ def beam_report(cfg: dict, entries: list) -> str:
         p_t, p_out, p_in = bd.response_grid(profs)
         far = bd.hankel(np.array([B_out, F, B_in]), r_arcmin=r_far)
         P(f"## {e['in_tag']} -> {e['out_tag']}\n")
-        P(f"- input beam {filt['beam_in'].get('day_file', filt['beam_in']['night_file'])} (file ell_max "
+        in_name = (f"Gaussian {filt['beam_in']['fwhm_arcmin']:g}'" if filt['beam_in']['kind'] == 'gauss' else
+                   filt['beam_in'].get('day_file', filt['beam_in']['night_file']))
+        P(f"- input beam {in_name} (file ell_max "
           f"{filt['beam_in']['file_ell_max']}); target {json.dumps(filt['target'])}; lmax {lmax}; taper {spec['taper']}")
         P(f"- F = B_target / B_in (no taper) first exceeds " + ', '.join(
             f"{v}: ell {first_ell_above(F_full, v)}" for v in rep['noise_ratios'])
@@ -1030,6 +1119,96 @@ def _write_validation(entry: dict, cfg: dict, res: dict) -> None:
 
 
 ##################################################################################
+# route N against route S: the written sidecars (login node)
+
+def read_sidecar(path: str) -> np.ndarray:
+    """The columns (ell, B_out, B_in, B_target, T, F) of a written ``{tag}_beam.txt``."""
+    return np.loadtxt(path, comments='#', ndmin=2)
+
+
+def _compare(a: np.ndarray, b: np.ndarray) -> tuple:
+    """(n compared, max |a - b|, max |a - b| / max |b|, exactly equal) on the common ell range."""
+    n = min(len(a), len(b))
+    d = np.abs(a[:n] - b[:n])
+    scale = np.max(np.abs(b[:n])) if n else 0.
+    return n, float(d.max()) if n else np.nan, float(d.max() / scale) if n and scale else np.nan, bool(np.all(d == 0))
+
+
+def compare_sidecars(cfg: dict, entries: list) -> tuple:
+    """Compare the written sidecars of the route N maps with the route S night maps of the same
+    target (config section ``compare``, DEFAULT_COMPARE): markdown text and the number of failures.
+
+    For each route N map and each band of ``compare.freqs``, the route S map ``compare.S`` of that
+    band with the same ``common_beam`` (without ``beam_in``):
+
+    - if it is reconvolved: its sidecar's B_out must equal the route N sidecar's B_out exactly
+      (same length, every value);
+    - if it is the native map (the f090 band target for f090): the route N B_out must equal the
+      night beam read from the beam file (input_beam, extended as the band target is) to
+      ``compare.rtol_beam_file`` (the sidecar text keeps 11 digits), and, on their common ell range,
+      the B_in column of the sidecar of the same band reconvolved to ``compare.b_in_from`` exactly.
+
+    A missing sidecar is reported as missing and counted as a failure.
+    """
+    cmp_cfg = section(cfg, 'compare', DEFAULT_COMPARE)
+    lines = ["# Route N against route S: output beams from the written sidecars\n",
+             "| route N map | reference | column | ell compared | max abs diff | max rel diff | result |",
+             "|---|---|---|---|---|---|---|"]
+    n_fail = 0
+
+    def row(n_tag, ref, col, res, ok):
+        n, d, r, _ = res
+        lines.append(f"| {n_tag} | {ref} | {col} | 0-{n - 1} | {d:.3g} | {r:.3g} | {'ok' if ok else 'FAIL'} |")
+
+    for e in entries:
+        if e['spec']['beam_in']['kind'] != 'gauss' or e['spec']['identity']:
+            continue
+        if not os.path.isfile(e['beam_path']):
+            lines.append(f"| {e['out_tag']} | | | | | | MISSING {e['beam_path']} |")
+            n_fail += 1
+            continue
+        b_n = read_sidecar(e['beam_path'])[:, 1]
+        cb_keys = {k: v for k, v in e['map_cfg']['common_beam'].items() if k != 'beam_in'}
+        for freq in cmp_cfg['freqs']:
+            s_cfg = dict(cmp_cfg['S'], route='S', freq=freq, root='/unused', common_beam=cb_keys)
+            s_spec = tsz_maps.common_beam_spec(s_cfg)
+            if not s_spec['identity']:
+                path = tsz_maps.common_beam_sidecar(s_cfg)
+                ref = os.path.basename(path)
+                if not os.path.isfile(path):
+                    lines.append(f"| {e['out_tag']} | {ref} | B_out | | | | MISSING |")
+                    n_fail += 1
+                    continue
+                b_s = read_sidecar(path)[:, 1]
+                res = _compare(b_n, b_s)
+                ok = res[3] and len(b_n) == len(b_s)
+                row(e['out_tag'], ref, 'B_out', res, ok)
+                n_fail += not ok
+                continue
+            # the native map: its own beam, from the beam file and from another sidecar's B_in
+            b_file = input_beam(s_spec, len(b_n) - 1)[0]
+            res = _compare(b_n, b_file)
+            ok = len(b_n) == len(b_file) and res[2] <= float(cmp_cfg['rtol_beam_file'])
+            row(e['out_tag'], f"night beam file of {freq} ({s_spec['beam_in']['array']}), extended", 'B_in', res, ok)
+            n_fail += not ok
+            o_cfg = dict(s_cfg, common_beam=dict({k: v for k, v in cb_keys.items() if k in ('root', 'beam_root')},
+                                                 **cmp_cfg['b_in_from']))
+            path = tsz_maps.common_beam_sidecar(o_cfg)
+            ref = os.path.basename(path)
+            if not os.path.isfile(path):
+                lines.append(f"| {e['out_tag']} | {ref} | B_in | | | | MISSING |")
+                n_fail += 1
+                continue
+            res = _compare(b_n, read_sidecar(path)[:, 2])
+            row(e['out_tag'], ref, 'B_in', res, res[3])
+            n_fail += not res[3]
+    lines.append(f"\n{n_fail} failures. 'ok' for B_out: equal at every ell and the same ell range; for a beam "
+                 f"file: relative difference <= {cmp_cfg['rtol_beam_file']:g}; for another sidecar's B_in: equal "
+                 "on the common ell range.")
+    return '\n'.join(lines) + '\n', n_fail
+
+
+##################################################################################
 # main
 
 def _write_text(path: str, root: str, text: str) -> None:
@@ -1050,6 +1229,8 @@ def main(argv=None) -> int:
     parser.add_argument('--report', action='store_true', help='beam, noise and ringing tables (beam files only)')
     parser.add_argument('--synthetic-report', action='store_true', help='2-D ringing test at coarse resolution')
     parser.add_argument('--validate', action='store_true', help='bright-source profiles of written maps')
+    parser.add_argument('--compare-sidecars', action='store_true',
+                        help='route N output beams against the route S night sidecars (written maps)')
     args = parser.parse_args(argv)
     path = os.path.abspath(args.path2config)
     cfg = load_config(path)
@@ -1061,6 +1242,11 @@ def main(argv=None) -> int:
         return 1 if n_missing else 0
     stem = os.path.splitext(os.path.basename(path))[0]
     todo = [e for e in entries if not e['spec']['identity']]
+    if args.compare_sidecars:
+        text, n_fail = compare_sidecars(cfg, todo)
+        print(text)
+        _write_text(os.path.join(todo[0]['spec']['root'], 'reports', f"{stem}_sidecars.md"), cfg['output']['root'], text)
+        return 1 if n_fail else 0
     if args.report or args.synthetic_report:
         cb_root = todo[0]['spec']['root']
         if args.report:
@@ -1080,6 +1266,11 @@ def main(argv=None) -> int:
         raise FileNotFoundError(f"{n_missing} missing inputs (see above)")
     for e in todo:
         if args.skip_existing and os.path.isfile(e['out_path']) and os.path.isfile(e['beam_path']):
+            if e['spec']['beam_in']['kind'] == 'gauss':        # route N: skip only a map of the same parameters
+                diff = existing_differs(e, recon)
+                if diff:
+                    raise FileExistsError(f"{e['out_path']} exists with other parameters (header cards {diff}): "
+                                          "not skipped as made, not replaced")
             print(f"skip {e['out_path']}: exists")
             continue
         process(e, cfg, recon, config_path=path)

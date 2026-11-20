@@ -1,0 +1,24 @@
+# tsz_phase1_summary.py: the route comparison of Phase 1 ("Amplitude of the route S y relative to the y maps",
+# route_s_amplitude) redone like for like, from the outputs of the stack_ymaps_cb_*.yaml stacks (paths relative to
+# desi/spec_Y3; no selection stacks). Analysis keys are in each stack config's phase1 section. The like-for-like rows
+# of route_s_amplitude: variant night-cb1.6 against nilc-fid-cb1.6-t8400-11400 and nilc-cib_b1.6_T24.0-cb1.6-t8400-11400;
+# variant night-cbf090 against nilc-fid-cbf090 and nilc-cib_b1.6_T24.0-cbf090. The rows against nilc-fid reproduce
+# Phase 1's (phase1/summary/route_s_amplitude); the other pairs are written too. route_n_spread mixes beams here.
+#   python tsz_phase1_summary.py -p configs/tsz/stack_ymaps_cb_summary.yaml
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+out_dir: '{tsz_root}/ymaps_cb/summary'
+tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+samples:
+  LRG_z1:
+    stack: configs/tsz/stack_ymaps_cb_LRG_z1.yaml
+  LRG_z2:
+    stack: configs/tsz/stack_ymaps_cb_LRG_z2.yaml
+  LRG_z3:
+    stack: configs/tsz/stack_ymaps_cb_LRG_z3.yaml
+  LRG_z4:
+    stack: configs/tsz/stack_ymaps_cb_LRG_z4.yaml
+  BGS:
+    stack: configs/tsz/stack_ymaps_cb_BGS.yaml
+redshift_from_catalogue: true
+template_sample: LRG_z1

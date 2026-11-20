@@ -1,0 +1,49 @@
+# Common-beam y maps (make_tsz_common_beam_maps.py, route N): the fiducial DR6.02 NILC y map and the CIB-deprojected
+# one at beta = 1.6, T = 24 K, reconvolved from their 1.6' Gaussian beam ("The maps have a 1.6 arcmin Gaussian beam
+# applied to them", nilc/README_nilc.txt) to the two output beams of the route S night maps
+# (configs/tsz/common_beam_pilot.yaml), for a like-for-like comparison of the two routes:
+#   - Gaussian 1.6' target with the default cosine taper 8400-11400 (tags -cb1.6-t8400-11400): F = T, so
+#     B_out = G_1.6 T, the B_out of sf-actplanck-night-f*-srcfree-coadd-cb1.6-t8400-11400 (FWHM about 1.88');
+#   - the f090 night beam (pa5, jitter_cmb; tags -cbf090), l_max 15000, no taper: F = B_f090 / G_1.6, so B_out is the
+#     beam of the native night f090 map and of sf-actplanck-night-f{150,220}-srcfree-coadd-cbf090 (about 2.07').
+# The y maps are 2-D (no Stokes axis), unit Compton-y, on the coadds' 0.5' full-ring geometry. Four output maps.
+#
+#   python -u make_tsz_common_beam_maps.py -p configs/tsz/common_beam_ymaps.yaml --dry-run
+#   salloc ... bash slurm/tsz_ymaps_cb.sh maps        (or slurm/tsz_common_beam.sh -k 4 CONFIG 0 1 2 3)
+#   python -u make_tsz_common_beam_maps.py -p configs/tsz/common_beam_ymaps.yaml --compare-sidecars   # after the maps
+
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+reconvolution:
+  sht_dtype: float64
+  # the y maps have almost no exactly-zero pixels: the written headers give CBNZERO = 3 for nilc-fid and 1 for
+  # nilc-cib_b1.6_T24.0 (both targets; CBNBAD = 0), and those few pixels are 0 in the outputs
+  rezero_unobserved: true
+
+map_defaults:
+  N:
+    root: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published
+
+common_beam_defaults:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam
+  beam_root: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/beams # read for the f090 band target only
+  beam_in: {kind: gauss, fwhm: 1.6} # the default of route N, written out
+
+maps:
+  - {route: N, deproj: none, common_beam: {target: gauss, fwhm: 1.6}} # 0 nilc-fid-cb1.6-t8400-11400
+  - {route: N, deproj: cib, beta: 1.6, T: 24.0, common_beam: {target: gauss, fwhm: 1.6}} # 1 nilc-cib_b1.6_T24.0-cb1.6-t8400-11400
+  - {route: N, deproj: none, common_beam: {target: band, band: f090}} # 2 nilc-fid-cbf090
+  - {route: N, deproj: cib, beta: 1.6, T: 24.0, common_beam: {target: band, band: f090}} # 3 nilc-cib_b1.6_T24.0-cbf090
+
+# --compare-sidecars: the route S maps of the same target (their sidecars must exist: common_beam_pilot.yaml)
+compare:
+  S: {data: act-planck, time: night, sources: map_srcfree, granularity: coadd}
+  freqs: [f090, f150, f220]
+  b_in_from: {target: gauss, fwhm: 1.6} # the native f090 map has no sidecar: its B_in from the tapered f090 one
+  rtol_beam_file: 1.0e-9
+
+# --report (beam files only, login node)
+report:
+  tapers: [[8400, 11400]]
+  noise_ratios: [2, 5, 10, 50]

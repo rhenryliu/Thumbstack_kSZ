@@ -19,7 +19,7 @@ map it came from (NOTES/tsz/design.md, "Map tags and output layout"):
 The file names are those of the DR6.02 release on CFS (``$DR6/nilc/published/`` and
 ``$DR6/maps/published/``); the directory is the config key ``root``.
 
-Common-beam maps (route S only, NOTES/tsz/design_phase1.md component B): the optional key
+Common-beam maps (route S, NOTES/tsz/design_phase1.md component B; and route N, below): the optional key
 ``common_beam`` names the map reconvolved by make_tsz_common_beam_maps.py from its own beam to a
 target beam, ``{common_beam.root}/{tag}.fits``, with a suffix on the tag of the native map:
 
@@ -38,6 +38,18 @@ target beam, ``{common_beam.root}/{tag}.fits``, with a suffix on the tag of the 
 
 A band target equal to the map's own band and beam, without a taper, is the native map itself: it
 resolves to the native file and tag (the "f090 left as is" of the f090-beam variant).
+
+Route N (the y maps) takes the same ``common_beam`` keys and targets, with the same defaults and
+tag suffixes (``nilc-fid-cb1.6-t8400-11400``, ``nilc-cib_b1.6_T24.0-cbf090``), so that a route-N map
+and a route-S map with the same target end with the same output beam. Its input beam is a
+Gaussian: ``beam_in`` is ``gauss`` (default) or ``{kind: gauss, fwhm: F}``, with F = 1.6 arcmin by
+default (CB_N_FWHM_IN: "The maps have a 1.6 arcmin Gaussian beam applied to them", DR6.02
+``nilc/README_nilc.txt``); a non-default FWHM adds ``-bin-gauss{F}``. A Gaussian target of the
+input FWHM without a taper is the native map itself. The same README gives an effective l_max of
+about 17000 for most y maps, about 11000 with two deprojections (``cib-dbeta``, ``cib-dT``) and about
+4000 with three (``cib-dbeta-dT``): the default l_max (11400 tapered, 15000 for a band target) is
+beyond the band limit of the last two kinds, which nothing here checks. make_tsz_common_beam_maps.py
+``--validate`` (bright compact sources in uK) is for the single-frequency maps, not the y maps.
 """
 
 import os
@@ -68,7 +80,7 @@ SF_ARRAYS = ('pa4', 'pa5', 'pa6')
 # map unit -> FITS BUNIT of the DR6.02 files (checked against the header when the map is read)
 UNIT_BUNIT = {'y': 'Compton-y', 'uK': 'uK'}
 
-N_KEYS = {'route', 'root', 'deproj', 'beta', 'T'}
+N_KEYS = {'route', 'root', 'deproj', 'beta', 'T', 'common_beam'}
 S_KEYS = {'route', 'root', 'data', 'time', 'freq', 'sources', 'granularity', 'array', 'common_beam'}
 OVERRIDE_KEYS = {'path', 'tag', 'unit'}
 
@@ -85,6 +97,8 @@ CB_DAY_REGIONS = ('daydeep', 'daywide')
 # only 'ratio' of checks/tsz_beam_day_night.day_beams: 'direct' and 'raw' keep the day map-making
 # transfer function at low ell, which a division by B_in would undo
 CB_DAY_VARIANTS = ('ratio',)
+# route N: the Gaussian beam of the DR6.02 NILC maps [arcmin] (nilc/README_nilc.txt)
+CB_N_FWHM_IN = 1.6
 
 
 def _require(map_cfg: dict, keys) -> None:
@@ -111,13 +125,20 @@ def _resolve_nilc(map_cfg: dict) -> Tuple[str, str, str]:
     if deproj == 'none':
         if map_cfg.get('beta') is not None or map_cfg.get('T') is not None:
             raise ValueError(f"the fiducial NILC map takes no beta or T: {map_cfg}")
-        return os.path.join(map_cfg['root'], NILC_PREFIX + '.fits'), 'y', 'nilc-fid'
-    if deproj not in NILC_DEPROJ:
-        raise ValueError(f"unknown NILC deprojection {deproj!r}; one of 'none', {sorted(NILC_DEPROJ)}")
-    _require(map_cfg, ['beta', 'T'])
-    beta, temp = float(map_cfg['beta']), float(map_cfg['T'])
-    fname = f"{NILC_PREFIX}_deproj_{NILC_DEPROJ[deproj]}_{beta:.1f}_{temp:.1f}.fits"
-    return os.path.join(map_cfg['root'], fname), 'y', f"nilc-{deproj}_b{beta:.1f}_T{temp:.1f}"
+        path, tag = os.path.join(map_cfg['root'], NILC_PREFIX + '.fits'), 'nilc-fid'
+    else:
+        if deproj not in NILC_DEPROJ:
+            raise ValueError(f"unknown NILC deprojection {deproj!r}; one of 'none', {sorted(NILC_DEPROJ)}")
+        _require(map_cfg, ['beta', 'T'])
+        beta, temp = float(map_cfg['beta']), float(map_cfg['T'])
+        fname = f"{NILC_PREFIX}_deproj_{NILC_DEPROJ[deproj]}_{beta:.1f}_{temp:.1f}.fits"
+        path, tag = os.path.join(map_cfg['root'], fname), f"nilc-{deproj}_b{beta:.1f}_T{temp:.1f}"
+    if map_cfg.get('common_beam') is not None:
+        spec = common_beam_spec(map_cfg)
+        if not spec['identity']:
+            tag += spec['suffix']
+            path = os.path.join(spec['root'], tag + '.fits')
+    return path, 'y', tag
 
 
 def _resolve_single_frequency(map_cfg: dict) -> Tuple[str, str, str]:
@@ -196,18 +217,37 @@ def _beam_in(beam_in, map_array: str) -> dict:
     return out
 
 
+def _beam_in_gauss(beam_in) -> dict:
+    """The Gaussian input beam of a route N map with its default filled (common_beam_spec)."""
+    if beam_in is None or beam_in == 'gauss':
+        beam_in = {'kind': 'gauss'}
+    if not isinstance(beam_in, dict):
+        raise ValueError(f"a route N common_beam beam_in must be 'gauss' or a dict, got {beam_in!r}")
+    extra = set(beam_in) - {'kind', 'fwhm'}
+    if extra:
+        raise ValueError(f"a route N common_beam beam_in has keys {sorted(extra)} that do not apply")
+    if beam_in.get('kind', 'gauss') != 'gauss':
+        raise ValueError(f"a route N input beam is a Gaussian (kind 'gauss'), got {beam_in!r}")
+    fwhm = beam_in.get('fwhm', CB_N_FWHM_IN)
+    if isinstance(fwhm, bool) or not isinstance(fwhm, (int, float)) or not fwhm > 0:
+        raise ValueError(f"a Gaussian input beam needs a positive fwhm [arcmin], got {fwhm!r}")
+    return {'kind': 'gauss', 'fwhm': float(fwhm)}
+
+
 def common_beam_spec(map_cfg: dict) -> dict:
-    """The resolved ``common_beam`` of a route S map config (module docstring), defaults filled.
+    """The resolved ``common_beam`` of a route S or route N map config (module docstring),
+    defaults filled.
 
     Args:
-        map_cfg: A route S map config with a ``common_beam`` dict.
+        map_cfg: A route S or route N map config with a ``common_beam`` dict.
 
     Returns:
         Dict with ``root``, ``beam_root`` (None if absent), ``target``, ``fwhm`` (arcmin, gauss),
         ``band`` and ``target_array`` (band), ``lmax``, ``taper`` ((l_start, l_end) or None),
-        ``beam_in`` (dict: ``kind``, ``array`` and for day beams ``region``, ``variant``),
-        ``freq``, ``suffix`` (appended to the native tag) and ``identity`` (True if the map is
-        its own target: no reconvolution, the native file and tag).
+        ``beam_in`` (dict: ``kind``, ``array`` and for day beams ``region``, ``variant``; for
+        route N ``kind`` 'gauss' and ``fwhm``), ``freq`` (None for route N), ``suffix`` (appended
+        to the native tag) and ``identity`` (True if the map is its own target: no
+        reconvolution, the native file and tag).
 
     Raises:
         ValueError: On a missing or inconsistent key (e.g. fwhm with a band target, a taper that
@@ -224,8 +264,12 @@ def common_beam_spec(map_cfg: dict) -> dict:
     target = cb.get('target')
     if target not in CB_TARGETS:
         raise ValueError(f"common_beam target {target!r}; one of {CB_TARGETS}")
-    freq = map_cfg['freq']
-    map_array = map_cfg['array'] if map_cfg.get('granularity') == 'array' else COADD_ARRAYS[freq]
+    route_n = map_cfg.get('route') == 'N'
+    if route_n:
+        freq, map_array = None, None
+    else:
+        freq = map_cfg['freq']
+        map_array = map_cfg['array'] if map_cfg.get('granularity') == 'array' else COADD_ARRAYS[freq]
     spec = {'root': cb['root'], 'beam_root': cb.get('beam_root'), 'target': target, 'fwhm': None,
             'band': None, 'target_array': None, 'freq': freq}
     if target == 'gauss':
@@ -265,6 +309,13 @@ def common_beam_spec(map_cfg: dict) -> dict:
             suffix += f"-l{lmax}"
         if taper != defaults['taper']:
             suffix += '-tnone' if taper is None else f"-t{taper[0]}-{taper[1]}"
+    if route_n:
+        beam_in = _beam_in_gauss(cb.get('beam_in'))
+        if beam_in['fwhm'] != CB_N_FWHM_IN:
+            suffix += f"-bin-gauss{beam_in['fwhm']:g}"
+        identity = target == 'gauss' and taper is None and spec['fwhm'] == beam_in['fwhm']
+        spec.update(lmax=lmax, taper=taper, beam_in=beam_in, suffix=suffix, identity=identity)
+        return spec
     beam_in = _beam_in(cb.get('beam_in'), map_array)
     if beam_in['kind'] != 'night' or beam_in['array'] != map_array:
         parts = [beam_in['kind']] + ([beam_in['array']] if beam_in['array'] != map_array else [])
@@ -283,7 +334,7 @@ def resolve_map(map_cfg: dict, check_exists: bool = True) -> Tuple[str, str, str
     Args:
         map_cfg: Map keys (module docstring): ``route`` 'N' or 'S' with their keys and ``root``,
             or an explicit ``path``, ``tag`` and ``unit`` ('y' or 'uK') for any other map. A
-            route S map with ``common_beam`` resolves to the reconvolved map (common_beam_spec).
+            route S or N map with ``common_beam`` resolves to the reconvolved map (common_beam_spec).
         check_exists: Raise if the file is not on disk.
 
     Returns:
@@ -322,7 +373,7 @@ def common_beam_sidecar(map_cfg: dict) -> Optional[str]:
     columns ell, B_out (the beam of the map, B_target T, normalised to 1 at ell = 0, without the
     pixel window), B_in, B_target, T, F = B_out / B_in, for ell = 0..lmax.
     """
-    if map_cfg.get('route') != 'S' or map_cfg.get('common_beam') is None:
+    if map_cfg.get('route') not in ('S', 'N') or map_cfg.get('common_beam') is None:
         return None
     if common_beam_spec(map_cfg)['identity']:
         return None
