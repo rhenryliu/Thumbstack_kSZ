@@ -1,0 +1,23 @@
+# tsz_phase1_summary.py on the more-randoms stacks inside the lensing footprints (stack_more_randoms_hsc_lens_LRG_z*.yaml,
+# selection hsc-paired; stack_more_randoms_des_lens_LRG_z1.yaml, selection des-paired; their phase1.selection): the same
+# tables as stack_more_randoms_summary.yaml for those subsamples, including the random-set comparison (the LRG bin 1
+# f090 null inside HSC). BGS is not here: its HSC and DES randoms are random-lenshsc-s1 and random-lensdes-s1 (drawn
+# from the lensing's own BGS random set), left as they are.
+#   python tsz_phase1_summary.py -p configs/tsz/stack_more_randoms_lens_summary.yaml
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+out_dir: '{tsz_root}/more_randoms/summary/lens'
+tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+samples:
+  LRG_z1_hsc:
+    stack: configs/tsz/stack_more_randoms_hsc_lens_LRG_z1.yaml
+  LRG_z2_hsc:
+    stack: configs/tsz/stack_more_randoms_hsc_lens_LRG_z2.yaml
+  LRG_z3_hsc:
+    stack: configs/tsz/stack_more_randoms_hsc_lens_LRG_z3.yaml
+  LRG_z4_hsc:
+    stack: configs/tsz/stack_more_randoms_hsc_lens_LRG_z4.yaml
+  LRG_z1_des:
+    stack: configs/tsz/stack_more_randoms_des_lens_LRG_z1.yaml
+redshift_from_catalogue: true
+template_sample: LRG_z1_hsc

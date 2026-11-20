@@ -41,7 +41,10 @@ Tables (CSV + markdown, one header note each):
          (route N reference maps; level 1 y of every route S variant), over R0 >= r_min: the
          amplitude of a fixed template (that quantity's profile in summary template_sample, default
          LRG_z1; jackknife C with the Hartlap factor) and the plain six-bin mean with its jackknife
-         error.
+         error;
+  (viii) random_sets, random_sets_errors (only with phase1.random_sets: the random sets and the
+         reference set, e.g. random-s1 + random-s2 against random-s1): per map, each random set's
+         null, data minus it over R0 >= r_min, and its errors relative to data minus the reference.
 Figures (PNG + PDF): profiles_routes (route N maps and route S level 1 y per sample),
 variants (level 1 y of every variant per sample), selections (radio double difference and mass
 bins on nilc-fid per sample).
@@ -120,6 +123,11 @@ class Sample:
         nkey = (group,) + (dkey if self.meas_kind == 'difference' else (self.cat, self.data_pos, self.sel, self.lab))
         self.null = load(self.res['nulling'].get(nkey))
         self.ok = self.meas is not None and self.data is not None
+        # phase1.random_sets (more random positions): every listed random set's stack and data minus it
+        self.rsets = {rp: (load(self.res['outputs'].get((self.cat, rp, self.sel, self.lab), {}).get('npz')),
+                           load(self.res['differences'].get((self.cat, self.data_pos, rp, self.sel, self.lab),
+                                                            {}).get('npz')))
+                      for rp in (self.p1.get('random_sets') or {}).get('sets', [])}
 
     @property
     def radii(self) -> np.ndarray:
@@ -453,6 +461,57 @@ def tables_selections(s: Sample) -> Dict[str, List[Dict]]:
     return T
 
 
+def tables_random_sets(s: Sample) -> Dict[str, List[Dict]]:
+    """Comparison of random position sets (phase1.random_sets: sets, reference), per map: the null of
+    each random stack (all bins), data minus it over R0 >= r_min, and its errors relative to data minus
+    the reference set (jackknife and bootstrap), with the ratio expected for independent errors."""
+    T = {'random_sets': [], 'random_sets_errors': []}
+    rs = s.p1.get('random_sets') or {}
+    ref = rs.get('reference')
+    if not s.rsets:
+        return T
+    if ref not in s.rsets:
+        print(f"[phase1] warning: {s.name}: phase1.random_sets.reference {ref!r} is not in its sets "
+              f"{list(s.rsets)}; no error ratios")
+    rmin = float(s.p1.get('r_min_significance', 2.875))
+    radii = s.radii
+    outer = radii >= rmin
+    ref_rand, ref_diff = s.rsets.get(ref, (None, None))
+    if ref_rand is None:
+        ref_diff = None   # no error ratios without the reference set's stacks
+    for t in s.data['tags']:
+        kd = s.data['tags'].index(t)
+        n_d = float(s.data['counts'][kd])
+        for rp, (rand, diff) in s.rsets.items():
+            row = {'sample': s.name, 'selection': tsz_stack.sel_label(s.sel), 'map': t, 'positions': rp,
+                   'reference': ref}
+            if rand is None or diff is None:
+                T['random_sets'].append(dict(row, note='stack outputs missing'))
+                continue
+            kr, kk = rand['tags'].index(t), diff['tags'].index(t)
+            row.update(n_random=int(rand['counts'][kr]), null_chi2_jk=float(rand['chi2_jk'][kr]),
+                       null_dof=len(radii), null_pte_jk=float(rand['pte_jk'][kr]))
+            x, C = s.block(diff, [t])
+            sg = tsz_stack.significance(x[outer], C[np.ix_(outer, outer)], s.n_patch(diff))
+            row.update(dmr_chi2_jk=sg['chi2'], dmr_dof=int(outer.sum()), dmr_pte_jk=sg['pte'], dmr_snr=sg['snr_total'])
+            ej, eb = _err(diff, kk), _err(diff, kk, 'cov_boot')
+            if ref_diff is not None:
+                kf = ref_diff['tags'].index(t)
+                rj, rb = ej / _err(ref_diff, kf), eb / _err(ref_diff, kf, 'cov_boot')
+                n_ref = float(ref_rand['counts'][ref_rand['tags'].index(t)])
+                expect = float(np.sqrt((1. / n_d + 1. / row['n_random']) / (1. / n_d + 1. / n_ref)))
+                row.update(err_ratio_jk_outer_mean=float(np.mean(rj[outer])),
+                           err_ratio_boot_outer_mean=float(np.mean(rb[outer])), err_ratio_expected_independent=expect)
+                for i, R in enumerate(radii):
+                    T['random_sets_errors'].append({'sample': s.name, 'selection': row['selection'], 'map': t,
+                                                    'positions': rp, 'reference': ref, 'R0': R,
+                                                    'dmr': diff['profile'][kk, i], 'dmr_err_jk': ej[i],
+                                                    'dmr_err_boot': eb[i], 'err_ratio_jk': rj[i],
+                                                    'err_ratio_boot': rb[i], 'expected_independent': expect})
+            T['random_sets'].append(row)
+    return T
+
+
 ##################################################################################
 # Figures
 
@@ -541,6 +600,8 @@ NOTES = {
     'sel_radio': "Radio cut: data minus random of the full sample and of the cut sample, and their double difference with its jackknife error from the four stacks' joint leave-one-patch-out samples; chi2/PTE of the double difference (all bins).",
     'sel_consistency': "Disjoint sub-samples: (b - a) chi2/PTE over all bins against zero, joint jackknife (shared map noise), on data minus random where the random selections exist, else on data ('vector').",
     'sel_mass': "Stellar-mass bins (no random counterpart of their own): data profiles; data minus the FULL sample's random stack; and each bin's amplitude relative to the full sample over R0 >= r_min, on random-corrected vectors (bin - r_full against full - r_full; joint jackknife of the three stacks) and on raw data vectors (joint jackknife of the nested data samples).",
+    'random_sets': "Random position sets (phase1.random_sets), per map: null of the random stack (chi2 against zero over all bins, jackknife + Hartlap); data minus that set over R0 >= r_min (chi2, PTE, S/N = sqrt(chi2), jackknife + Hartlap); and the mean over R0 >= r_min of the per-bin error ratio of data minus that set to data minus the reference set, jackknife (shared map noise included) and bootstrap (C_data + C_random), with sqrt((1/N_d + 1/N_r) / (1/N_d + 1/N_ref)) from the stacked counts, the ratio if every object's error were independent. The null rows of random-s1, random-s2 and their union are not independent tests: the union contains both sets, and all three share the map.",
+    'random_sets_errors': "Per bin: data minus each random set, its jackknife and bootstrap errors, and their ratios to those of data minus the reference set (random_sets).",
 }
 
 
@@ -620,6 +681,7 @@ def run(cfg: Dict, base: Optional[str] = None) -> str:
         s.z_mean, s.z_ref = mean_redshift(s) if cfg.get('redshift_from_catalogue', False) else (None, None)
         T = tables_sample(s)
         T.update(tables_selections(s))
+        T.update(tables_random_sets(s))
         per[name] = T
         samples.append(s)
         for key, rows in T.items():

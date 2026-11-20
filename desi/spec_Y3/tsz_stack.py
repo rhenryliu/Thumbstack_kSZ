@@ -27,6 +27,15 @@ covariance of nested samples from the joint resampling, not C1 + C2. Without sel
 code path, the arrays and the file names are those of the pilot (tested bit for bit against
 commit 960ef3d).
 
+Unions of position sets (key data.unions, {name: [member, ...]}): a positions entry named in
+data.unions is the concatenation of its members' filterings (member order, rows of each member in
+its own order), catalogues and selection files, stacked as one catalogue: one mean, one bootstrap
+over the union's objects, one jackknife on the data's patch centres, and differences with it like
+any other positions entry (e.g. random-s1 + random-s2, data.differences [data, random-s1+s2]). The
+members need not be stacked on their own. Members drawn from the same source file must be disjoint
+by construction (the later draw's sidecar lists the earlier one in exclude_tags,
+make_tsz_random_catalog.py), or the union is refused. Without the key nothing changes.
+
 Point-source nulling (key nulling): for each map with a response p_i (nulling.responses, from the
 beam check's .npz or a Gaussian beam), x_i - (p_i / p_k) x_k for i != k (reference bin
 nulling.ref_bin), and the GLS-marginalised point-source amplitude; linear operations on the stack
@@ -169,6 +178,160 @@ def load_maps(paths: Sequence[str], maps_cfg: Optional[Sequence[Dict]] = None,
         metas.append(d['meta'])
     return {'filtmap': np.stack(filtmap), 'ps': np.stack(ps), 'RApArcmin': ref['RApArcmin'],
             'RApEdgesArcmin': ref['RApEdgesArcmin'], 'metas': metas, 'N': ref['N']}
+
+
+def load_union(paths_by_member: Dict[str, Sequence[str]], maps_cfg: Optional[Sequence[Dict]] = None,
+               filterType: Optional[str] = None) -> Dict:
+    """Load the filtering of K maps for every member of a union of position sets, concatenated.
+
+    Each member is read with load_maps (the same checks); the members are concatenated along the
+    objects in the order given.
+
+    Args:
+        paths_by_member: {member positions: one ``.npz`` path per map}, in union order.
+        maps_cfg, filterType: As load_maps.
+
+    Returns:
+        load_maps's dict over the concatenated objects (``metas``: the first member's), plus
+        ``members`` (names), ``member_n`` (rows per member) and ``member_metas`` ({member: metas}).
+
+    Raises:
+        ValueError: If the members differ in radii or in a map (check_union_maps), share a catalogue
+            file, or overlap (check_union_disjoint).
+    """
+    parts = {mb: load_maps(paths, maps_cfg, filterType) for mb, paths in paths_by_member.items()}
+    members = list(parts)
+    first = parts[members[0]]
+    for mb in members[1:]:
+        pm = parts[mb]
+        if not np.array_equal(pm['RApArcmin'], first['RApArcmin']) or \
+                (pm['RApEdgesArcmin'] is None) != (first['RApEdgesArcmin'] is None) or \
+                (pm['RApEdgesArcmin'] is not None and not np.array_equal(pm['RApEdgesArcmin'], first['RApEdgesArcmin'])):
+            raise ValueError(f"[tsz_stack] union: radii of {mb} differ from those of {members[0]}")
+    check_union_maps({mb: parts[mb]['metas'] for mb in members})
+    check_union_disjoint({mb: parts[mb]['metas'][0] for mb in members})
+    out = {'filtmap': np.concatenate([parts[mb]['filtmap'] for mb in members], axis=1),
+           'ps': np.concatenate([parts[mb]['ps'] for mb in members], axis=1),
+           'RApArcmin': first['RApArcmin'], 'RApEdgesArcmin': first['RApEdgesArcmin'],
+           'metas': first['metas'], 'N': int(sum(parts[mb]['N'] for mb in members)), 'members': members,
+           'member_n': [int(parts[mb]['N']) for mb in members],
+           'member_metas': {mb: parts[mb]['metas'] for mb in members}}
+    return out
+
+
+def check_catalogue_identity(path: str, filtering_meta: Dict, what: str) -> None:
+    """The catalogue read for a positions set must be the one its filtering was made on: the same
+    real path as the filtering meta's ``catalogue_file``, and the same ``catalogue_size`` and
+    ``catalogue_mtime`` where the meta records them (as load_selection checks a selection).
+
+    Raises:
+        ValueError: On a different path, size or modification time.
+    """
+    fcat = filtering_meta.get('catalogue_file')
+    if fcat and os.path.realpath(fcat) != os.path.realpath(path):
+        raise ValueError(f"[tsz_stack] {what}: catalogue {path}, but the filtering was made on {fcat}")
+    st = os.stat(path)
+    for key, now in (('catalogue_size', float(st.st_size)), ('catalogue_mtime', float(st.st_mtime))):
+        if filtering_meta.get(key) is not None and float(filtering_meta[key]) != now:
+            raise ValueError(f"[tsz_stack] {what}: {key} of {path} is {now}, the filtering recorded "
+                             f"{filtering_meta[key]}")
+
+
+UNION_MAP_KEYS = ('map_cfg', 'map_size', 'map_mtime')
+
+
+def check_union_maps(metas_by_member: Dict[str, Sequence[Dict]]) -> None:
+    """Every member of a union must be filtered on the same maps: per map, the same ``map_path`` in
+    the filtering meta (absent in all, or equal), and the same ``map_cfg``, ``map_size`` and
+    ``map_mtime`` where both metas record them.
+
+    Args:
+        metas_by_member: {member positions: the filtering metas of its K maps, in config order}.
+
+    Raises:
+        ValueError: On a differing map path or recorded map key.
+    """
+    members = list(metas_by_member)
+    ref = metas_by_member[members[0]]
+    for mb in members[1:]:
+        for k, (ma, mm) in enumerate(zip(ref, metas_by_member[mb])):
+            if ma.get('map_path') != mm.get('map_path'):
+                raise ValueError(f"[tsz_stack] union: map {k} of {mb} is {mm.get('map_path')}, of {members[0]} "
+                                 f"{ma.get('map_path')}")
+            for key in UNION_MAP_KEYS:
+                if key in ma and key in mm and ma[key] != mm[key]:
+                    raise ValueError(f"[tsz_stack] union: map {k} ({ma.get('map_tag')}): {key} of {mb} differs from "
+                                     f"that of {members[0]}")
+
+
+def _rows_file(meta: Dict) -> Optional[str]:
+    """The ``.rows.npy`` of a random draw: its sidecar's rows_file, else next to its catalogue."""
+    rnd = meta.get('random') or {}
+    for path in (rnd.get('rows_file'), meta['catalogue_file'] + '.rows.npy' if meta.get('catalogue_file') else None):
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def check_union_disjoint(metas: Dict[str, Dict]) -> None:
+    """Refuse a union whose members overlap: two members on the same catalogue file, or two random
+    draws from the same source file (the filtering meta's ``random``, the draw's sidecar,
+    make_tsz_random_catalog.py) whose disjointness cannot be shown.
+
+    For two draws from one source file: where one lists the other in its ``exclude_tags``, its
+    ``exclude`` record of that set (``n_rows``, ``seed``) must equal the other's ``n_random`` and
+    ``seed``; and where both row files are on disk (the sidecar's ``rows_file``, else
+    ``{catalogue}.rows.npy``), their row indices must not intersect, which settles it whatever
+    the declarations. Without the row files, the declaration and its record are required. Members
+    without a ``random`` record (e.g. data positions, synthetic inputs) are checked on the
+    catalogue file only.
+
+    Args:
+        metas: {member positions: the meta of one of its filtering files}.
+
+    Raises:
+        ValueError: On a shared catalogue file, a record that does not match the other draw, shared
+            row indices, or an overlap that is neither excluded nor checkable.
+    """
+    names = list(metas)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            ca, cb = metas[a].get('catalogue_file'), metas[b].get('catalogue_file')
+            if ca and cb and os.path.realpath(ca) == os.path.realpath(cb):
+                raise ValueError(f"[tsz_stack] union: {a} and {b} are the same catalogue {ca}")
+            ra, rb = metas[a].get('random') or {}, metas[b].get('random') or {}
+            if not (ra.get('source_file') and ra.get('source_file') == rb.get('source_file')):
+                continue
+            declared = recorded = False
+            for later, earlier, r_later, r_earlier in ((b, a, rb, ra), (a, b, ra, rb)):
+                if earlier not in (r_later.get('exclude_tags') or []):
+                    continue
+                declared = True
+                recs = [e for e in (r_later.get('exclude') or []) if e.get('tag') == earlier]
+                if recs:
+                    want = {'n_rows': r_earlier.get('n_random'), 'seed': r_earlier.get('seed')}
+                    got = {k: recs[0].get(k) for k in want}
+                    if got != want:
+                        raise ValueError(f"[tsz_stack] union: {later} excluded {earlier} as {got}, but {earlier} is "
+                                         f"{want}: not the set it excluded")
+                    recorded = True
+            fa, fb = _rows_file(metas[a]), _rows_file(metas[b])
+            if fa and fb:
+                rows_a, rows_b = np.load(fa), np.load(fb)
+                for name, rows, rnd in ((a, rows_a, ra), (b, rows_b, rb)):
+                    if rnd.get('n_random') is not None and len(rows) != int(rnd['n_random']):
+                        raise ValueError(f"[tsz_stack] union: {name}'s row file has {len(rows)} rows, its draw "
+                                         f"n_random = {rnd['n_random']}")
+                common = np.intersect1d(rows_a, rows_b)
+                if common.size:
+                    raise ValueError(f"[tsz_stack] union: {a} and {b} share {common.size} source rows ({fa}, {fb})")
+                continue
+            if not declared:
+                raise ValueError(f"[tsz_stack] union: {a} and {b} were drawn from the same source file "
+                                 f"{ra['source_file']} and neither excludes the other's rows")
+            if not recorded:
+                raise ValueError(f"[tsz_stack] union: {a} and {b} declare an exclusion without its record and their "
+                                 "row files are not on disk: disjointness cannot be checked")
 
 
 def read_catalogue(path: str, columns: Optional[Dict[str, int]] = None) -> Dict[str, np.ndarray]:
@@ -862,6 +1025,32 @@ def _sel_token(sel: Optional[str]) -> str:
     return '' if sel is None else f"_{sel}"
 
 
+def union_members(cfg: Dict) -> Dict[str, List[str]]:
+    """data.unions as {union positions: [member positions, ...]} ({} without the key).
+
+    Raises:
+        ValueError: If a union is not listed in data.positions, has fewer than two or repeated
+            members, or a member is itself a union or the union's own name.
+    """
+    unions = (cfg['data'].get('unions') or {})
+    out = {}
+    for name, members in unions.items():
+        members = [members] if isinstance(members, str) else list(members)
+        if name not in cfg['data']['positions']:
+            raise ValueError(f"[tsz_stack] union {name!r} is not in data.positions")
+        if len(members) < 2 or len(set(members)) != len(members):
+            raise ValueError(f"[tsz_stack] union {name!r} needs two or more distinct members, got {members}")
+        if name in members or any(mb in unions for mb in members):
+            raise ValueError(f"[tsz_stack] union {name!r}: a member cannot be a union or the union itself")
+        out[name] = members
+    return out
+
+
+def _as_list(path) -> List:
+    """A selection or catalogue entry as a list (a union's entries are lists, one per member)."""
+    return list(path) if isinstance(path, (list, tuple)) else [path]
+
+
 def resolve(cfg: Dict) -> Dict:
     """Resolve every input and output path of a stack config (no file is read).
 
@@ -873,7 +1062,9 @@ def resolve(cfg: Dict) -> Dict:
         map, the catalogue path and the selection files; the output paths per (cat_name,
         positions, selection, outlier label), per data-minus-random difference (cat_name, minuend,
         subtrahend, selection, label), per nested selection difference (cat_name, positions,
-        reference selection, selection, label), and the point-source nulling outputs.
+        reference selection, selection, label), and the point-source nulling outputs. For a union
+        (data.unions): 'inputs' holds every member's paths, 'union_inputs' and 'union_catalogues'
+        the paths per member, 'selection_files' a list (one per member) and 'catalogues' None.
     """
     d, p = cfg['data'], cfg['paths']
     tags = [m['tag'] for m in cfg['maps']]
@@ -894,21 +1085,35 @@ def resolve(cfg: Dict) -> Dict:
                for pos in d['positions']}
     res = {'tags': tags, 'out_dir': out_dir, 'outlier_labels': labels, 'selections': sels,
            'selections_at': sels_at, 'inputs': {}, 'catalogues': {}, 'selection_files': {}, 'outputs': {},
-           'differences': {}, 'sel_differences': {}, 'dd_differences': {}, 'rc_differences': {}, 'nulling': {}}
+           'differences': {}, 'sel_differences': {}, 'dd_differences': {}, 'rc_differences': {}, 'nulling': {},
+           'unions': union_members(cfg), 'union_inputs': {}, 'union_catalogues': {}}
     cat_templates = d.get('catalogue') or {}
     sel_tmpl = p.get('selection_template', SELECTION_TEMPLATE)
     for cat_name in d['cat_names']:
         for pos in d['positions']:
             key = (cat_name, pos)
-            res['inputs'][key] = [_fmt(p['filtering_template'], map_tag=t, positions=pos,
-                                       cat_name=cat_name, **common) for t in tags]
-            tmpl = cat_templates.get(pos)
-            res['catalogues'][key] = None if tmpl is None else _fmt(tmpl, cat_name=cat_name,
-                                                                    positions=pos, **common)
+            members = res['unions'].get(pos)
+            if members is None:
+                res['inputs'][key] = [_fmt(p['filtering_template'], map_tag=t, positions=pos,
+                                           cat_name=cat_name, **common) for t in tags]
+                tmpl = cat_templates.get(pos)
+                res['catalogues'][key] = None if tmpl is None else _fmt(tmpl, cat_name=cat_name,
+                                                                        positions=pos, **common)
+            else:
+                per = {mb: [_fmt(p['filtering_template'], map_tag=t, positions=mb, cat_name=cat_name, **common)
+                            for t in tags] for mb in members}
+                res['union_inputs'][key] = per
+                res['inputs'][key] = [x for mb in members for x in per[mb]]
+                res['union_catalogues'][key] = {mb: None if cat_templates.get(mb) is None else
+                                                _fmt(cat_templates[mb], cat_name=cat_name, positions=mb, **common)
+                                                for mb in members}
+                res['catalogues'][key] = None
             for s in sels_at[pos]:
                 if s is not None:
-                    res['selection_files'][key + (s,)] = _fmt(sel_tmpl, positions=pos, cat_name=cat_name,
-                                                              sel_name=s, **common)
+                    res['selection_files'][key + (s,)] = (
+                        _fmt(sel_tmpl, positions=pos, cat_name=cat_name, sel_name=s, **common) if members is None
+                        else [_fmt(sel_tmpl, positions=mb, cat_name=cat_name, sel_name=s, **common)
+                              for mb in members])
                 for lab in labels:
                     stem = os.path.join(out_dir, f"{cat_name}_{pos}{_sel_token(s)}_{lab}")
                     res['outputs'][key + (s, lab)] = {'npz': stem + '.npz',
@@ -1108,14 +1313,15 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
         print(f"[tsz_stack] stack_tag {cfg['stack_tag']}, maps {res['tags']}, selections "
               f"{[sel_label(s) for s in res['selections']]}, output root {root}")
         for key, paths in res['inputs'].items():
-            print(f"[tsz_stack] inputs {key[0]} / {key[1]}:")
+            print(f"[tsz_stack] inputs {key[0]} / {key[1]}"
+                  + (f" (union of {' + '.join(res['unions'][key[1]])}):" if key in res['union_inputs'] else ':'))
             for path in paths:
                 print(f"    {path}{'' if os.path.exists(path) else '   (missing)'}")
-            print(f"    catalogue: {res['catalogues'][key]}")
+            print(f"    catalogue: {res['union_catalogues'][key] if key in res['union_inputs'] else res['catalogues'][key]}")
             for s in res['selections_at'][key[1]]:
                 if s is not None:
-                    path = res['selection_files'][key + (s,)]
-                    print(f"    selection {s}: {path}{'' if os.path.exists(path) else '   (missing)'}")
+                    for path in _as_list(res['selection_files'][key + (s,)]):
+                        print(f"    selection {s}: {path}{'' if os.path.exists(path) else '   (missing)'}")
         for group in ('outputs', 'differences', 'sel_differences', 'dd_differences', 'rc_differences'):
             for key, out in res[group].items():
                 print(f"[tsz_stack] {group} {' / '.join(sel_label(k) if k is None else str(k) for k in key)}:")
@@ -1171,26 +1377,41 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
             key = (cat_name, pos)
             sels = res['selections_at'][pos]
             absent = [p for p in res['inputs'][key] if not os.path.exists(p)]
-            absent += [res['selection_files'][key + (s,)] for s in sels
-                       if s is not None and not os.path.exists(res['selection_files'][key + (s,)])]
+            absent += [p_ for s in sels if s is not None for p_ in _as_list(res['selection_files'][key + (s,)])
+                       if not os.path.exists(p_)]
             if absent:
                 print(f"[tsz_stack] error: {len(absent)} inputs missing for {cat_name}/{pos}, "
                       f"skipped (and its differences): {absent}")
                 res['missing'].append(key)
                 continue
             t0 = time.time()
-            m = load_maps(res['inputs'][key], metas_maps, filterType)
+            union = key in res['union_inputs']
+            m = load_union(res['union_inputs'][key], metas_maps, filterType) if union else \
+                load_maps(res['inputs'][key], metas_maps, filterType)
             n_nonfinite = [int(np.sum(~np.isfinite(fm).all(axis=1))) for fm in m['filtmap']]
             radii, nrap = m['RApArcmin'], len(m['RApArcmin'])
             edges = m['RApEdgesArcmin']
-            cat_path = res['catalogues'][key] or m['metas'][0].get('catalogue_file')
-            cat = None
-            if cat_path is not None and (do_jk or sel.get('mvir_range') is not None
-                                         or sel.get('z_range') is not None):
-                cat = read_catalogue(cat_path, cat_cols)
-                if len(cat['ra']) != m['N']:
-                    raise ValueError(f"[tsz_stack] {len(cat['ra'])} rows in {cat_path}, "
-                                     f"{m['N']} in the filtering")
+            need_cat = do_jk or sel.get('mvir_range') is not None or sel.get('z_range') is not None
+            if union:   # every member's catalogue (config template, else its filtering's), concatenated
+                cat_path = [res['union_catalogues'][key][mb] or m['member_metas'][mb][0].get('catalogue_file')
+                            for mb in m['members']]
+                cat = None
+                if need_cat and all(cat_path):
+                    for cp, mb in zip(cat_path, m['members']):
+                        check_catalogue_identity(cp, m['member_metas'][mb][0], f"union member {mb}")
+                    parts = [read_catalogue(cp, cat_cols) for cp in cat_path]
+                    for cp, part, n_mb in zip(cat_path, parts, m['member_n']):
+                        if len(part['ra']) != n_mb:
+                            raise ValueError(f"[tsz_stack] {len(part['ra'])} rows in {cp}, {n_mb} in the filtering")
+                    cat = {k: np.concatenate([part[k] for part in parts]) for k in parts[0]}
+            else:
+                cat_path = res['catalogues'][key] or m['metas'][0].get('catalogue_file')
+                cat = None
+                if cat_path is not None and need_cat:
+                    cat = read_catalogue(cat_path, cat_cols)
+                    if len(cat['ra']) != m['N']:
+                        raise ValueError(f"[tsz_stack] {len(cat['ra'])} rows in {cat_path}, "
+                                         f"{m['N']} in the filtering")
             if do_jk and cat is None:
                 raise ValueError(f"[tsz_stack] the jackknife needs a catalogue for {key}")
             cuts = {}
@@ -1199,7 +1420,14 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                             z=cat['z'] if 'z' in cat else None, z_range=sel.get('z_range'))
             keeps, sel_metas = {}, {}
             for s in sels:
-                if s is not None:
+                if s is None:
+                    continue
+                if union:   # each member's file checked against that member's filtering, then concatenated
+                    got = [load_selection(sp, n_mb, m['member_metas'][mb][0]) for sp, n_mb, mb in
+                           zip(res['selection_files'][key + (s,)], m['member_n'], m['members'])]
+                    keeps[s] = np.concatenate([g[0] for g in got])
+                    sel_metas[s] = {mb: g[1] for mb, g in zip(m['members'], got)}
+                else:
                     keeps[s], sel_metas[s] = load_selection(res['selection_files'][key + (s,)], m['N'],
                                                             m['metas'][0])
             print(f"[tsz_stack] {cat_name}/{pos}: N = {m['N']}, K = {K} maps, selections "
@@ -1285,6 +1513,9 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                             'maps': metas_maps, 'input_meta': m['metas'], 'git_commit': commit,
                             'timestamp': datetime.datetime.utcnow().isoformat() + 'Z',
                             'bootstrap_seconds': t_boot, 'config': cfg}
+                    if union:
+                        meta['union'] = {'members': m['members'], 'member_rows': m['member_n'],
+                                         'member_input_meta': m['member_metas']}
                     _write_result(res['outputs'][skey], arrays, radii, tags, meta, root)
                     write_nulling(('outputs',) + skey, profile, cov_b, cov_j)
                     print(f"[tsz_stack] {cat_name}/{pos}/{sel_label(s)}/{lab}: counts "

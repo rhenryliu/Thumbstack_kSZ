@@ -1,0 +1,27 @@
+# tsz_phase1_summary.py on the more-randoms stacks (stack_more_randoms_{sample}.yaml): the Phase 1 tables with data minus
+# the union random-s1+s2 (5 x N_data positions) as the measurement, and the comparison of the random sets
+# (phase1.random_sets: random-s1+s2, random-s1, random-s2; reference random-s1): nulls, data-minus-random significance
+# over R0 >= 2.875', and the error ratio against data minus random-s1 (tables random_sets, random_sets_errors).
+#   python tsz_phase1_summary.py -p configs/tsz/stack_more_randoms_summary.yaml
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+out_dir: '{tsz_root}/more_randoms/summary'
+tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+samples:
+  LRG_z1:
+    stack: configs/tsz/stack_more_randoms_LRG_z1.yaml
+    sel: configs/tsz/stack_more_randoms_LRG_z1.yaml
+  LRG_z2:
+    stack: configs/tsz/stack_more_randoms_LRG_z2.yaml
+    sel: configs/tsz/stack_more_randoms_LRG_z2.yaml
+  LRG_z3:
+    stack: configs/tsz/stack_more_randoms_LRG_z3.yaml
+    sel: configs/tsz/stack_more_randoms_LRG_z3.yaml
+  LRG_z4:
+    stack: configs/tsz/stack_more_randoms_LRG_z4.yaml
+    sel: configs/tsz/stack_more_randoms_LRG_z4.yaml
+  BGS:
+    stack: configs/tsz/stack_more_randoms_BGS.yaml
+    sel: configs/tsz/stack_more_randoms_BGS.yaml
+redshift_from_catalogue: true
+template_sample: LRG_z1

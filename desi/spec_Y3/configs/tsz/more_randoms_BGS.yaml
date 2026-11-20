@@ -1,0 +1,57 @@
+# More random positions, BGS (DESIY3_BGS): per-object filtering with
+# the v2 filter (DSigma_lensing) at a NEW random set random-s2 of 4 x N_data positions per sample, drawn (seed 2)
+# from the same kSZ random catalogues as random-s1 and disjoint from it (make_tsz_random_catalog.py,
+# positions.n_random_multiple and positions.exclude), so that random-s1 + random-s2 = 5 x N_data positions.
+# Source rows (wc -l, 2026-11-19): 14,095,229 against 2,224,546 data rows (6.34 x N_data): 5 x N_data fits.
+# Nine maps: indices 0-4 as in Phase 1 (nilc-fid, nilc-cib_b1.6_T24.0, the night tapered 1.6' trio); 5-8 the two
+# y maps reconvolved to the tapered 1.6' Gaussian and to the f090 beam (route N with common_beam, maps made by
+# make_tsz_common_beam_maps.py). Same objects, mask and layout as Phase 1; the launcher's -s skips outputs that
+# already match. Launcher: slurm/tsz_more_randoms_filter.sh.
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  workdir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/thumbstack_cwd' # cwd while ThumbStack runs (./figures)
+
+stack:
+  filterType: 'DSigma_lensing' # the v2 filter; ThumbStack's 9 radii 1-6'
+  nproc: 128 # default pool size; --nproc overrides
+
+mask:
+  path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits' # the kSZ mask
+  tag: 'kszmask'
+
+data: # the data catalogue: its length sets n_random, and cat_fn names the random catalogue
+  cat_type: 'BGS'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names:
+    - 'DESIY3_BGS'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+  fig_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/figs/'
+
+positions:
+  type: 'random'
+  seed: 2 # positions tag random-s2
+  n_random_multiple: 4 # 4 x the data catalogue's length
+  exclude: # the rows of random-s1 (Phase 1, seed 1, 1 x N_data) are left out of the draw
+    - {seed: 1}
+  # the general BGS randoms, as random-s1 (configs/tsz/phase1_random_BGS.yaml)
+  source_cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3_random/BGS_catalogues/'
+  source_cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+map_defaults:
+  N:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published'
+  S:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published'
+
+maps: # indices 0-8 for --map-index
+  - {route: 'N', deproj: 'none'} # 0 nilc-fid
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 24.0} # 1 nilc-cib_b1.6_T24.0
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 2 night trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 3 night trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 4 night trio, tapered 1.6' Gaussian
+  - {route: 'N', deproj: 'none', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 5 nilc-fid, tapered 1.6' Gaussian (route N common_beam)
+  - {route: 'N', deproj: 'none', common_beam: {target: 'band', band: 'f090', root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 6 nilc-fid, f090 beam (route N common_beam)
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 24.0, common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 7 nilc-cib_b1.6_T24.0, tapered 1.6' Gaussian (route N common_beam)
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 24.0, common_beam: {target: 'band', band: 'f090', root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 8 nilc-cib_b1.6_T24.0, f090 beam (route N common_beam)
