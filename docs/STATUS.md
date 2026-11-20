@@ -1,10 +1,11 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-17. **Phase 0, decision tests T1–T9 and T15,
-Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6) and the tSZ and kSZ stacks on the DES
-lensing galaxies (item 7) are complete and waiting for review; nothing is running. Several decisions are
-waiting on the user ("Waiting on the user", below).***
+to resume from this file alone. Last update: 2026-11-19. **Phase 0, decision tests T1–T9 and T15,
+Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
+lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2) and a first,
+provisional tSZ/kSZ ratio (item 4) are complete and waiting for review; nothing is running. Several decisions
+are waiting on the user ("Waiting on the user", below).***
 
 ## Scope
 
@@ -20,6 +21,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| Routes at one beam, 5× randoms, first tSZ/kSZ ratio (2026-11-19) | `docs/tsz_ratio_results.md` |
 | tSZ and kSZ on the DES lensing galaxies (2026-11-17) | `docs/tsz_des_lens_results.md`; DES pair tables: DESIxHSC-Lensing branch `des-lensing`, `docs/des_pairs.md` (worktree `/global/u2/r/rhliu/projects/DESIxHSC-Lensing-des`) |
 | tSZ on the HSC lensing galaxies (2026-11-16) | `docs/tsz_hsc_lens_results.md` |
 | Phase 1 results | `docs/tsz_phase1_results.md` |
@@ -124,6 +126,12 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   `make_tsz_lensing_random_source.py`); stacks `stack_hsc_lens_*.yaml`; figures in
   `$TSZ/hsc_lens/figures/` and the main checkout's `desi/figures/2026-11/11-16/`.
 
+- **Routes at one beam, more randoms, first tSZ/kSZ ratio** (2026-11-19, "Next" items 1, 2 and a first look
+  at 4): `docs/tsz_ratio_results.md`. y maps reconvolved to the single-frequency beams (`common_beam` on route N;
+  `slurm/tsz_ymaps_cb.sh`); `random-s2` (4 × N_data, disjoint from `random-s1`) and union stacks (`data.unions`;
+  `slurm/tsz_more_randoms_{filter,finish}.sh`); kSZ mass-third selection stacks (`slurm/ksz_mstar.sh`) and
+  `tsz_ksz_ratio.py` (`configs/tsz/ksz_ratio_{phase1,more_randoms}.yaml`). Tests: 282 passed on 2026-11-19.
+
 ## Running
 
 - Nothing.
@@ -136,15 +144,19 @@ Finished since the last update:
 
 ## Next (all need the user's go-ahead)
 
-1. The y maps reconvolved to the single-frequency beam, for a like-for-like comparison of the two
+1. **Done (2026-11-19, `docs/tsz_ratio_results.md`).** The y maps reconvolved to the single-frequency beam, for a like-for-like comparison of the two
    routes. Needs a small extension of `make_tsz_common_beam_maps.py` (a route-N input with a 1.6′
    Gaussian input beam), one transform per map, about ten node-minutes of filtering per map for the
    five samples, and a restack.
-2. Random catalogues drawn before the survey vetoes, or a larger random set: the f220
-   random-position offset, and a smaller data-minus-random error.
+2. **The larger random set: done (2026-11-19).** Still open: random catalogues drawn before the survey vetoes
+   (the f220 random-position offset is real: it fails in the independent `random-s2` too; for BGS the y-map random
+   stacks also fail with the new set).
 3. Phase 2 of the plan: simulated y maps through the same filter (units settled: divide
    SimulationStacker's output by f), including the nulled combination, for the beam factors.
-4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins.
+4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins. **A first data-level ratio exists (2026-11-19)**, without
+   beam or mass-weighting corrections; it needs Phase 2 to be interpreted, and the user's choice of the
+   mean-velocity convention for sub-sample kSZ stacks (decision S34), which also affects the DES and HSC kSZ
+   numbers of 2026-11-17.
 5. Decision tests still not run: T10 beyond the nine maps, T11–T14, T17–T19.
 6. **Done (2026-11-16): the tSZ stack on the exact galaxies of the lensing measurement (HSC)**,
    unweighted, five fiducial samples, existing randoms for LRG and new ones for BGS
@@ -171,10 +183,16 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 
 ## Open issues
 
-- **Random-position null at f220** fails for LRG bin 2 (PTE down to 5e-8) and the f220 random
+- **Sub-sample kSZ stacks and the mean velocity** (S34): the selection driver removes the whole catalogue's
+  mean vR, production mass-bin stacks the sub-sample's own. `docs/tsz_des_lens_results.md` (kSZ on DES and HSC) uses
+  the former and has not been redone; leakage up to 0.9σ (LRG bin 1) and 1.9σ (BGS) in a bin
+  (`$TSZ/ksz_ratio/ksz_lens_selection_leakage.csv`).
+- **BGS random filtering at 4 × N_data needs about 155 GB per step** (two steps per node; `-S BGS -c 100 -M 230`).
+- **Random-position null at f220** (2026-11-19: confirmed in an independent random set, every LRG bin and BGS) fails for LRG bin 2 (PTE down to 5e-8) and the f220 random
   stacks are negative in all five samples. Interpreted as survey selection correlating with
   Galactic dust; not tested. The measurement is data minus random.
-- **Routes not yet compared at one beam.** Single-frequency y over the fiducial y map: 0.77–1.13
+- **Routes compared at one beam (2026-11-19):** agree for LRG bins 1, 3, 4 against the fiducial map; LRG bin 2
+  (0.69–0.81) and BGS (0.68–0.72) low. Before that: Single-frequency y over the fiducial y map: 0.77–1.13
   with the tapered maps (1.88′), 0.53–0.86 with the f090 beam (2.07′); the y maps are at 1.6′.
 - **The y-map family disagrees** by 5–16 times the fiducial error per bin (LRG bin 1).
 - **BGS**: the tSZ + dust model does not fit (dust index at the edge of the grid).
@@ -232,6 +250,14 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61502589 | tSZ on the DES lensing galaxies: all stages | COMPLETED 0:0, 00:29:29 |
 | 61503858 | kSZ selection stacks: the selection did not act (wrapper undone by a reload); outputs trashed | COMPLETED 0:0, 00:34:41 |
 | 61505638 | kSZ selection stacks, fixed (DES and HSC; no-selection check) | COMPLETED 0:0, 00:20:03 |
+| 61606919 | y maps reconvolved and filtered (data, random-s1) | COMPLETED 0:0, 01:24:41 |
+| 61614227 | y-map stacks, summary, Phase 1 reproduction check | COMPLETED 0:0, 00:09:17 |
+| 61607221 (debug) | random-s2 draw and smoke test of its filtering | COMPLETED 0:0, 00:16:05 |
+| 61607222 (regular, 4 nodes) | random-s2 filtering: LRG written; BGS out of memory at 88 GB per step | FAILED 1:0, 02:11:05 |
+| 61617454 (regular, 5 nodes) | random-s2 filtering, BGS, 230 GB per step | COMPLETED 0:0, 01:01:19 |
+| 61614634 | kSZ mass-third stacks, checks, joint resampling | COMPLETED 0:0, 00:51:26 |
+| 61619405 | LRG selections, stacks and summary with random-s1+s2 | COMPLETED 0:0, about 21 min |
+| 61621674 | BGS selections and stack, summary, ratio on random-s1+s2 | COMPLETED 0:0, about 28 min |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -261,6 +287,10 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - `024481d` Add the tSZ decision log to the branch
 - `36e3aa0` Add the tSZ design briefs of the pilot and Phase 1
 - `775f7ca` Point the tSZ docs at the committed decision log and design briefs
+- 2026-11-16/17: `8aa05c7`, `60d30c2`, `68c2054`, `b40d582`, `718282c`, `188c8b9`, `e5707a6` (pointer file, HSC and DES lensing galaxies, literature review; `git log`)
+- `3aac3e2` Add the y maps reconvolved to the single-frequency common beams and the like-for-like route comparison
+- `ac3d948` Add the tSZ/kSZ ratio in stellar-mass thirds
+- 2026-11-19, after those: the larger random set and union stacks, then the results doc with this status update (`git log`)
 
 ## Commits on `tsz` (SimulationStacker)
 

@@ -131,3 +131,18 @@ Evidence: `docs/tsz_des_lens_results.md`; DESIxHSC-Lensing branch `des-lensing`,
 | S28 | kSZ on a selection | The production driver unchanged, `ThumbStack.catalogMask` wrapped by an import hook (`make_ksz_selection_stacks.py`); the selection applied before the outlier cut (as a stack of the subset alone); unweighted estimator, 10,000 bootstraps, 200 velocity shuffles | session | A first version was undone by the driver's reload (job 61503858, no selection applied, outputs trashed). The outlier cut removes nothing in the four sets, so its order makes no difference (`ksz_lens_selection_snr.csv`) |
 | S30 | Template-noise bias of the template S/N | Reported as computed (comparable with the HSC numbers of 2026-11-16), with the corrected kSZ values next to them; the tSZ ones not corrected | session | Corrected kSZ expectations 4–8% lower (`checks/ksz_lens_selection_snr.py`) |
 | S29 | Comparison statistic for the kSZ | The template S/N with the bootstrap covariance, and √χ² over all nine bins (which reproduces the quoted 10.04σ / 8.04σ) | informed | The kSZ has no jackknife in the production pipeline |
+
+## Routes at one beam, more randoms, first tSZ/kSZ ratio (2026-11-19, delegated)
+
+Evidence: `docs/tsz_ratio_results.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U18 | Tasks | "Next" items 1 and 2 and a first tSZ/kSZ ratio in stellar-mass thirds; delegated; one interactive node plus debug and regular; Opus subagents write the code | informed (user) | Phase 2 (simulations) to be scoped next |
+| U19 | kSZ to τ constants | From DESIxHSC-Lensing `src/utils.py`: v_los = 300 km/s, T_CMB = 2.7255 K; r_V = 0.65 (LRG), 0.64 (BGS) | informed (user) | T_eff is linear in r_V v_los; one v_los for all redshifts |
+| S31 | y maps reconvolved | `nilc-fid` and `nilc-cib_b1.6_T24.0`, to the tapered 1.6′ Gaussian and to the f090 night beam; input beam a 1.6′ Gaussian, exp(−ℓ²σ²/2) | session, as approved in the plan | Pixel window of the NILC maps not stated by its README: Phase 1's assumption kept |
+| S32 | More randoms | `random-s2`: 4 × N_data, seed 2, disjoint from `random-s1`; nine maps; the measurement uses the union | session, as approved in the plan | No new BGS randoms inside HSC or DES; no pre-veto randoms |
+| S33 | Ratio estimator | Profile likelihood of θ = y/τ over R0 ≥ 2.875′, two broad ranges and all nine bins; Δχ² = 1 intervals; y maps `nilc-fid` and `nilc-cib_b1.6_T24.0`; probes independent | session, as approved in the plan | Joint bootstrap, LRG bin 1: correlation at most 0.015 |
+| S34 | Mean velocity removed in a sub-sample kSZ stack | Both carried: the sub-sample's own mean (production mass-bin convention) as the primary row, the whole catalogue's mean (selection driver) next to it | **open: the user's choice** | Matters for BGS thirds (up to 0.78σ in a bin) and for the DES and HSC kSZ stacks of 2026-11-17 (up to 1.9σ in a bin), which were not redone |
+| S35 | BGS random filtering after the out-of-memory failure | Refiltered once with 230 GB per step instead of 88 GB (job 61617454); nothing else changed | session (delegated rule: one minimal fix) | Peak 155 GB per step at 8.9 M positions |
+

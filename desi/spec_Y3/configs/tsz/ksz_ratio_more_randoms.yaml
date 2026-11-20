@@ -1,0 +1,68 @@
+# tsz_ksz_ratio.py on the tSZ stacks with five times the random positions (data minus the union random-s1+s2,
+# jackknife; configs/tsz/stack_more_randoms_*.yaml): otherwise configs/tsz/ksz_ratio_phase1.yaml, whose header
+# describes the measurement. No beam correction (both maps at 1.6'), no mass-weighting correction. Provisional.
+#   python tsz_ksz_ratio.py -p configs/tsz/ksz_ratio_more_randoms.yaml       (from desi/spec_Y3/, rhliu_tSZ)
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/ksz_ratio
+  tag: more_randoms
+  figure_copy_dir: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/2026-11/11-19   # git-ignored
+tsz:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  # full sample: data minus random (profile, cov_jk); {sample} is the key under samples, {cat} its catalogue
+  full: '{tsz_root}/stacks/more_randoms_{sample}_DSigma_lensing/{cat}_data-minus-random-s1+s2_none.npz'
+  # stellar-mass third {sel}: d_sel - r_full (profile_b, b block of cov_jk_joint), as tsz_phase1_summary.py
+  selection: '{tsz_root}/stacks/more_randoms_{sample}_DSigma_lensing/{cat}_data-rc-random-s1+s2_{sel}-minus-all_none.npz'
+  # the stack config of the thirds (relative to desi/spec_Y3/): its selection files must be ksz.selection_file
+  selection_stack_config: 'configs/tsz/stack_more_randoms_{sample}.yaml'
+  cov: jk          # jk (100 patches, the reference of every tSZ table) or boot
+  maps:
+    - nilc-fid
+    - nilc-cib_b1.6_T24.0
+ksz:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/ksz_measurements/ACTxDESI
+  full: '{ksz_root}/spec_Y3_DSigma_lensing/{sub}full_no_src_with_cluster_mask_zeroV/{cat}/'   # production, read only
+  # a third, selection run (make_ksz_selection_stacks.py; whole-catalogue mean vR removed)
+  selection: '{ksz_root}/spec_Y3_DSigma_lensing_mstar/{sel}/{sub}full_no_src_with_cluster_mask_zeroV/{cat}/'
+  # a third, production masscut stack (the third's own mean removed; LRG bin 1 and BGS only), read only
+  masscut: '{ksz_root}/spec_Y3_DSigma_lensing/{sub}full_no_src_with_cluster_mask_zeroV_{mbin}/{cat}/'
+  selection_file: '{tsz_root}/selections/data/full_no_src_with_cluster_mask/{cat}/{sel}.npz'
+  # mean-velocity conventions of the thirds, the first the primary: subset_mean (the third's own mean removed,
+  # offline profile, production masscut covariance where it exists) and catalogue_mean (the selection run)
+  zero_v: [subset_mean, catalogue_mean]
+  profile_file: DSigma_lensing_ksz_uniformweight_measured.txt
+  cov_file: cov_DSigma_lensing_ksz_uniformweight_bootstrap.txt
+  samples_file: DSigma_lensing_ksz_uniformweight_bootstrap_samples.txt
+  n_boot_default: 10000   # ThumbStack nSamples (thumbstack.py:100), for stacks that kept no samples
+conversion:   # tau = T_kSZ / (r_V T_CMB v_los / c), as DESIxHSC-Lensing's ratio code (read only)
+  T_CMB_K: 2.7255         # Planck18.Tcmb0: src/utils.py:205 (default cosmology) and :247
+  v_los_km_s: 300.0       # src/utils.py:204 default; every caller keeps it (plot_ratio_all.py:326, compare_combined_self.py:275)
+  c_km_s: 299792.458      # astropy.constants.c, as src/utils.py:268
+  m_e_c2_keV: 510.99895   # CODATA 2018 (astropy.constants.m_e c^2)
+samples:   # catalogue: the ThumbStack catalogue of the kSZ stacks (velocities, column 15). r_V: DESIxHSC-Lensing scripts/plot_scripts/configs/ksz_self_{LRG,BGS}_dsigma_lensing.yaml:18/:19
+  LRG_z1: {cat: DESIY3_LRG_z1, sub: '', r_V: 0.65,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z1/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z2: {cat: DESIY3_LRG_z2, sub: '', r_V: 0.65,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z2/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z3: {cat: DESIY3_LRG_z3, sub: '', r_V: 0.65,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z3/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z4: {cat: DESIY3_LRG_z4, sub: '', r_V: 0.65,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z4/catalog_full_no_src_with_cluster_mask.txt}
+  BGS: {cat: DESIY3_BGS, sub: 'CIGALE/', r_V: 0.64,
+        catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/DESIY3_BGS/catalog_full_no_src_with_cluster_mask.txt}
+selections:
+  - null
+  - mstar-bin0of3
+  - mstar-bin1of3
+  - mstar-bin2of3
+ranges:
+  - {name: outer6, r_min: 2.875, r_max: 6.0, flag: ''}
+  - {name: broad_inner, r_min: 2.875, r_max: 4.125, flag: ''}
+  - {name: broad_outer, r_min: 4.75, r_max: 6.0, flag: ''}
+  - {name: all9, r_min: 1.0, r_max: 6.0, flag: 'inner bins foreground (dust/CIB) dominated in the y maps'}
+deltas: [1.0, 4.0]
+# Optional tSZ-kSZ cross-covariances Cov(y_data, kSZ) [y uK] from checks/tsz_ksz_joint_resampling.py (key
+# cov_y_ksz; converted to y x tau here), e.g.
+#   - {sample: LRG_z1, selection: null, map: nilc-fid, path: .../joint_resampling/DESIY3_LRG_z1_nilc-fid_joint_boot10000.npz}
+cross_cov: []
+figures:
+  range: outer6
