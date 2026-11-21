@@ -3,9 +3,14 @@ covariances, equal to tsz_ksz_ratio.fit_ratio otherwise), its bootstrap summary 
 amplitude fits and the data/simulation errors, and end to end on synthetic data inputs (made with tsz_ksz_ratio.run,
 as in tests/test_tsz_ksz_ratio.py) and synthetic simulation files of the fixed schema: amplitudes recovered and
 data/simulation = A_y/A_tau, string-indexed lookups that survive permuted axes, a radii mismatch refused, the beam table
-on a known pair, the data check against the data CSV, missing files skipped and the dry run.
+on a known pair, the data check against the data CSV, missing files skipped and the dry run. The lensing-calibrated
+variants and the simulated kSZ estimator (configs/tsz/ksz_ratio_sims_lensfit.yaml) on synthetic new-schema files:
+tau_ksz = tau gives identical rows, tau_ksz_v300 scales theta by 300/sigma_v for proportional profiles, the per-sample
+variant map never crosses samples, the tau_ksz/tau table against a hand computation, the graceful skips, and the old
+config giving byte-identical CSVs with this code and the committed one.
 Run in the rhliu_tSZ environment from the repository root: python -m pytest tests/
 """
+import copy
 import datetime
 import json
 import os
@@ -222,10 +227,10 @@ def _write_stack(d, radii, prof, cov):
     np.savetxt(os.path.join(d, 'cov_DSigma_lensing_ksz_uniformweight_bootstrap.txt'), cov)
 
 
-def _build_data(tmp_path, theta_d=8e-4):
+def _build_data(tmp_path, theta_d=8e-4, samples=('S',)):
     """Data inputs as tests/test_tsz_ksz_ratio.py, one sample 'S' (full + mstar-bin0of3); the full sample's y is
     exactly theta_d times its tau. Writes the data CSV/JSON with tsz_ksz_ratio.run and returns the data config path
-    and the full sample's tau and y."""
+    and the full sample's tau and y. Several sample names (samples) share the same inputs."""
     import tsz_ksz_joint_resampling as J
     rng = np.random.default_rng(5)
     n, nrap = 400, 3
@@ -274,7 +279,7 @@ def _build_data(tmp_path, theta_d=8e-4):
                        maps=['nilc-fid'], selection_stack_config=str(scfg))
     dcfg['ksz'].update(root=str(ksz_root), full='{ksz_root}/full/{cat}/', selection='{ksz_root}/run/{sel}/{cat}/',
                        masscut='{ksz_root}/masscut_{mbin}/{cat}/', selection_file='{tsz_root}/sel/{cat}/{sel}.npz')
-    dcfg['samples'] = {'S': {'cat': 'CAT', 'sub': '', 'r_V': 0.65, 'catalogue': str(catalogue)}}
+    dcfg['samples'] = {s: {'cat': 'CAT', 'sub': '', 'r_V': 0.65, 'catalogue': str(catalogue)} for s in samples}
     dcfg['selections'] = [None, 'mstar-bin0of3']
     dcfg['ranges'] = [{'name': 'outer6', 'r_min': 2.875, 'r_max': 6.0, 'flag': ''},
                       {'name': 'broad_inner', 'r_min': 2.875, 'r_max': 4.125, 'flag': ''}]
@@ -318,8 +323,8 @@ def _permute(a, pv, pb, ps):
     return out
 
 
-def _write_sim(root, target, label, arrays, side=None):
-    d = os.path.join(root, 'sims', 'stacks', target)
+def _write_sim(root, target, label, arrays, side=None, stacks='stacks'):
+    d = os.path.join(root, 'sims', stacks, target)
     os.makedirs(d, exist_ok=True)
     np.savez(os.path.join(d, label + '.npz'), **arrays)
     with open(os.path.join(d, label + '.json'), 'w') as f:
@@ -505,3 +510,566 @@ def test_sim_get_by_name():
             assert S.sim_get(sa, 'n_halo', v, sel=s) == S.sim_get(sp, 'n_halo', v, sel=s)
             for bm in BEAMS:
                 np.testing.assert_array_equal(S.sim_get(sa, 'tau_boot', v, bm, s), S.sim_get(sp, 'tau_boot', v, bm, s))
+
+
+##################################################################################
+# The lensing-calibrated variants and the simulated kSZ estimator (configs/tsz/ksz_ratio_sims_lensfit.yaml)
+
+LENSFIT_CONFIG = os.path.join(HERE, '..', 'desi', 'spec_Y3', 'configs', 'tsz', 'ksz_ratio_sims_lensfit.yaml')
+COMMITTED = '4e4703ae01c8a7e7d04a08eda4dddc80bc878d46'   # the last commit of tsz_ksz_ratio_sims.py before the kSZ tau
+OLD_CSVS = ('comparison', 'sim_theta', 'beam', 'beam_spread', 'mass', 'sim_profiles', 'data_check')
+SIGMA_V = 250.
+
+
+def _with_ksz(a, variants, ksz_bin=(1., 1., 1.), boot_factor=None, sigma=SIGMA_V):
+    """New-schema arrays: the variants renamed, tau_ksz = tau * ksz_bin (per bin) and tau_ksz_boot = tau_boot * ksz_bin
+    (times boot_factor per resample), the velocities."""
+    out = dict(a)
+    out['variants'] = np.array(variants)
+    f = np.asarray(ksz_bin, float)
+    out['tau_ksz'] = a['tau'] * f
+    g = np.ones(a['tau_boot'].shape[3]) if boot_factor is None else np.asarray(boot_factor, float)
+    out['tau_ksz_boot'] = a['tau_boot'] * f * g[:, None]
+    nv, ns = a['n_halo'].shape
+    out['sigma_v_los'] = np.full((nv, ns), sigma)
+    out['mean_v_los'] = np.full((nv, ns), 12.)
+    out['sigma_v_axes'] = np.stack([np.full((nv, ns), sigma), np.full((nv, ns), 1.1 * sigma),
+                                    np.full((nv, ns), 0.9 * sigma)], axis=-1)
+    return out
+
+
+def _lensfit_cfg(tmp_path, data_cfg, labels, sample_variants, tau_sources=('tau', 'tau_ksz', 'tau_ksz_v300'),
+                 calibrated=None):
+    with open(LENSFIT_CONFIG) as f:
+        cfg = yaml.safe_load(f)
+    cfg['output'].update(out_dir=str(tmp_path / 'simout'), tag='t', figure_copy_dir=None)
+    cfg['data']['config'] = data_cfg
+    cfg['ranges'] = ['outer6', 'broad_inner']
+    cfg['sims'].update(root=str(tmp_path / 'tsz' / 'sims' / 'stacks_lensfit'), labels={'T': labels},
+                       sample_target={s: 'T' for s in sample_variants}, sample_variants=sample_variants,
+                       tau_sources=list(tau_sources), boot_n_phi=801)
+    # the second variant of each list tied to the primary fit, a third (if any) to the comoving one
+    cfg['lensfit']['variants'] = calibrated or {
+        s: [{'variant': v[1], 'fit': 'primary'}] + ([{'variant': v[2], 'fit': 'comoving_matched'}] if len(v) > 2
+                                                    else [])
+        for s, v in sample_variants.items()}
+    cfg['figures']['teff_tau_sources'] = list(tau_sources)
+    cfg['_config_path'] = 'test'
+    return cfg
+
+
+def _write_lensfit(tmp_path, sample, label, rec):
+    d = tmp_path / 'tsz' / 'sims' / 'lensfit' / sample
+    os.makedirs(d, exist_ok=True)
+    (d / f'{label}.json').write_text(json.dumps(rec))
+
+
+def _fit_entry(n_best, calibrated, flags, n_select, n_stacked):
+    """One entry of the record's `fits` (the names inside fits.*: n_lo/n_hi, chi2_actual, reasons, n_select,
+    n_stacked, as fit_sham_density_lensing.py writes them)."""
+    return {'n_best': n_best, 'n_lo': 0.9 * n_best, 'n_hi': 1.1 * n_best, 'chi2_best': 6.9, 'chi2_actual': 7.5,
+            'dof': 5, 'pte': 0.19, 'calibrated': calibrated, 'reasons': list(flags), 'n_select': n_select,
+            'n_stacked': n_stacked, 'log10_mean_mparent': 13.6, 'mean_log10_mparent': 13.3,
+            'mean_log10_mstar': 11.2}
+
+
+def _producer_record(calibrated=True, flags=(), comoving_calibrated=True, comoving_flags=()):
+    """A lensing-fit record with the keys SimulationStacker-tsz scripts/tsz/fit_sham_density_lensing.py writes: the
+    primary at the top level and in fits.primary, the comoving fit in fits.comoving_matched."""
+    return {'sample': 'S', 'sim_label': 'A', 'n_best': 4.2e-4, 'n_interval': [3.9e-4, 4.6e-4], 'chi2': 7.5,
+            'dof': 5, 'pte': 0.19, 'calibrated': calibrated, 'flags': list(flags), 'n_haloes': 1234,
+            'n_haloes_stacked': 1000, 'log10_mean_mparent': 13.6, 'mean_log10_mparent': 13.3,
+            'fits': {'primary': _fit_entry(4.2e-4, calibrated, flags, 1234, 1000),
+                     'comoving_matched': _fit_entry(3.1e-4, comoving_calibrated, comoving_flags, 911, 900)},
+            'A_sigma': {'primary': {'A': 0.93, 'A_err': 0.05, 'chi2': 4.1, 'dof': 5, 'pte': 0.5, 'chi2_A1': 5.},
+                        'all_bins': {'A': 0.95, 'A_err': 0.04}, 'n': 5e-4},
+            'thirds': {'bins': [{'primary': {'A': 0.9}}]}}
+
+
+def _empty_variant(a, name):
+    """The stacker's skipped variant: the name kept, n_halo 0, every array of it NaN (tau_ksz, sigma_v_los too)."""
+    out = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in a.items()}
+    iv = list(out['variants']).index(name)
+    out['n_halo'][iv] = 0
+    for k in ('y', 'tau', 'y_boot', 'tau_boot', 'tau_ksz', 'tau_ksz_boot', 'mean_log10_mstar', 'mean_log10_mparent',
+              'log10_mean_mparent', 'sigma_v_los', 'mean_v_los', 'sigma_v_axes'):
+        if k in out:
+            out[k][iv] = np.nan
+    return out
+
+
+def _key(r, drop=('tau_source',)):
+    return tuple((k, r[k]) for k in ('sample', 'selection', 'map', 'range', 'sim', 'variant', 'beam') if k in r)
+
+
+def _same(a, b, skip=('tau_source',)):
+    for k, v in a.items():
+        if k in skip:
+            continue
+        if isinstance(v, float) and np.isnan(v):
+            assert np.isnan(b[k]), k
+        else:
+            assert b[k] == v, k
+
+
+def test_tau_sources_config_rules():
+    assert S.tau_source_kinds(['tau', 'tau_ksz', 'tau_ksz_v300'], 300.) == \
+        {'tau': 'direct', 'tau_ksz': 'ksz', 'tau_ksz_v300': 'ksz_vdata'}
+    with pytest.raises(ValueError, match='unknown tau sources'):
+        S.tau_source_kinds(['tau', 'tau_ksz_v300'], 250.)   # the name must match the data config's v_los
+    with pytest.raises(ValueError, match="'tau' .* first"):
+        S.tau_source_kinds(['tau_ksz', 'tau'], 300.)
+    with open(LENSFIT_CONFIG) as f:
+        cfg = yaml.safe_load(f)
+    cfg['_config_path'] = LENSFIT_CONFIG
+    dcfg, _ = S.data_config(cfg)
+    assert float(dcfg['conversion']['v_los_km_s']) == 300.
+    S.tau_source_kinds(cfg['sims']['tau_sources'], float(dcfg['conversion']['v_los_km_s']))
+    sv = S.sample_variant_map(cfg, list(dcfg['samples']))
+    assert sv == {'LRG_z1': ['sham', 'lensfit', 'lensfit_comoving'], 'LRG_z2': ['sham', 'lensfit', 'lensfit_comoving'],
+                  'BGS': ['sham', 'lensfit', 'lensfit_comoving'],
+                  'LRG_z3': ['sham', 'lensfit_LRG_z3', 'lensfit_comoving_LRG_z3'],
+                  'LRG_z4': ['sham', 'lensfit_LRG_z4', 'lensfit_comoving_LRG_z4']}
+    assert S.calibrated_variants(cfg)['LRG_z4'] == [('lensfit_LRG_z4', 'primary'),
+                                                    ('lensfit_comoving_LRG_z4', 'comoving_matched')]
+    assert set(cfg['sims']['sample_target']) == set(dcfg['samples']) == set(cfg['lensfit']['variants'])
+    # LRG_z3 must never be compared with either of LRG_z4's calibrated variants
+    for other in ('lensfit_LRG_z4', 'lensfit_comoving_LRG_z4'):
+        bad = copy.deepcopy(cfg)
+        bad['sims']['sample_variants']['LRG_z3'].append(other)
+        with pytest.raises(ValueError, match="another sample's lensing"):
+            S.sample_variant_map(bad, list(dcfg['samples']))
+    # each calibrated variant must be compared
+    bad = copy.deepcopy(cfg)
+    bad['sims']['sample_variants']['LRG_z3'] = ['sham', 'lensfit_LRG_z3']
+    with pytest.raises(ValueError, match="lensfit_comoving_LRG_z3'] is not among"):
+        S.sample_variant_map(bad, list(dcfg['samples']))
+    # two samples of one target must not share a calibrated variant name, even one of two; of different targets
+    # they may (LRG_z1, LRG_z2 and BGS all use lensfit and lensfit_comoving)
+    same = copy.deepcopy(cfg)
+    same['lensfit']['variants']['LRG_z3'][1]['variant'] = 'lensfit_comoving'
+    same['lensfit']['variants']['LRG_z4'][1]['variant'] = 'lensfit_comoving'
+    same['sims']['sample_variants'].update(LRG_z3=['sham', 'lensfit_LRG_z3', 'lensfit_comoving'],
+                                           LRG_z4=['sham', 'lensfit_LRG_z4', 'lensfit_comoving'])
+    with pytest.raises(ValueError, match=r"share the simulation target LRG_z34 and the calibrated variant names "
+                                         r"\['lensfit_comoving'\]"):
+        S.sample_variant_map(same, list(dcfg['samples']))
+    # without sims.sample_variants the foreign-variant check still runs on sims.variants
+    nosv = copy.deepcopy(cfg)
+    del nosv['sims']['sample_variants']
+    nosv['sims']['variants'] = ['sham', 'lensfit_LRG_z3', 'lensfit_LRG_z4']
+    nosv['lensfit']['variants'] = {'LRG_z3': [{'variant': 'lensfit_LRG_z3', 'fit': 'primary'}],
+                                   'LRG_z4': [{'variant': 'lensfit_LRG_z4', 'fit': 'primary'}]}
+    with pytest.raises(ValueError, match="another sample's lensing"):
+        S.sample_variant_map(nosv, ['LRG_z3', 'LRG_z4'])
+    nosv['sims']['variants'] = ['sham', 'lensfit']
+    with pytest.raises(ValueError, match='is not among'):
+        S.sample_variant_map(nosv, ['LRG_z3'])
+    # malformed lensfit.variants and fits
+    for mut, msg in ((lambda c: c['lensfit']['variants']['LRG_z1'].append({'variant': 'x', 'fit': 'nofit'}),
+                      "fit 'nofit' is not in lensfit.fits"),
+                     (lambda c: c['lensfit']['variants']['LRG_z1'].append({'variant': 'lensfit', 'fit': 'primary'}),
+                      'repeats a variant'),
+                     (lambda c: c['lensfit']['fits']['comoving_matched']['fields'].pop('calibrated'),
+                      "needs a 'calibrated' field")):
+        bad = copy.deepcopy(cfg)
+        mut(bad)
+        with pytest.raises(ValueError, match=msg):
+            S.calibrated_variants(bad)
+    # the old config: sims.variants for every sample
+    with open(SIMS_CONFIG) as f:
+        old = yaml.safe_load(f)
+    assert S.sample_variant_map(old, ['LRG_z1', 'LRG_z3']) == {s: VARIANTS for s in ['LRG_z1', 'LRG_z3']}
+
+
+def test_lensfit_field_lookup():
+    rec = {'n_best': 3e-4, 'n_best_interval': [2e-4, 4e-4], 'flags': ['edge'], 'thirds': {'a': 1}}
+    vals, used, miss = S.lensfit_fields(rec, {'n_best': ['n_best'], 'n_best_lo': ['n_best_lo', 'n_best_interval.0'],
+                                              'flags': ['flags'], 'thirds': ['thirds'], 'A_Sigma': ['A_Sigma']})
+    assert vals == {'n_best': 3e-4, 'n_best_lo': 2e-4, 'flags': '["edge"]', 'thirds': '{"a":1}'}
+    assert used['n_best_lo'] == 'n_best_interval.0' and miss == ['A_Sigma']
+
+
+def test_tau_ksz_equal_tau_gives_identical_rows(tmp_path):
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    a = _with_ksz(_sim_arrays({'full': (y_d / 1.25, tau_d / 0.8)}), ['sham', 'lensfit', 'x'])
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'A', a, stacks='stacks_lensfit')
+    res = S.run(_lensfit_cfg(tmp_path, data_cfg, ['A'], {'S': ['sham', 'lensfit']}, ('tau', 'tau_ksz')))
+    for table in ('comparison', 'sim_theta', 'beam', 'mass'):
+        rows = res[table]
+        by = {}
+        for r in rows:
+            by.setdefault(r['tau_source'], {})[_key(r)] = r
+        assert set(by) == {'tau', 'tau_ksz'} and len(by['tau']) == len(by['tau_ksz']) > 0, table
+        for k, r in by['tau'].items():
+            _same(r, by['tau_ksz'][k])
+    # the default first, the column after 'beam'
+    cols = list(res['comparison'][0])
+    assert res['comparison'][0]['tau_source'] == 'tau' and cols[cols.index('beam') + 1] == 'tau_source'
+    assert {r['variant'] for r in res['comparison']} == {'sham', 'lensfit'}
+    # tau_ksz / tau = 1 everywhere, with a zero-width bootstrap interval
+    assert all(r['tau_ksz_over_tau'] == pytest.approx(1., rel=1e-12) for r in res['tau_ksz_over_tau'])
+
+
+def test_tau_ksz_v300_scales_theta(tmp_path):
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    a = _with_ksz(_sim_arrays({'full': (y_d / 1.25, tau_d / 0.8)}), ['sham', 'lensfit', 'x'], ksz_bin=(0.9,) * 3)
+    # full selection: every resample's y proportional to its tau_ksz too, so the bootstrap percentiles scale exactly
+    c = a['y'][:, :, 0] / a['tau_ksz'][:, :, 0]
+    a['y_boot'][:, :, 0] = a['tau_ksz_boot'][:, :, 0] * c[:, :, None, :]
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'A', a, stacks='stacks_lensfit')
+    res = S.run(_lensfit_cfg(tmp_path, data_cfg, ['A'], {'S': ['sham', 'lensfit']}))
+    by = {}
+    for r in res['comparison']:
+        by.setdefault(r['tau_source'], {})[_key(r)] = r
+    f = SIGMA_V / 300.
+    n_full = 0
+    for k, r in by['tau_ksz'].items():
+        v = by['tau_ksz_v300'][k]
+        assert r['tau_source_scale'] == 1. and v['tau_source_scale'] == pytest.approx(f, rel=1e-15)
+        # exact for any profile: the amplitude and the ratio of sums (linear in the model)
+        assert v['A_tau'] == pytest.approx(r['A_tau'] / f, rel=1e-12)
+        assert v['ratio_of_sums_sim'] == pytest.approx(r['ratio_of_sums_sim'] / f, rel=1e-12)
+        assert v['A_y'] == r['A_y']
+        if r['selection'] == 'full':   # y_s proportional to tau_s: theta exactly 300 / sigma_v times
+            n_full += 1
+            assert v['theta_sim'] == pytest.approx(r['theta_sim'] / f, rel=1e-10)
+            assert v['kT_sim_keV'] == pytest.approx(r['kT_sim_keV'] / f, rel=1e-10)
+            assert v['data_over_sim'] == pytest.approx(r['data_over_sim'] * f, rel=1e-10)
+            assert v['theta_sim_p16'] == pytest.approx(r['theta_sim_p16'] / f, rel=1e-10)
+            assert v['theta_sim_p84'] == pytest.approx(r['theta_sim_p84'] / f, rel=1e-10)
+            assert v['theta_sim_p84'] > v['theta_sim_p16']
+            # and tau_ksz = 0.9 tau: theta(tau_ksz) = theta(tau) / 0.9
+            assert r['theta_sim'] == pytest.approx(by['tau'][k]['theta_sim'] / 0.9, rel=1e-10)
+    assert n_full == 4   # 2 variants x 2 ranges
+    # the velocity table
+    vel = [x for x in res['velocity'] if x['variant'] == 'lensfit' and x['selection'] == 'full']
+    assert len(vel) == 1 and vel[0]['sigma_v_los_over_v_los_data'] == pytest.approx(f)
+    assert vel[0]['sigma_v_axis1_km_s'] == pytest.approx(1.1 * SIGMA_V) and vel[0]['mean_v_los_km_s'] == 12.
+    for ts in ('tau', 'tau_ksz', 'tau_ksz_v300'):
+        assert os.path.exists(tmp_path / 'simout' / 'figures' / f'ksz_ratio_sims_t_teff_{ts}.png')
+    assert os.path.exists(tmp_path / 'simout' / 'figures' / 'ksz_ratio_sims_t_tau_ksz_over_tau.png')
+    for name in OLD_CSVS + ('velocity', 'tau_ksz_over_tau', 'lensfit'):
+        assert os.path.exists(tmp_path / 'simout' / f'ksz_ratio_sims_t_{name}.csv')
+    head = (tmp_path / 'simout' / 'ksz_ratio_sims_t_comparison.csv').read_text()
+    assert 'CENTRAL sigma_v_los' in head and 'v_los_data = 300 km/s' in head
+    assert 'Rows with tau_source tau_ksz_v300' in head and 'except for r_V alone' in head
+
+
+def test_variant_map_never_crosses_samples(tmp_path):
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path, samples=('S3', 'S4'))
+    cal = {'S3': 'lensfit_LRG_z3', 'S4': 'lensfit_LRG_z4'}
+    base = _sim_arrays({'full': (y_d / 1.25, tau_d / 0.8)})
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'A', _with_ksz(base, ['sham', 'lensfit_LRG_z3', 'lensfit_LRG_z4']),
+               stacks='stacks_lensfit')
+    rec = _producer_record()
+    _write_lensfit(tmp_path, 'S3', 'A', rec)   # none for S4
+    cfg = _lensfit_cfg(tmp_path, data_cfg, ['A'], {'S3': ['sham', cal['S3']], 'S4': ['sham', cal['S4']]})
+    res = S.run(cfg)
+    for table in ('comparison', 'sim_theta', 'mass', 'beam'):
+        seen = {(r['sample'], r['variant']) for r in res[table]}
+        assert seen == {('S3', 'sham'), ('S3', cal['S3']), ('S4', 'sham'), ('S4', cal['S4'])}, table
+    # the two samples' calibrated variants are different haloes (variant index 1 and 2 of the file)
+    t3 = next(r for r in res['comparison'] if r['sample'] == 'S3' and r['variant'] == cal['S3']
+              and r['selection'] == 'full' and r['range'] == 'outer6' and r['tau_source'] == 'tau')
+    t4 = next(r for r in res['comparison'] if r['sample'] == 'S4' and r['variant'] == cal['S4']
+              and r['selection'] == 'full' and r['range'] == 'outer6' and r['tau_source'] == 'tau')
+    assert t3['n_halo'] == int(base['n_halo'][1, 0]) and t4['n_halo'] == int(base['n_halo'][2, 0])
+    assert t3['theta_sim'] != t4['theta_sim']
+    # the lensing-fit table: one row per sample, simulation and tau source, each with its own calibrated variant
+    lf = {(r['sample'], r['tau_source']): r for r in res['lensfit']}
+    assert len(res['lensfit']) == 6
+    r3 = lf[('S3', 'tau')]
+    assert r3['calibrated_variant'] == cal['S3'] and r3['lensfit_status'] == 'read'
+    assert r3['fit'] == 'primary' and r3['fit_n_best'] == 4.2e-4 and r3['fit_n_interval_lo'] == 3.9e-4
+    assert r3['fit_n_interval_hi'] == 4.6e-4 and r3['lensfit_A_Sigma'] == 0.93 and r3['lensfit_A_Sigma_err'] == 0.05
+    assert r3['lensfit_A_Sigma_paper_density'] == 5e-4 and r3['fit_calibrated'] is True
+    assert r3['fit_n_haloes_selected'] == 1234 and r3['fit_n_haloes_stacked'] == 1000
+    assert r3['fit_log10_mean_mparent'] == 13.6 and r3['fit_mean_log10_mparent'] == 13.3
+    assert r3['lensfit_thirds'] == '{"bins":[{"primary":{"A":0.9}}]}' and r3['fit_flags'] == '[]'
+    assert r3['calibration_flag'] == '' and 'A_Sigma=A_sigma.primary.A' in r3['lensfit_keys_used']
+    assert 'fit_n_best=n_best' in r3['lensfit_keys_used']
+    assert r3['theta_sim_calibrated'] == t3['theta_sim'] and r3['data_over_sim_calibrated'] == t3['data_over_sim']
+    ref = next(r for r in res['comparison'] if r['sample'] == 'S3' and r['variant'] == 'sham'
+               and r['selection'] == 'full' and r['range'] == 'outer6' and r['tau_source'] == 'tau'
+               and r['map'] == 'nilc-fid')
+    assert r3['theta_calibrated_over_reference'] == pytest.approx(t3['theta_sim'] / ref['theta_sim'], rel=1e-14)
+    assert r3['mean_log10_mparent_calibrated'] == 13.1
+    assert r3['n_halo_stacked_reference'] == int(base['n_halo'][0, 0])
+    r4 = lf[('S4', 'tau')]
+    assert r4['calibrated_variant'] == cal['S4'] and r4['lensfit_status'] == 'missing'
+    assert r4['fit_n_best'] is None and np.isfinite(r4['theta_sim_calibrated'])
+    assert any('lensing fit S4/A' in n and 'missing' in n for n in res['notes'])
+    js = json.load(open(tmp_path / 'simout' / 'ksz_ratio_sims_t.json'))
+    assert js['lensfit_records']['S3/A']['content'] == rec and js['lensfit_records']['S3/A']['record']['size'] > 0
+    assert js['lensfit_records']['S4/A']['missing'] is True
+    # the CSV leaves the missing record's columns empty
+    rows = S.read_csv_rows(str(tmp_path / 'simout' / 'ksz_ratio_sims_t_lensfit.csv'))
+    assert next(r for r in rows if r['sample'] == 'S4')['fit_n_best'] == ''
+
+
+def test_ksz_tau_table_by_hand(tmp_path):
+    nboot = 40
+    g = 1 + 0.05 * np.random.default_rng(4).standard_normal(nboot)
+    fbin = np.array([1.0, 0.9, 0.7])
+    a = _with_ksz(_sim_arrays({}, nboot=nboot, seed=3), ['sham', 'lensfit', 'x'], ksz_bin=fbin, boot_factor=g)
+    path = tmp_path / 'A.npz'
+    np.savez(path, **a)
+    sim = S.load_sim(str(path), RADII)
+    ranges = [{'name': 'outer6', 'r_min': 2.875, 'r_max': 6.}, {'name': 'broad_inner', 'r_min': 2.875, 'r_max': 4.125}]
+    rows = S.ksz_tau_table({('T', 'A'): sim}, {'T': ['lensfit']}, ['nobeam'], ranges)
+    assert len(rows) == 4 * (3 + 2) and {r['variant'] for r in rows} == {'lensfit'}
+    js = SELS.index('mstar-bin1of3')
+    tt, ttb = a['tau'][1, 1, js], a['tau_boot'][1, 1, js]
+    tk, tkb = a['tau_ksz'][1, 1, js], a['tau_ksz_boot'][1, 1, js]
+    by = {(r['scope'], r['range'], r['R0']): r for r in rows if r['selection'] == 'mstar-bin1of3'}
+    for i, R0 in enumerate(RADII):
+        r = by[('bin', '', f"{R0:g}")]
+        assert r['tau_ksz_over_tau'] == pytest.approx(fbin[i], rel=1e-12)
+        hand = tkb[:, i] / ttb[:, i]
+        np.testing.assert_allclose(hand, fbin[i] * g, rtol=1e-12)
+        assert r['p16'] == pytest.approx(np.percentile(hand, 16.), rel=1e-12)
+        assert r['p84'] == pytest.approx(np.percentile(hand, 84.), rel=1e-12)
+        assert r['std_finite'] == pytest.approx(np.std(hand, ddof=1), rel=1e-10)
+    for rg, ib in (('outer6', [0, 1, 2]), ('broad_inner', [0, 1])):
+        r = by[('range', rg, ' '.join(f"{x:g}" for x in RADII[ib]))]
+        assert r['tau_ksz_over_tau'] == pytest.approx(tk[ib].sum() / tt[ib].sum(), rel=1e-12)
+        hand = tkb[:, ib].sum(1) / ttb[:, ib].sum(1)
+        assert r['p16'] == pytest.approx(np.percentile(hand, 16.), rel=1e-12)
+        assert r['p84'] == pytest.approx(np.percentile(hand, 84.), rel=1e-12)
+        assert r['n_boot'] == nboot and r['boot_flag'] == ''
+
+
+def test_graceful_skips(tmp_path, capsys):
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    root = str(tmp_path / 'tsz')
+    prof = {'full': (y_d / 1.25, tau_d / 0.8)}
+    _write_sim(root, 'T', 'K', _with_ksz(_sim_arrays(prof), ['sham', 'lensfit', 'x']), stacks='stacks_lensfit')
+    old = _sim_arrays(prof)   # old schema: no tau_ksz, no velocities
+    old['variants'] = np.array(['sham', 'lensfit', 'x'])
+    _write_sim(root, 'T', 'OLD', old, stacks='stacks_lensfit')
+    nocal = _with_ksz(_sim_arrays(prof), ['sham', 'y', 'x'])   # the calibrated variant absent (a failed fit)
+    _write_sim(root, 'T', 'NOCAL', nocal, stacks='stacks_lensfit')
+    cfg = _lensfit_cfg(tmp_path, data_cfg, ['K', 'OLD', 'NOCAL'], {'S': ['sham', 'lensfit']})
+    # the dry run lists the lensing-fit records it would read
+    p = S.run(cfg, dry_run=True)['plan']
+    assert [(e['sample'], e['sim'], e['exists']) for e in p['lensfit']] == \
+        [('S', 'K', False), ('S', 'OLD', False), ('S', 'NOCAL', False)]
+    assert 'lensing fit S/OLD' in capsys.readouterr().out
+    res = S.run(cfg)
+    notes = ' | '.join(res['notes'])
+    assert 'T/OLD: no tau_ksz and tau_ksz_boot in the file: tau sources tau_ksz skipped' in notes
+    assert 'T/OLD: no tau_ksz and tau_ksz_boot in the file: tau sources tau_ksz_v300 skipped' in notes
+    assert 'T/NOCAL: variant lensfit absent from the file' in notes
+    assert 'lensing fit S/K' in notes and 'missing: its summary columns left empty' in notes
+    src = {}
+    for r in res['comparison']:
+        src.setdefault(r['sim'], set()).add((r['variant'], r['tau_source']))
+    assert src['OLD'] == {('sham', 'tau'), ('lensfit', 'tau')}
+    assert src['NOCAL'] == {('sham', t) for t in ('tau', 'tau_ksz', 'tau_ksz_v300')}
+    assert src['K'] == {(v, t) for v in ('sham', 'lensfit') for t in ('tau', 'tau_ksz', 'tau_ksz_v300')}
+    assert {r['sim'] for r in res['velocity']} == {'K', 'NOCAL'}
+    assert {r['sim'] for r in res['tau_ksz_over_tau']} == {'K', 'NOCAL'}
+    lf = [r for r in res['lensfit'] if r['sim'] == 'NOCAL' and r['tau_source'] == 'tau']
+    assert len(lf) == 1 and lf[0]['theta_sim_calibrated'] is None and np.isfinite(lf[0]['theta_sim_reference'])
+    assert lf[0]['ratio_flag_calibrated'] == 'variant not in the file' and lf[0]['lensfit_status'] == 'missing'
+    # the dry run names the file that lacks the calibrated variant
+    assert [(e['sample'], e['sim'], e['variant']) for e in p['missing_calibrated']] == [('S', 'NOCAL', 'lensfit')]
+    # half the kSZ schema is refused
+    bad = _with_ksz(_sim_arrays(prof), ['sham', 'lensfit', 'x'])
+    del bad['tau_ksz_boot']
+    np.savez(tmp_path / 'bad.npz', **bad)
+    with pytest.raises(ValueError, match='come together'):
+        S.load_sim(str(tmp_path / 'bad.npz'), RADII)
+
+
+TABLES = ('comparison', 'sim_theta', 'beam', 'beam_spread', 'mass', 'sim_profiles', 'velocity', 'tau_ksz_over_tau')
+
+
+def test_empty_variant_gives_no_rows(tmp_path):
+    """The stacker's skipped variant (name kept, n_halo 0, NaN arrays) reaches no table; with every file of the target
+    marking it empty (and its fit not calibrated) the run goes on with a prominent note."""
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    prof = {'full': (y_d / 1.25, tau_d / 0.8)}
+    a = _empty_variant(_with_ksz(_sim_arrays(prof), ['sham', 'lensfit', 'x']), 'lensfit')
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'A', a, stacks='stacks_lensfit')
+    _write_lensfit(tmp_path, 'S', 'A', _producer_record(calibrated=False, flags=['chi2 PTE below 0.01']))
+    res = S.run(_lensfit_cfg(tmp_path, data_cfg, ['A'], {'S': ['sham', 'lensfit']}))
+    for t in TABLES:
+        assert res[t], t
+        assert not [r for r in res[t] if r.get('variant') == 'lensfit'], t
+    for t in ('comparison', 'sim_theta', 'beam'):
+        assert all(np.isfinite(r['theta_sim' if 'theta_sim' in r else 'theta_beam1.6']) for r in res[t]), t
+    notes = ' | '.join(res['notes'])
+    assert 'T/A: lensfit/full empty: n_halo 0 or NaN profiles, e.g. a skipped lensing fit' in notes
+    assert res['notes'][0].startswith("NOTE: S has NO row for its calibrated variant 'lensfit'")
+    lf = [r for r in res['lensfit'] if r['tau_source'] == 'tau']
+    assert len(lf) == 1 and lf[0]['theta_sim_calibrated'] is None and lf[0]['n_halo_stacked_calibrated'] is None
+    assert lf[0]['ratio_flag_calibrated'] == S.EMPTY_NOTE and lf[0]['fit_calibrated'] is False
+    assert lf[0]['calibration_flag'].startswith('lensing fit not calibrated')
+    assert np.isfinite(lf[0]['theta_sim_reference']) and lf[0]['theta_calibrated_over_reference'] is None
+    # nothing non-finite from the empty variant in the written CSVs either
+    for t in TABLES + ('lensfit',):
+        rows = S.read_csv_rows(str(tmp_path / 'simout' / f'ksz_ratio_sims_t_{t}.csv'))
+        assert not [r for r in rows if r.get('variant') == 'lensfit'], t
+        assert not [r for r in rows for k, v in r.items() if k.startswith('theta_sim') and v in ('inf', '-inf')], t
+
+
+def test_calibrated_variant_without_rows_fails(tmp_path):
+    """A calibrated variant missing from every file, with no record that excuses it, stops the run; an empty one
+    without a record is excused by the file itself."""
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    prof = {'full': (y_d / 1.25, tau_d / 0.8)}
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'A', _with_ksz(_sim_arrays(prof), ['sham', 'y', 'x']),
+               stacks='stacks_lensfit')
+    cfg = _lensfit_cfg(tmp_path, data_cfg, ['A'], {'S': ['sham', 'lensfit']})
+    with pytest.raises(ValueError, match=r"calibrated variant 'lensfit' \(fit primary\) gave no simulation row"):
+        S.run(cfg)
+    # the record says 'not calibrated': a note instead
+    _write_lensfit(tmp_path, 'S', 'A', _producer_record(calibrated=False, flags=['at the grid edge']))
+    res = S.run(cfg)
+    assert res['notes'][0].startswith('NOTE: S has NO row')
+    # an empty variant without any record: excused by the file
+    tmp2 = tmp_path / 'two'
+    data_cfg2, *_ = _build_data(tmp2)
+    a = _empty_variant(_with_ksz(_sim_arrays(prof), ['sham', 'lensfit', 'x']), 'lensfit')
+    _write_sim(str(tmp2 / 'tsz'), 'T', 'A', a, stacks='stacks_lensfit')
+    res = S.run(_lensfit_cfg(tmp2, data_cfg2, ['A'], {'S': ['sham', 'lensfit']}))
+    assert res['notes'][0].startswith('NOTE: S has NO row')
+
+
+def test_lensfit_record_keys_and_verdict(tmp_path):
+    """A configured field in none of the records read stops the run; a record with calibrated = false flags the
+    calibrated variant's rows (comparison and lensfit tables) when the stacks hold that variant anyway."""
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    prof = {'full': (y_d / 1.25, tau_d / 0.8)}
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'A', _with_ksz(_sim_arrays(prof), ['sham', 'lensfit', 'x']),
+               stacks='stacks_lensfit')
+    _write_lensfit(tmp_path, 'S', 'A', _producer_record(calibrated=False, flags=['chi2 PTE below 0.01']))
+    cfg = _lensfit_cfg(tmp_path, data_cfg, ['A'], {'S': ['sham', 'lensfit']})
+    bad = copy.deepcopy(cfg)
+    bad['lensfit']['fields']['A_Sigma'] = ['A_Sigma']   # the old guess, not the producer's key
+    with pytest.raises(ValueError, match=r"fields.A_Sigma \['A_Sigma'\].* are in none of the 1 lensing-fit records"):
+        S.run(bad)
+    res = S.run(cfg)
+    flagged = [r for r in res['comparison'] if r['calibration_flag']]
+    assert flagged and {r['variant'] for r in flagged} == {'lensfit'}
+    assert all(r['calibration_flag'] == 'lensing fit not calibrated (chi2 PTE below 0.01)' for r in flagged)
+    assert all(r['calibration_flag'] == '' for r in res['comparison'] if r['variant'] == 'sham')
+    lf = res['lensfit'][0]
+    assert lf['fit_calibrated'] is False and lf['calibration_flag'] == flagged[0]['calibration_flag']
+    assert all(r['calibration_fit'] == 'primary' for r in flagged)
+    assert np.isfinite(lf['theta_sim_calibrated'])   # the stacks hold it: shown, flagged, not drawn
+    assert 'calibration_flag (comparison and lensfit tables)' in \
+        (tmp_path / 'simout' / 'ksz_ratio_sims_t_comparison.csv').read_text()
+
+
+def test_two_calibrated_variants(tmp_path):
+    """Two calibrated variants per sample, each tied to its own fit: both compared, one lensing-fit row each with its
+    fit's fields; the comoving fit not calibrated flags only its own rows; a field of one fit missing from every
+    record stops the run; and with the comoving variant empty in the file and not calibrated, a NOTE."""
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    prof = {'full': (y_d / 1.25, tau_d / 0.8)}
+    names = ['sham', 'lensfit', 'lensfit_comoving']
+    a = _with_ksz(_sim_arrays(prof), names)
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'A', a, stacks='stacks_lensfit')
+    _write_lensfit(tmp_path, 'S', 'A', _producer_record(comoving_calibrated=False, comoving_flags=['PTE 0.003']))
+    cfg = _lensfit_cfg(tmp_path, data_cfg, ['A'], {'S': names})
+    assert S.calibrated_variants(cfg) == {'S': [('lensfit', 'primary'), ('lensfit_comoving', 'comoving_matched')]}
+    res = S.run(cfg)
+    assert {r['variant'] for r in res['comparison']} == set(names)
+    fl = {r['variant']: (r['calibration_fit'], r['calibration_flag']) for r in res['comparison']}
+    assert fl == {'sham': ('', ''), 'lensfit': ('primary', ''),
+                  'lensfit_comoving': ('comoving_matched', 'lensing fit not calibrated (PTE 0.003)')}
+    lf = {(r['calibrated_variant'], r['tau_source']): r for r in res['lensfit']}
+    assert len(res['lensfit']) == 2 * 3   # 2 calibrated variants x 3 tau sources, one simulation
+    p, c = lf[('lensfit', 'tau')], lf[('lensfit_comoving', 'tau')]
+    assert (p['fit'], c['fit']) == ('primary', 'comoving_matched')
+    assert p['fit_n_best'] == 4.2e-4 and c['fit_n_best'] == 3.1e-4
+    assert c['fit_n_interval_lo'] == pytest.approx(0.9 * 3.1e-4) and c['fit_chi2'] == 7.5 and c['fit_dof'] == 5
+    assert c['fit_n_haloes_selected'] == 911 and c['fit_n_haloes_stacked'] == 900 and c['fit_flags'] == '["PTE 0.003"]'
+    assert p['fit_calibrated'] is True and c['fit_calibrated'] is False
+    assert p['calibration_flag'] == '' and c['calibration_flag'] == 'lensing fit not calibrated (PTE 0.003)'
+    assert p['lensfit_A_Sigma'] == c['lensfit_A_Sigma'] == 0.93   # record level: the same in both rows
+    assert p['theta_sim_reference'] == c['theta_sim_reference']
+    for r in (p, c):
+        cmp = next(x for x in res['comparison'] if x['variant'] == r['calibrated_variant'] and x['selection'] == 'full'
+                   and x['range'] == 'outer6' and x['map'] == 'nilc-fid' and x['tau_source'] == 'tau')
+        assert r['theta_sim_calibrated'] == cmp['theta_sim']
+        assert r['theta_calibrated_over_reference'] == pytest.approx(cmp['theta_sim'] / r['theta_sim_reference'],
+                                                                      rel=1e-14)
+    assert p['n_halo_stacked_calibrated'] == int(a['n_halo'][1, 0]) and \
+        c['n_halo_stacked_calibrated'] == int(a['n_halo'][2, 0])
+    head = (tmp_path / 'simout' / 'ksz_ratio_sims_t_comparison.csv').read_text()
+    assert 'S lensfit (primary), lensfit_comoving (comoving_matched)' in head
+    for ts in ('tau', 'tau_ksz', 'tau_ksz_v300'):
+        assert os.path.exists(tmp_path / 'simout' / 'figures' / f'ksz_ratio_sims_t_teff_{ts}.png')
+    # a field of the comoving fit that no record holds stops the run
+    bad = copy.deepcopy(cfg)
+    bad['lensfit']['fits']['comoving_matched']['fields']['dof'] = ['fits.comoving_matched.ndof']
+    with pytest.raises(ValueError, match=r"fits.comoving_matched.fields.dof .* are in none of the 1"):
+        S.run(bad)
+    # the comoving variant empty in the file (not calibrated): a NOTE, its rows absent, the primary's kept
+    tmp2 = tmp_path / 'two'
+    data_cfg2, *_ = _build_data(tmp2)
+    _write_sim(str(tmp2 / 'tsz'), 'T', 'A', _empty_variant(a, 'lensfit_comoving'), stacks='stacks_lensfit')
+    _write_lensfit(tmp2, 'S', 'A', _producer_record(comoving_calibrated=False))
+    res = S.run(_lensfit_cfg(tmp2, data_cfg2, ['A'], {'S': names}))
+    assert res['notes'][0].startswith("NOTE: S has NO row for its calibrated variant 'lensfit_comoving' "
+                                      "(fit comoving_matched")
+    assert {r['variant'] for r in res['comparison']} == {'sham', 'lensfit'}
+    c = next(r for r in res['lensfit'] if r['calibrated_variant'] == 'lensfit_comoving' and r['tau_source'] == 'tau')
+    assert c['theta_sim_calibrated'] is None and c['ratio_flag_calibrated'] == S.EMPTY_NOTE
+    # the primary variant missing from the file: excused only by ITS fit's verdict, not the other fit's
+    tmp3 = tmp_path / 'three'
+    data_cfg3, *_ = _build_data(tmp3)
+    b = _with_ksz(_sim_arrays(prof), ['sham', 'x', 'lensfit_comoving'])   # no 'lensfit' in the file
+    _write_sim(str(tmp3 / 'tsz'), 'T', 'A', b, stacks='stacks_lensfit')
+    _write_lensfit(tmp3, 'S', 'A', _producer_record(calibrated=True, comoving_calibrated=False))
+    with pytest.raises(ValueError, match=r"calibrated variant 'lensfit' \(fit primary\) gave no simulation row"):
+        S.run(_lensfit_cfg(tmp3, data_cfg3, ['A'], {'S': names}))
+    _write_lensfit(tmp3, 'S', 'A', _producer_record(calibrated=False, comoving_calibrated=True))
+    res = S.run(_lensfit_cfg(tmp3, data_cfg3, ['A'], {'S': names}))
+    assert res['notes'][0].startswith("NOTE: S has NO row for its calibrated variant 'lensfit' (fit primary")
+
+
+def _committed_module(tmp_path):
+    """tsz_ksz_ratio_sims.py as committed before the kSZ tau sources (git show, read only)."""
+    import importlib.util
+    import subprocess
+    repo = os.path.join(HERE, '..')
+    try:
+        src = subprocess.run(['git', 'show', f'{COMMITTED}:desi/spec_Y3/tsz_ksz_ratio_sims.py'], cwd=repo,
+                             capture_output=True, text=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        pytest.skip('git or the committed revision is not available')
+    path = tmp_path / 'tsz_ksz_ratio_sims_committed.py'
+    path.write_text(src)
+    spec = importlib.util.spec_from_file_location('tsz_ksz_ratio_sims_committed', str(path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_old_config_matches_committed_code(tmp_path):
+    """The old config on old-schema files gives byte-identical CSVs with this code and the committed one."""
+    old = _committed_module(tmp_path)
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    root = str(tmp_path / 'tsz')
+    base = _sim_arrays({'full': (y_d / 1.25, tau_d / 0.8)})
+    _write_sim(root, 'T', 'A', base)
+    _write_sim(root, 'T', 'P', _permute(base, [2, 0, 1], [1, 0], [3, 1, 0, 2]))
+    _write_sim(root, 'T', 'B', _sim_arrays({}, beam_factors=(0.7, 0.9), seed=8))
+    outs = {}
+    for name, mod in (('committed', old), ('new', S)):
+        cfg = _sims_cfg(tmp_path, data_cfg, ['A', 'P', 'B', 'MISSING'])
+        cfg['output'].update(out_dir=str(tmp_path / name), figure_copy_dir=None)
+        res = mod.run(cfg)
+        outs[name] = res
+    for t in OLD_CSVS:
+        a = (tmp_path / 'committed' / f'ksz_ratio_sims_t_{t}.csv').read_text()
+        b = (tmp_path / 'new' / f'ksz_ratio_sims_t_{t}.csv').read_text()
+        assert a == b, t
+    assert not os.path.exists(tmp_path / 'new' / 'ksz_ratio_sims_t_velocity.csv')
+    assert 'tau_source' not in outs['new']['comparison'][0]
+    assert outs['new']['notes'] == outs['committed']['notes']

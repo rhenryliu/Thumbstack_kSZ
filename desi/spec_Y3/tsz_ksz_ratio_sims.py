@@ -78,13 +78,53 @@ Outputs under output.out_dir (temp then replace, inside it only): ksz_ratio_sims
 beam_spread, mass, sim_profiles, data_check}.csv, ksz_ratio_sims_{tag}.json (config, every input with size and mtime,
 the simulations' sidecars, notes), figures (PNG + PDF) in figures/ and copied to output.figure_copy_dir ('auto': the
 run date's {figure_copy_root}/YYYY-MM/MM-DD): (i) k_B T_eff per sample against selection, data for both y maps,
-simulations one colour each, variant by line style; (ii) y(R) and theta tau(R), data and simulations, full samples.
-Data intervals that are not plain 'closed' are flagged and not drawn to scale.
+simulations one colour each, variant by marker and line style, one legend outside the axes (in the spare panel);
+(ii) y(R) and theta tau(R), data and simulations, full samples. Data intervals that are not plain 'closed' are flagged
+and not drawn to scale.
+
+Optional, all off in configs/tsz/ksz_ratio_sims.yaml, on in configs/tsz/ksz_ratio_sims_lensfit.yaml. With the old
+config the CSVs are byte-identical to those of the code before these options (tested, and on the real files); the
+T_eff figure is restyled (one legend outside the axes, variants by marker) and the JSON gains optional_arrays per
+simulation. In every config a variant and selection the file names but leaves empty (n_halo not > 0 or a central y or
+tau not finite, as the stacker writes a skipped lensing fit) gives no rows in any table (noted).
+- sims.sample_variants: the variants compared with each data sample (else sims.variants for all). lensfit.variants
+  gives each sample's calibrated variants, each tied to one fit of its lensing-fit record (e.g. lensfit / primary,
+  lensfit_comoving / comoving_matched). Per calibrated variant: a sample may list its own only (LRG bins 3 and 4
+  share the target LRG_z34 but have their own fits: lensfit_LRG_z3, lensfit_comoving_LRG_z3, ...), two samples of
+  one target may not share a calibrated name (also checked with sims.variants), and one with no row at all stops the
+  run unless every file of its target marks it empty or ITS fit says 'not calibrated' (then a NOTE). A variant
+  absent from a file is skipped with a note. In the figures the variants of a sample are told apart by position
+  (filled circle, open diamond, half-filled square, open triangle; solid, dashed, dotted, dash-dotted).
+- sims.tau_sources (with 'tau' first): the simulation tau entering theta_sim, A_tau and every table, per source, in a
+  tau_source column (and tau_source_scale): 'tau' the direct stack; 'tau_ksz' the simulated kSZ estimator (optional
+  arrays tau_ksz [variant, beam, sel, R] and tau_ksz_boot [variant, beam, sel, boot, R], the velocity-weighted stack
+  converted to an optical depth with the sample's own true rms velocity, the same resamples as tau_boot);
+  'tau_ksz_v{v_los}' (v_los of the data config, tau_ksz_v300) = tau_ksz sigma_v_los / v_los, what the data pipeline
+  would report for that simulation if r_V were right; on resamples each resample's tau_ksz times the CENTRAL
+  sigma_v_los (the schema has none per resample). The data covariances stay the weights, so theta scales exactly as
+  v_los / sigma_v_los only for proportional profiles; A_tau and ratio_of_sums scale exactly. A file without tau_ksz
+  gives only 'tau' (noted); tau_ksz without tau_ksz_boot is refused. Extra outputs: _velocity.csv (mean_v_los,
+  sigma_v_los, sigma_v_axes [variant, sel, 3], sigma_v_los / v_los), _tau_ksz_over_tau.csv (per bin and the ratio of
+  sums over each range, with the bootstrap summary of the same ratio on each resample; weight-free), one T_eff figure
+  per figures.teff_tau_sources (_teff_{source}) and the figure _tau_ksz_over_tau (per sample, against R).
+- lensfit: the lensing-fit record of each data sample and simulation (lensfit.file, e.g.
+  {tsz_root}/sims/lensfit/{sample}/{sim_label}.json); per fit, lensfit.fits.{fit}.fields (each with a `calibrated`
+  verdict), and record-level lensfit.fields, read as candidate key paths per column, the first present wins; a field
+  found in none of the records read stops the run (per fit); the whole record is copied into the JSON.
+  _lensfit.csv: one row per sample, simulation, tau source and calibrated variant (column `fit`): that fit's fields
+  (fit_*), the record-level ones (lensfit_*), and theta_sim, kT, data/simulation and the masses of the reference
+  (sham) next to the calibrated variant (full selection, the figure range and weight map, the data beam). A missing
+  record leaves those columns empty (noted). A fit with calibrated = false flags the rows of ITS calibrated variant
+  (calibration_flag, with calibration_fit, in the comparison and lensfit tables) and keeps them out of the T_eff
+  figures. --dry-run lists the records and the calibrated variant names missing from existing files (it reads their
+  'variants' arrays only).
+--out-dir writes elsewhere (no figure copies), e.g. for a regression run.
 
 Run from desi/spec_Y3/ in rhliu_tSZ (login node):
     python tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims.yaml --dry-run      # what it would read
     python tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims.yaml --data-check   # data fits against the CSV only
     python tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims.yaml                # everything
+    python tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims_lensfit.yaml        # calibrated variants, kSZ tau
 --samples and --selections ('full', 'mstar-bin0of3', ...) restrict the data side (the full samples need no
 per-object reads). Measured on 2026-11-20 with one thread (the BLAS thread variables default to 1 below): the data
 check of all 120 fits 56 s and 1.1 GB; a full run on 20 synthetic simulation files of the schema with 1000 resamples
@@ -95,6 +135,7 @@ import copy
 import csv
 import datetime
 import glob
+import itertools
 import json
 import os
 import sys
@@ -119,6 +160,9 @@ SIM_STRINGS = ('variants', 'beams', 'selections')
 SIM_PROFILES = ('y', 'tau')
 SIM_BOOTS = ('y_boot', 'tau_boot')
 SIM_MASSES = ('n_halo', 'mean_log10_mstar', 'mean_log10_mparent', 'log10_mean_mparent')
+SIM_KSZ = ('tau_ksz', 'tau_ksz_boot')                         # optional: the simulated kSZ estimator (both or neither)
+SIM_VEL = ('sigma_v_los', 'mean_v_los', 'sigma_v_axes')       # optional: [variant, sel] (sigma_v_axes [..., 3]), km/s
+SIM_PER_SEL = SIM_MASSES + SIM_VEL
 N_BISECT = 200   # bisection steps of d chi2 / d theta (stops early at machine precision)
 
 
@@ -147,12 +191,17 @@ def load_sim(path: str, radii: np.ndarray) -> Dict:
         path: The .npz file.
         radii: The data radii [arcmin]; R_arcmin must equal them (np.allclose, rtol 1e-6).
 
+    The optional arrays of the simulated kSZ estimator, tau_ksz [variant, beam, sel, R] and tau_ksz_boot
+    [variant, beam, sel, boot, R] (the same halo resamples as y_boot and tau_boot), come both or neither; the optional
+    velocities sigma_v_los, mean_v_los [variant, sel] and sigma_v_axes [variant, sel, 3] are validated when present.
+
     Returns:
-        Dict with the name -> index maps ('variants', 'beams', 'selections'), the arrays, n_boot, the file record and
-        the JSON sidecar (None if absent).
+        Dict with the name -> index maps ('variants', 'beams', 'selections'), the arrays, n_boot, the file record,
+        the JSON sidecar (None if absent), has_ksz (tau_ksz and tau_ksz_boot present) and the optional arrays present.
 
     Raises:
-        ValueError: On a missing array, a wrong shape or dtype, or radii that differ from the data's.
+        ValueError: On a missing array, a wrong shape or dtype, radii that differ from the data's, or tau_ksz without
+            tau_ksz_boot (or the reverse).
     """
     need = ('R_arcmin',) + SIM_STRINGS + SIM_PROFILES + SIM_BOOTS + SIM_MASSES
     with np.load(path, allow_pickle=False) as f:
@@ -160,6 +209,8 @@ def load_sim(path: str, radii: np.ndarray) -> Dict:
         if miss:
             raise ValueError(f"{path}: missing arrays {miss}")
         arr = {k: f[k].copy() for k in need}
+        optional = [k for k in SIM_KSZ + SIM_VEL if k in f.files]
+        arr.update({k: f[k].copy() for k in optional})
     names = {k: _strings(arr[k], k, path) for k in SIM_STRINGS}
     nv, nb, ns = (len(names[k]) for k in SIM_STRINGS)
     rad = np.asarray(arr['R_arcmin'], float)
@@ -178,6 +229,13 @@ def load_sim(path: str, radii: np.ndarray) -> Dict:
     for k in SIM_MASSES:
         if arr[k].shape != (nv, ns):
             raise ValueError(f"{path}: {k} has shape {arr[k].shape}, expected {(nv, ns)}")
+    if len([k for k in SIM_KSZ if k in arr]) == 1:
+        raise ValueError(f"{path}: {' and '.join(SIM_KSZ)} come together, found only {[k for k in SIM_KSZ if k in arr]}")
+    expect = {'tau_ksz': (nv, nb, ns, nR), 'tau_ksz_boot': (nv, nb, ns, nboot, nR), 'sigma_v_los': (nv, ns),
+              'mean_v_los': (nv, ns), 'sigma_v_axes': (nv, ns, 3)}
+    for k in optional:
+        if arr[k].shape != expect[k]:
+            raise ValueError(f"{path}: {k} has shape {arr[k].shape}, expected {expect[k]}")
     side_path = os.path.splitext(path)[0] + '.json'
     side = None
     if os.path.exists(side_path):
@@ -186,7 +244,8 @@ def load_sim(path: str, radii: np.ndarray) -> Dict:
     idx = {k: {n: i for i, n in enumerate(names[k])} for k in SIM_STRINGS}
     return {'path': os.path.realpath(path), 'record': R.file_record(path), 'names': names, 'idx': idx,
             'arrays': arr, 'n_boot': int(nboot), 'radii': rad, 'sidecar': side,
-            'sidecar_record': R.file_record(side_path) if side is not None else None}
+            'sidecar_record': R.file_record(side_path) if side is not None else None,
+            'has_ksz': all(k in arr for k in SIM_KSZ), 'optional': optional}
 
 
 def sim_get(sim: Dict, key: str, variant: str, beam: Optional[str] = None,
@@ -198,7 +257,7 @@ def sim_get(sim: Dict, key: str, variant: str, beam: Optional[str] = None,
     """
     ix = sim['idx']
     iv = ix['variants'][variant]
-    if key in SIM_MASSES:
+    if key in SIM_PER_SEL:
         return sim['arrays'][key][iv, ix['selections'][sel]]
     return sim['arrays'][key][iv, ix['beams'][beam], ix['selections'][sel]]
 
@@ -207,6 +266,285 @@ def has_names(sim: Dict, variant: str, beam: str, sel: str) -> bool:
     """Whether the simulation file has this variant, beam and selection."""
     ix = sim['idx']
     return variant in ix['variants'] and beam in ix['beams'] and sel in ix['selections']
+
+
+EMPTY_NOTE = 'empty: n_halo 0 or NaN profiles, e.g. a skipped lensing fit'
+
+
+def is_empty(sim: Dict, variant: str, sel: str) -> bool:
+    """Whether a variant and selection the file names is empty: n_halo not > 0, or a central y or tau profile (any
+    beam) not finite. The stacker keeps the name of a skipped variant (a lensing fit that is not calibrated) or an
+    empty selection with n_halo 0 and NaN arrays. False if the file lacks the name (handled by the callers)."""
+    ix = sim['idx']
+    if variant not in ix['variants'] or sel not in ix['selections']:
+        return False
+    iv, js = ix['variants'][variant], ix['selections'][sel]
+    a = sim['arrays']
+    return not (a['n_halo'][iv, js] > 0 and np.all(np.isfinite(a['y'][iv, :, js]))
+                and np.all(np.isfinite(a['tau'][iv, :, js])))
+
+
+##################################################################################
+# Tau sources, variants per sample, lensing-fit records
+
+def tau_source_kinds(names: Sequence[str], v_los_data: float) -> Dict[str, str]:
+    """The kind of each configured tau source: 'tau' -> 'direct' (the direct stack), 'tau_ksz' -> 'ksz' (the
+    simulated kSZ estimator with the sample's true velocity normalisation), f'tau_ksz_v{v_los_data:g}' (e.g.
+    tau_ksz_v300) -> 'ksz_vdata' (tau_ksz sigma_v_los / v_los_data, what the data pipeline would report).
+
+    Raises:
+        ValueError: On an unknown or repeated name, or a list that does not start with 'tau'.
+    """
+    known = {'tau': 'direct', 'tau_ksz': 'ksz', f"tau_ksz_v{v_los_data:g}": 'ksz_vdata'}
+    names = list(names)
+    bad = [n for n in names if n not in known]
+    if bad:
+        raise ValueError(f"unknown tau sources {bad}: known {list(known)} (v_los of the data config {v_los_data:g})")
+    if len(set(names)) != len(names) or not names or names[0] != 'tau':
+        raise ValueError(f"tau_sources {names}: no repeats, and 'tau' (the direct stack) first")
+    return {n: known[n] for n in names}
+
+
+def tau_source_missing(sim: Dict, kind: str) -> str:
+    """Why a simulation file cannot give this kind of tau source ('' if it can)."""
+    if kind == 'direct':
+        return ''
+    if not sim['has_ksz']:
+        return f"no {' and '.join(SIM_KSZ)} in the file"
+    if kind == 'ksz_vdata' and 'sigma_v_los' not in sim['arrays']:
+        return 'no sigma_v_los in the file'
+    return ''
+
+
+def tau_source_profiles(sim: Dict, kind: str, variant: str, beam: str, sel: str,
+                        v_los_data: float) -> Tuple[np.ndarray, np.ndarray, float]:
+    """The simulation tau of one source: (profile (R,), resamples (boot, R), scale).
+
+    'direct': tau, tau_boot; 'ksz': tau_ksz, tau_ksz_boot; 'ksz_vdata': both times scale = sigma_v_los / v_los_data,
+    the CENTRAL sigma_v_los of the variant and selection also for every resample (the schema has no per-resample
+    sigma). The scale is 1 for the other kinds.
+    """
+    if kind == 'direct':
+        return sim_get(sim, 'tau', variant, beam, sel), sim_get(sim, 'tau_boot', variant, beam, sel), 1.
+    t, tb = sim_get(sim, 'tau_ksz', variant, beam, sel), sim_get(sim, 'tau_ksz_boot', variant, beam, sel)
+    if kind == 'ksz':
+        return t, tb, 1.
+    scale = float(sim_get(sim, 'sigma_v_los', variant, sel=sel)) / v_los_data
+    return t * scale, tb * scale, scale
+
+
+def calibrated_variants(cfg: Dict) -> Dict[str, List[Tuple[str, str]]]:
+    """lensfit.variants: per data sample, its calibrated variants and the fit of the lensing-fit record each is tied
+    to, as [(variant, fit), ...] (e.g. LRG_z1: lensfit / primary, lensfit_comoving / comoving_matched).
+
+    Raises:
+        ValueError: On an entry that is not {variant, fit}, a fit missing from lensfit.fits or without a
+            'calibrated' field, or a variant listed twice for one sample.
+    """
+    lf = cfg.get('lensfit') or {}
+    fits = lf.get('fits') or {}
+    for f, spec in fits.items():
+        if 'calibrated' not in ((spec or {}).get('fields') or {}):
+            raise ValueError(f"lensfit.fits.{f}.fields needs a 'calibrated' field (the verdict that flags rows)")
+    out = {}
+    for s, lst in (lf.get('variants') or {}).items():
+        pairs = []
+        for e in lst or []:
+            if not isinstance(e, dict) or set(e) != {'variant', 'fit'}:
+                raise ValueError(f"lensfit.variants[{s}]: each entry is {{variant: ..., fit: ...}}, got {e!r}")
+            if e['fit'] not in fits:
+                raise ValueError(f"lensfit.variants[{s}]: fit {e['fit']!r} is not in lensfit.fits {list(fits)}")
+            pairs.append((str(e['variant']), str(e['fit'])))
+        names = [v for v, _ in pairs]
+        if len(set(names)) != len(names):
+            raise ValueError(f"lensfit.variants[{s}] repeats a variant: {names}")
+        out[s] = pairs
+    return out
+
+
+def sample_variant_map(cfg: Dict, samples: Sequence[str]) -> Dict[str, List[str]]:
+    """The simulation variants compared with each data sample: sims.sample_variants[sample] if the config has that
+    map, else sims.variants for every sample. With lensfit.variants (each sample's calibrated variants), whichever of
+    the two gives the lists, per calibrated variant: a sample's list must hold its own calibrated variants and none of
+    another sample's (a data sample is never compared with a selection calibrated on another sample's lensing), and
+    two samples that share a simulation target (sims.sample_target) must not share a calibrated variant name (each
+    has its own fits; samples on different targets may, the name then meaning different files).
+
+    Raises:
+        ValueError: If a sample has no entry, or the lists break the rules above.
+    """
+    sc = cfg['sims']
+    sv = sc.get('sample_variants')
+    if sv:
+        miss = [s for s in samples if s not in sv]
+        if miss:
+            raise ValueError(f"sims.sample_variants has no entry for {miss}")
+        out = {s: list(sv[s]) for s in samples}
+    else:
+        out = {s: list(sc['variants']) for s in samples}
+    cal = calibrated_variants(cfg)
+    names = {s: {v for v, _ in p} for s, p in cal.items()}
+    tgt = sc.get('sample_target') or {}
+    for s, o in itertools.combinations(sorted(cal), 2):
+        common = sorted(names[s] & names[o])
+        if common and tgt.get(s) is not None and tgt.get(s) == tgt.get(o):
+            raise ValueError(f"lensfit.variants: {s} and {o} share the simulation target {tgt[s]} and the calibrated "
+                             f"variant names {common}: each needs its own (e.g. lensfit_{s}, lensfit_{o})")
+    for s in samples:
+        if len(set(out[s])) != len(out[s]):
+            raise ValueError(f"sims.sample_variants[{s}] repeats a variant: {out[s]}")
+        miss = [v for v, _ in cal.get(s, []) if v not in out[s]]
+        if miss:
+            raise ValueError(f"lensfit.variants[{s}]: {miss} is not among the variants compared with it {out[s]}")
+        others = set().union(*[names[o] for o in cal if o != s]) - names.get(s, set())
+        foreign = sorted(others & set(out[s]))
+        if foreign:
+            raise ValueError(f"the variants of {s} list {foreign}, calibrated on another sample's lensing")
+    return out
+
+
+def lookup(rec, path: str):
+    """The value at a dotted key path of a JSON record (integers index lists); KeyError if absent."""
+    v = rec
+    for part in path.split('.'):
+        if isinstance(v, dict) and part in v:
+            v = v[part]
+        elif isinstance(v, list) and part.lstrip('-').isdigit() and -len(v) <= int(part) < len(v):
+            v = v[int(part)]
+        else:
+            raise KeyError(path)
+    return v
+
+
+def lensfit_cell(v):
+    """A lensing-fit value for a CSV cell: numbers and strings as they are, lists and dicts as compact JSON."""
+    if isinstance(v, (dict, list)):
+        return json.dumps(v, sort_keys=True, separators=(',', ':'))
+    return v
+
+
+def lensfit_fields(rec: Dict, fields: Dict[str, Sequence[str]]) -> Tuple[Dict, Dict[str, str], List[str]]:
+    """The configured fields of a lensing-fit record: for each output name the first of its candidate key paths
+    present. Returns (values, the key path used per field, the fields not found)."""
+    vals, used, miss = {}, {}, []
+    for name, paths in fields.items():
+        for p in ([paths] if isinstance(paths, str) else list(paths)):
+            try:
+                vals[name], used[name] = lensfit_cell(lookup(rec, p)), p
+                break
+            except KeyError:
+                continue
+        else:
+            miss.append(name)
+    return vals, used, miss
+
+
+def lensfit_path(cfg: Dict, root: str, sample: str, label: str) -> str:
+    """lensfit.file for a data sample and simulation label."""
+    return R.fmt(cfg['lensfit']['file'], tsz_root=root, sample=sample, sim_label=label)
+
+
+def read_lensfit(cfg: Dict, root: str, samples: Sequence[str], notes: List[str]) -> Dict[Tuple[str, str], Dict]:
+    """The lensing-fit record of each data sample and simulation of its target: the record-level lensfit.fields
+    (vals, used) and, for each fit the samples' calibrated variants use, lensfit.fits.{fit}.fields (fit_vals[fit],
+    fit_used[fit]).
+
+    Returns:
+        {(sample, sim_label): {'path', 'record' (size, mtime), 'content' (the whole JSON), 'vals', 'used',
+        'fit_vals', 'fit_used'}} or {'path', 'missing': True, ...} (empty dicts) for a record that is absent (noted).
+
+    Raises:
+        ValueError: If a configured field, record-level or of one fit, is found in none of the records read (a
+            wrong key must not give an empty column silently).
+    """
+    lf = cfg['lensfit']
+    cal = calibrated_variants(cfg)
+    rec_fields = lf.get('fields') or {}
+    fits = sorted({f for s in samples for _, f in cal.get(s, [])})
+    fit_fields = {f: lf['fits'][f]['fields'] for f in fits}
+    out, found = {}, set()
+    for sample in samples:
+        for lab in cfg['sims']['labels'].get(cfg['sims']['sample_target'][sample]) or []:
+            path = lensfit_path(cfg, root, sample, lab)
+            if not os.path.exists(path):
+                notes.append(f"lensing fit {sample}/{lab}: {path} missing: its summary columns left empty")
+                out[(sample, lab)] = {'path': path, 'missing': True, 'vals': {}, 'used': {},
+                                      'fit_vals': {f: {} for f in fits}, 'fit_used': {f: {} for f in fits}}
+                continue
+            with open(path) as fh:
+                rec = json.load(fh)
+            vals, used, miss = lensfit_fields(rec, rec_fields)
+            found |= {('', k) for k in used}
+            ent = {'path': path, 'record': R.file_record(path), 'content': rec, 'vals': vals, 'used': used,
+                   'fit_vals': {}, 'fit_used': {}}
+            for f in fits:
+                fv, fu, fm = lensfit_fields(rec, fit_fields[f])
+                ent['fit_vals'][f], ent['fit_used'][f] = fv, fu
+                found |= {(f, k) for k in fu}
+                miss += [f"{f}.{k}" for k in fm]
+            if miss:
+                notes.append(f"lensing fit {path}: no key for {miss}: those columns empty")
+            out[(sample, lab)] = ent
+    n_read = sum('content' in r for r in out.values())
+    never = [f"fields.{k} {rec_fields[k]}" for k in rec_fields if ('', k) not in found]
+    never += [f"fits.{f}.fields.{k} {fit_fields[f][k]}" for f in fits for k in fit_fields[f] if (f, k) not in found]
+    if n_read and never:
+        raise ValueError(f"lensfit {never} are in none of the {n_read} lensing-fit records read: a wrong key name?")
+    return out
+
+
+def not_calibrated(cal: Dict[str, List[Tuple[str, str]]], lf_recs: Dict[Tuple[str, str], Dict]) -> Dict:
+    """{(sample, sim_label, variant): flags} for each calibrated variant whose own fit says calibrated = false."""
+    out = {}
+    for (s, lab), r in lf_recs.items():
+        for v, f in cal.get(s, []):
+            fv = r['fit_vals'].get(f, {})
+            if fv.get('calibrated') is False:
+                out[(s, lab, v)] = fv.get('flags')
+    return out
+
+
+def calibration_flag(sample: str, label: str, variant: str, not_cal: Dict[Tuple[str, str, str], object]) -> str:
+    """'' or why a row of a calibrated variant is not calibrated (the verdict of its own fit in the record)."""
+    if (sample, label, variant) not in not_cal:
+        return ''
+    flags = not_cal[(sample, label, variant)]
+    if isinstance(flags, str) and flags.startswith('['):   # a list, as lensfit_cell writes it
+        flags = '; '.join(str(x) for x in json.loads(flags))
+    return f"lensing fit not calibrated ({flags if flags not in (None, '') else 'no flags given'})"
+
+
+def check_calibrated_rows(cfg: Dict, samples: Sequence[str], svar: Dict[str, List[str]], sims: Dict,
+                          theta_res: Dict, not_cal: Dict, notes: List[str]) -> None:
+    """Every calibrated variant of a sample (lensfit.variants, compared per svar) must have simulation rows from some
+    file of its target, unless every loaded file of the target marks that variant empty in all selections
+    (is_empty) or that variant's own fit in the sample's record for the file says it is not calibrated: then a
+    prominent note.
+
+    Raises:
+        ValueError: If a calibrated variant gave no row and some file holds neither excuse.
+    """
+    cal = calibrated_variants(cfg)
+    have = {(k[0], k[5]) for k in theta_res}
+    for s in samples:
+        for v, fit in cal.get(s, []):
+            if v not in svar[s] or (s, v) in have:
+                continue
+            tgt = cfg['sims']['sample_target'][s]
+            unexcused = []
+            for (t, lab), sim in sims.items():
+                if t != tgt:
+                    continue
+                empty = v in sim['idx']['variants'] and \
+                    all(is_empty(sim, v, sel) for sel in sim['names']['selections'])
+                if not (empty or (s, lab, v) in not_cal):
+                    unexcused.append(lab)
+            if unexcused:
+                raise ValueError(f"{s}: its calibrated variant {v!r} (fit {fit}) gave no simulation row, and the "
+                                 f"files of {tgt} for {unexcused} neither mark it empty nor have a {fit} fit that "
+                                 "says 'not calibrated'")
+            notes.insert(0, f"NOTE: {s} has NO row for its calibrated variant {v!r} (fit {fit}: every file of {tgt} "
+                            "marks it empty or that fit is not calibrated)")
 
 
 ##################################################################################
@@ -668,6 +1006,27 @@ def plan(cfg: Dict, dcfg: Dict, samples: Sequence[str], selections: Sequence[Opt
         for f in sorted(glob.glob(os.path.join(d, '*.npz'))):
             if os.path.realpath(f) not in listed:
                 p['unlisted_sims'].append({'target': t, 'path': f})
+    if cfg.get('lensfit'):
+        # the calibrated variant names each existing file lacks (only its 'variants' array is read)
+        cal = calibrated_variants(cfg)
+        p['missing_calibrated'] = []
+        for e in p['sims']:
+            if not e['exists']:
+                continue
+            with np.load(e['path'], allow_pickle=False) as f:
+                names = set(_strings(f['variants'], 'variants', e['path'])) if 'variants' in f.files else set()
+            for sample in samples:
+                if cfg['sims']['sample_target'][sample] != e['target']:
+                    continue
+                for v, fit in cal.get(sample, []):
+                    if v not in names:
+                        p['missing_calibrated'].append({'sample': sample, 'sim': e['sim'], 'variant': v,
+                                                        'fit': fit, 'path': e['path']})
+        p['lensfit'] = []
+        for sample in samples:
+            for lab in cfg['sims']['labels'].get(cfg['sims']['sample_target'][sample]) or []:
+                path = lensfit_path(cfg, root, sample, lab)
+                p['lensfit'].append({'sample': sample, 'sim': lab, 'path': path, 'exists': os.path.exists(path)})
     return p
 
 
@@ -686,6 +1045,11 @@ def print_plan(p: Dict, outputs: Dict) -> None:
         print(f"  sim {e['target']}/{e['sim']}: {e['path']} [{'exists' if e['exists'] else 'missing: would be skipped'}]")
     for e in p['unlisted_sims']:
         print(f"  NOTE: {e['path']} is present for target {e['target']} but not listed in the config")
+    for e in p.get('missing_calibrated', []):
+        print(f"  NOTE: {e['path']} has no variant {e['variant']!r} (the calibrated variant of {e['sample']})")
+    for e in p.get('lensfit', []):
+        print(f"  lensing fit {e['sample']}/{e['sim']}: {e['path']} "
+              f"[{'exists' if e['exists'] else 'missing: summary columns would be left empty'}]")
     print(f"  would write under {outputs['out_dir']} (tag {outputs['tag']}); figure copies to {outputs['copy_dir']}")
 
 
@@ -729,6 +1093,18 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
     deltas = [float(d) for d in dcfg.get('deltas', [1., 4.])]
     maps = list(dcfg['tsz']['maps'])
     me = dcfg['conversion']['m_e_c2_keV']
+    sc = cfg['sims']
+    v_los_data = float(dcfg['conversion']['v_los_km_s'])
+    ts_col = sc.get('tau_sources') is not None   # tau_source columns only when the config lists tau sources
+    tau_sources = list(sc['tau_sources']) if ts_col else ['tau']
+    kinds = tau_source_kinds(tau_sources, v_los_data)
+    use_ksz = any(k != 'direct' for k in kinds.values())
+    svar = sample_variant_map(cfg, samples)
+    per_sample = bool(sc.get('sample_variants'))
+    variants = list(dict.fromkeys(list(sc.get('variants') or []) + [v for s in samples for v in svar[s]]))
+    bad = [t for t in (cfg['figures'].get('teff_tau_sources') or []) if t not in tau_sources]
+    if bad:
+        raise ValueError(f"figures.teff_tau_sources {bad} are not among sims.tau_sources {tau_sources}")
     p = plan(cfg, dcfg, samples, selections_d)
     if dry_run:
         print_plan(p, {'out_dir': root_out, 'tag': out['tag'], 'copy_dir': copy_dir})
@@ -753,9 +1129,8 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
     if dcfg.get('cross_cov'):
         notes.append('the data config lists cross-covariances: used for the data fits, not for the simulation '
                      'weights (the formula of the simulation theta has none)')
-    sc = cfg['sims']
     data_beam, (beam_a, beam_b) = sc['data_beam'], sc['beam_pair']
-    variants, beams = list(sc['variants']), list(dict.fromkeys([data_beam, beam_a, beam_b]))
+    beams = list(dict.fromkeys([data_beam, beam_a, beam_b]))
     boot_n_phi = int(sc.get('boot_n_phi', R.N_PHI))
     max_nf = float(sc.get('max_nonfinite_frac', MAX_NONFINITE_FRAC))
     shared = {t: [x for x in dcfg['samples'] if sc['sample_target'].get(x) == t]
@@ -773,6 +1148,19 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
         sims[(e['target'], e['sim'])] = load_sim(e['path'], radii)
     for e in p['unlisted_sims']:
         notes.append(f"{e['path']} is present for target {e['target']} but not listed in the config: not used")
+    for (t, lab), sim in sims.items():
+        for k in sorted({kd for kd in kinds.values() if kd != 'direct'}):
+            why = tau_source_missing(sim, k)
+            if why:
+                notes.append(f"simulation {t}/{lab}: {why}: tau sources "
+                             f"{', '.join(n for n, kd in kinds.items() if kd == k)} skipped for this file")
+    # lensing-fit records (before the fits: their verdicts flag rows)
+    cal = calibrated_variants(cfg)
+    cal_fit = {(s, v): f for s, pairs in cal.items() for v, f in pairs}
+    lf_recs: Dict[Tuple[str, str], Dict] = {}
+    if cfg.get('lensfit'):
+        lf_recs = read_lensfit(cfg, dcfg['tsz']['root'], samples, notes)
+    not_cal = not_calibrated(cal, lf_recs)
     # simulation thetas
     sim_rows, theta_res = [], {}
     for (sample, sel, m), d in data.items():
@@ -782,14 +1170,34 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
                 continue
             if not np.allclose(sim['radii'], d['radii'], rtol=1e-6, atol=0):
                 raise ValueError(f"{sim['path']}: R_arcmin {sim['radii']} differs from {sample}'s radii {d['radii']}")
-            for v in variants:
+            for v in svar[sample]:
+                if per_sample and v not in sim['idx']['variants']:
+                    notes.append(f"simulation {t}/{lab}: variant {v} absent from the file (e.g. its lensing fit "
+                                 f"failed): its rows for {sample} skipped")
+                    continue
+                if is_empty(sim, v, sel):
+                    notes.append(f"simulation {t}/{lab}: {v}/{sel} {EMPTY_NOTE}: its rows for {sample} skipped")
+                    continue
                 for bm in beams:
                     if not has_names(sim, v, bm, sel):
                         notes.append(f"simulation {t}/{lab}: no {v}/{bm}/{sel}, skipped")
                         continue
-                    ys, ts = sim_get(sim, 'y', v, bm, sel), sim_get(sim, 'tau', v, bm, sel)
-                    yb, tb = sim_get(sim, 'y_boot', v, bm, sel), sim_get(sim, 'tau_boot', v, bm, sel)
-                    for rg in ranges:
+                    ys, yb = sim_get(sim, 'y', v, bm, sel), sim_get(sim, 'y_boot', v, bm, sel)
+                    srcs = []
+                    for tsrc in tau_sources:
+                        if tau_source_missing(sim, kinds[tsrc]):
+                            continue   # noted once per file above
+                        src = (tsrc,) + tau_source_profiles(sim, kinds[tsrc], v, bm, sel, v_los_data)
+                        if not (np.isfinite(src[3]) and src[3] > 0):
+                            notes.append(f"simulation {t}/{lab}: sigma_v_los of {v}/{sel} is "
+                                         f"{src[3] * v_los_data:g} km/s: tau source {tsrc} skipped there")
+                            continue
+                        if not np.all(np.isfinite(src[1])):
+                            notes.append(f"simulation {t}/{lab}: {v}/{bm}/{sel} has a non-finite central "
+                                         f"{tsrc}: that tau source skipped there")
+                            continue
+                        srcs.append(src)
+                    for (tsrc, ts, tb, scale), rg in itertools.product(srcs, ranges):
                         ib = range_bins(d['radii'], rg)
                         hy, ht = R.hartlap(d['n_y'], len(ib)), R.hartlap(d['n_tau'], len(ib))
                         Cy_h, Ct_h = d['Cy'][np.ix_(ib, ib)] / hy, d['Ct'][np.ix_(ib, ib)] / ht
@@ -800,13 +1208,13 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
                         with np.errstate(divide='ignore', invalid='ignore'):
                             pb = ys[ib] / ts[ib]
                             ros = float(np.sum(ys[ib]) / np.sum(ts[ib]))
-                        key = (sample, sel, m, t, lab, v, bm, rg['name'])
+                        key = (sample, sel, m, t, lab, v, bm, tsrc, rg['name'])
                         theta_res[key] = {'theta': th, 'boot': cb['theta'], 'summary': bs, 'ratio_of_sums': ros,
-                                          'y': ys[ib], 'tau': ts[ib], 'Cy_h': Cy_h, 'Ct_h': Ct_h}
+                                          'y': ys[ib], 'tau': ts[ib], 'Cy_h': Cy_h, 'Ct_h': Ct_h, 'scale': scale}
                         if bm == data_beam:   # the amplitudes of the data on each simulation resample
                             theta_res[key]['A_y_boot'] = amplitude_boot(d['y'][ib], yb[:, ib], Cy_h)
                             theta_res[key]['A_tau_boot'] = amplitude_boot(d['tau'][ib], tb[:, ib], Ct_h)
-                        sim_rows.append({
+                        sim_rows.append(with_source({
                             'sample': sample, 'selection': sel, 'map': m, 'range': rg['name'], 'n_bins': len(ib),
                             'target': t, 'sim': lab, 'variant': v, 'beam': bm, 'theta_sim': th,
                             'theta_sim_p16': bs['p16'], 'theta_sim_p84': bs['p84'],
@@ -819,10 +1227,11 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
                             'theta_over_ratio_of_sums': th / ros if ros else np.nan,
                             'ratio_per_bin': ' '.join(f"{x:.6g}" for x in pb),
                             'ratio_per_bin_min': float(np.min(pb)), 'ratio_per_bin_max': float(np.max(pb)),
-                            'hartlap_y': hy, 'hartlap_tau': ht, 'sim_file': sim['path']})
+                            'hartlap_y': hy, 'hartlap_tau': ht, 'sim_file': sim['path']}, tsrc, scale, ts_col))
+    check_calibrated_rows(cfg, samples, svar, sims, theta_res, not_cal, notes)
     # comparison at the data beam
-    cmp_rows = []
-    for (sample, sel, m, t, lab, v, bm, rgn), res in theta_res.items():
+    cmp_rows, cmp_by = [], {}
+    for (sample, sel, m, t, lab, v, bm, tsrc, rgn), res in theta_res.items():
         if bm != data_beam:
             continue
         d, f = data[(sample, sel, m)], dfits[(sample, sel, m, rgn)]
@@ -860,17 +1269,42 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
             q_sim = std_finite(res['A_y_boot'] / res['A_tau_boot'])
         row.update({'A_y_over_A_tau': q, 'A_y_over_A_tau_err_data': q_data, 'A_y_over_A_tau_err_sim': q_sim,
                     'A_y_over_A_tau_err': float(np.hypot(q_data, q_sim)), 'sim_file': sim['path']})
+        row = with_source(row, tsrc, res['scale'], ts_col)
+        if cfg.get('lensfit'):
+            row['calibration_fit'] = cal_fit.get((sample, v), '')
+            row['calibration_flag'] = calibration_flag(sample, lab, v, not_cal)
         cmp_rows.append(row)
-    beam_rows, spread_rows = beam_tables(theta_res, data, ranges, beam_a, beam_b, sims)
-    mass_rows = mass_table(theta_res, sims, data, cfg, me, data_beam, maps, variants)
-    prof_rows = sim_profile_rows(sims, variants, beams)
+        cmp_by[(sample, sel, m, t, lab, v, bm, tsrc, rgn)] = row
+    beam_rows, spread_rows = beam_tables(theta_res, data, ranges, beam_a, beam_b, sims, ts_col)
+    mass_rows = mass_table(theta_res, sims, data, cfg, me, data_beam, maps, variants, ts_col)
+    prof_rows = sim_profile_rows(sims, variants, beams, use_ksz, notes)
+    # velocities, tau_ksz / tau and the lensing-fit summary (only with kSZ tau sources or a lensfit section)
+    tgt_vars = {t: [v for v in variants if any(v in svar[s] for s in samples if sc['sample_target'][s] == t)]
+                for t in set(sc['sample_target'][s] for s in samples)}
+    vel_rows = velocity_table(sims, tgt_vars, v_los_data, notes) if use_ksz else []
+    kt_rows = ksz_tau_table(sims, tgt_vars, beams, ranges, notes) if use_ksz else []
+    lf_rows, lf_records = [], {}
+    if cfg.get('lensfit'):
+        lf_rows = lensfit_table(cfg, lf_recs, samples, sims, theta_res, cmp_by, dfits, svar, tau_sources,
+                                data_beam, maps, me, notes, ts_col, not_cal)
+        lf_records = {f"{s}/{lab}": {k: r[k] for k in ('path', 'record', 'content', 'missing') if k in r}
+                      for (s, lab), r in lf_recs.items()}
     # outputs
     notes[:] = list(dict.fromkeys(notes))   # one line per distinct note
     tag = out['tag']
     stem = os.path.join(root_out, f"ksz_ratio_sims_{tag}")
     head = header(cfg, dcfg, zv, data_beam, boot_n_phi, max_nf, shared)
+    if ts_col or cfg.get('lensfit'):
+        head += header_extra(cfg, tau_sources, kinds, v_los_data, svar)
+    extra = []
+    if use_ksz:
+        extra += [('velocity', vel_rows, head + VELOCITY_NOTE.format(v=v_los_data)),
+                  ('tau_ksz_over_tau', kt_rows, head + KSZ_TAU_NOTE)]
+    if cfg.get('lensfit'):
+        extra.append(('lensfit', lf_rows, head + LENSFIT_NOTE.format(
+            beam=data_beam, rng=cfg['figures']['range'], wmap=cfg['figures'].get('sim_weight_map') or maps[0])))
     written = []
-    for name, rows, note in (
+    for name, rows, note in extra + [
             ('comparison', cmp_rows, head + COMPARISON_NOTE),
             ('sim_theta', sim_rows, head + SIM_THETA_NOTE),
             ('beam', beam_rows, head + BEAM_NOTE.format(a=beam_a, b=beam_b)),
@@ -880,7 +1314,7 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
                                                 'deviations (ddof = 1) and y/tau per bin.'),
             ('data_check', check_rows, head + 'Every data fit recomputed with tsz_ksz_ratio.fit_ratio equals the data '
                                               'CSV as written (.6g strings) in fields_compared; inputs_match_data_json:'
-                                              ' the same files, sizes and mtimes as the data JSON records.')):
+                                              ' the same files, sizes and mtimes as the data JSON records.')]:
         path = f"{stem}_{name}.csv"
         R.write_text(path, root_out, R.csv_text(rows, note + ('\nSkipped: ' + '; '.join(notes) if notes else '')))
         written.append(path)
@@ -890,20 +1324,30 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
             'data_inputs': {'/'.join(k): v['records'] for k, v in data.items()}, 'subset_mean_checks': sm_checks,
             'sims': {f"{t}/{lab}": {'record': s['record'], 'sidecar_record': s['sidecar_record'],
                                     'sidecar': s['sidecar'], 'names': s['names'], 'n_boot': s['n_boot'],
-                                    'resample_keys_in_sidecar': resample_keys(s['sidecar'])}
+                                    'resample_keys_in_sidecar': resample_keys(s['sidecar']),
+                                    'optional_arrays': s['optional']}
                      for (t, lab), s in sims.items()},
             'conventions': head, 'notes': notes, 'git_commit': R._git_commit(),
             'timestamp': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    if ts_col or cfg.get('lensfit'):
+        side.update({'tau_sources': kinds, 'v_los_data_km_s': v_los_data, 'sample_variants': svar})
+    if cfg.get('lensfit'):
+        side['lensfit_records'] = lf_records
     R.write_text(f"{stem}.json", root_out, json.dumps(side, indent=1, default=str))
     written.append(f"{stem}.json")
-    written += figures(cfg, dcfg, dfits, data, theta_res, sims, ranges, maps, variants, data_beam, me, copy_dir)
+    teff_src = list(cfg['figures'].get('teff_tau_sources') or tau_sources) if ts_col else ['tau']
+    not_drawn = set(not_cal)   # (sample, sim, variant): calibrated variants whose own fit says not calibrated
+    written += figures(cfg, dcfg, dfits, data, theta_res, sims, ranges, maps, svar, data_beam, me, copy_dir,
+                       teff_src, ts_col, not_drawn)
+    if kt_rows:
+        written += ksz_tau_figure(cfg, data, sims, kt_rows, svar, data_beam, copy_dir)
     for line in notes:
         print(f"[ksz_ratio_sims] {line}")
     print(f"[ksz_ratio_sims] {len(cmp_rows)} comparison rows; wrote {len(written)} files under {root_out}"
           + (f" (figure copies in {copy_dir})" if copy_dir else ''))
     return {'comparison': cmp_rows, 'sim_theta': sim_rows, 'beam': beam_rows, 'beam_spread': spread_rows,
-            'mass': mass_rows, 'sim_profiles': prof_rows, 'data_check': check_rows, 'notes': notes,
-            'written': written}
+            'mass': mass_rows, 'sim_profiles': prof_rows, 'data_check': check_rows, 'velocity': vel_rows,
+            'tau_ksz_over_tau': kt_rows, 'lensfit': lf_rows, 'notes': notes, 'written': written}
 
 
 def resample_keys(side: Optional[Dict]) -> Dict:
@@ -920,14 +1364,27 @@ def resample_keys(side: Optional[Dict]) -> Dict:
     return out
 
 
+def with_source(row: Dict, tau_source: str, scale: float, on: bool, after: str = 'beam') -> Dict:
+    """The row with tau_source and tau_source_scale inserted after column *after* (unchanged if not *on*)."""
+    if not on:
+        return row
+    out = {}
+    for k, v in row.items():
+        out[k] = v
+        if k == after:
+            out['tau_source'], out['tau_source_scale'] = tau_source, scale
+    return out
+
+
 def beam_tables(theta_res: Dict, data: Dict, ranges: List[Dict], beam_a: str, beam_b: str,
-                sims: Dict) -> Tuple[List[Dict], List[Dict]]:
-    """Per simulation: theta(beam_a)/theta(beam_b) and the y and tau amplitudes; the spread across simulations."""
+                sims: Dict, ts_col: bool = False) -> Tuple[List[Dict], List[Dict]]:
+    """Per simulation: theta(beam_a)/theta(beam_b) and the y and tau amplitudes; the spread across simulations.
+    Per tau source (a tau_source column after 'variant' when ts_col)."""
     rows, groups = [], {}
-    for (sample, sel, m, t, lab, v, bm, rgn), ra in theta_res.items():
+    for (sample, sel, m, t, lab, v, bm, tsrc, rgn), ra in theta_res.items():
         if bm != beam_a:
             continue
-        rb = theta_res.get((sample, sel, m, t, lab, v, beam_b, rgn))
+        rb = theta_res.get((sample, sel, m, t, lab, v, beam_b, tsrc, rgn))
         if rb is None:
             continue
         with np.errstate(divide='ignore', invalid='ignore'):
@@ -950,10 +1407,11 @@ def beam_tables(theta_res: Dict, data: Dict, ranges: List[Dict], beam_a: str, be
                'tau_amp_beam_over_nobeam': at['A'],
                'tau_sum_beam_over_nobeam': float(np.sum(ra['tau']) / np.sum(rb['tau'])),
                'y_amp_over_tau_amp': ay['A'] / at['A'] if at['A'] else np.nan, 'sim_file': sims[(t, lab)]['path']}
+        row = with_source(row, tsrc, ra['scale'], ts_col, after='variant')
         rows.append(row)
-        groups.setdefault((sample, sel, m, rgn, v), []).append(row)
+        groups.setdefault((sample, sel, m, rgn, v, tsrc), []).append(row)
     spread = []
-    for (sample, sel, m, rgn, v), rs in groups.items():
+    for (sample, sel, m, rgn, v, tsrc), rs in groups.items():
         F = np.array([r['theta_beam_factor'] for r in rs], float)
         e = np.array([r['theta_beam_factor_std_independent'] for r in rs], float)
         fin = F[np.isfinite(F)]
@@ -961,7 +1419,7 @@ def beam_tables(theta_res: Dict, data: Dict, ranges: List[Dict], beam_a: str, be
         sd = float(np.std(fin, ddof=1)) if len(fin) > 1 else np.nan
         med_e = float(np.nanmedian(e)) if np.any(np.isfinite(e)) else np.nan
         spread.append({'sample': sample, 'selection': sel, 'map': m, 'range': rgn, 'variant': v,
-                       'n_sims': len(rs), 'sims': ' '.join(r['sim'] for r in rs), 'theta_beam_factor_mean': mean,
+                       **({'tau_source': tsrc} if ts_col else {}), 'n_sims': len(rs), 'sims': ' '.join(r['sim'] for r in rs), 'theta_beam_factor_mean': mean,
                        'theta_beam_factor_std_across_sims': sd,
                        'theta_beam_factor_min': float(np.min(fin)) if len(fin) else np.nan,
                        'theta_beam_factor_max': float(np.max(fin)) if len(fin) else np.nan,
@@ -973,35 +1431,38 @@ def beam_tables(theta_res: Dict, data: Dict, ranges: List[Dict], beam_a: str, be
 
 
 def mass_table(theta_res: Dict, sims: Dict, data: Dict, cfg: Dict, me: float, beam: str, maps: List[str],
-               variants: List[str]) -> List[Dict]:
-    """n_halo and the mean masses per data sample, simulation, variant and selection, next to theta_sim."""
+               variants: List[str], ts_col: bool = False) -> List[Dict]:
+    """n_halo and the mean masses per data sample, simulation, variant and selection, next to theta_sim (per tau
+    source: a tau_source column after 'variant' when ts_col)."""
     rng = cfg['figures']['range']
     rows = []
     seen = set()
-    for (sample, sel, m, t, lab, v, bm, rgn) in theta_res:
-        k = (sample, sel, t, lab, v)
+    for (sample, sel, m, t, lab, v, bm, tsrc, rgn) in theta_res:
+        k = (sample, sel, t, lab, v, tsrc)
         if bm != beam or rgn != rng or k in seen:
             continue
         seen.add(k)
         sim = sims[(t, lab)]
         g = {x: float(sim_get(sim, x, v, sel=sel)) for x in SIM_MASSES}
         row = {'sample': sample, 'selection': sel, 'target': t, 'sim': lab, 'variant': v,
-               'n_halo': int(g['n_halo']), 'mean_log10_mstar': g['mean_log10_mstar'],
+               **({'tau_source': tsrc} if ts_col else {}), 'n_halo': int(g['n_halo']), 'mean_log10_mstar': g['mean_log10_mstar'],
                'mean_log10_mparent': g['mean_log10_mparent'], 'log10_mean_mparent': g['log10_mean_mparent'],
                'log10_mean_minus_mean_log10_mparent': g['log10_mean_mparent'] - g['mean_log10_mparent'],
                'range': rng, 'beam': beam}
         for mm in maps:
-            r = theta_res.get((sample, sel, mm, t, lab, v, bm, rgn))
+            r = theta_res.get((sample, sel, mm, t, lab, v, bm, tsrc, rgn))
             row[f'theta_sim_{mm}'] = r['theta'] if r else np.nan
             row[f'kT_sim_{mm}_keV'] = r['theta'] * me if r else np.nan
-        r0 = theta_res.get((sample, sel, maps[0], t, lab, v, bm, rgn))
+        r0 = theta_res.get((sample, sel, maps[0], t, lab, v, bm, tsrc, rgn))
         row['ratio_of_sums_sim'] = r0['ratio_of_sums'] if r0 else np.nan
         rows.append(row)
     return rows
 
 
-def sim_profile_rows(sims: Dict, variants: List[str], beams: List[str]) -> List[Dict]:
-    """The simulations' profiles per target, simulation, variant, beam, selection and radius."""
+def sim_profile_rows(sims: Dict, variants: List[str], beams: List[str], ksz: bool = False,
+                     notes: Optional[List[str]] = None) -> List[Dict]:
+    """The simulations' profiles per target, simulation, variant, beam, selection and radius (with ksz, also tau_ksz
+    of the files that have it); empty variants and selections (is_empty) left out with a note."""
     rows = []
     for (t, lab), sim in sims.items():
         for v in variants:
@@ -1009,13 +1470,177 @@ def sim_profile_rows(sims: Dict, variants: List[str], beams: List[str]) -> List[
                 for sel in sim['names']['selections']:
                     if not has_names(sim, v, bm, sel):
                         continue
+                    if is_empty(sim, v, sel):
+                        if notes is not None:
+                            notes.append(f"simulation {t}/{lab}: {v}/{sel} {EMPTY_NOTE}: not in the profile table")
+                        continue
                     y, tau = sim_get(sim, 'y', v, bm, sel), sim_get(sim, 'tau', v, bm, sel)
                     ey = np.std(sim_get(sim, 'y_boot', v, bm, sel), axis=0, ddof=1)
                     et = np.std(sim_get(sim, 'tau_boot', v, bm, sel), axis=0, ddof=1)
+                    kz = ksz and sim['has_ksz']
+                    if kz:
+                        tk = sim_get(sim, 'tau_ksz', v, bm, sel)
+                        ek = np.std(sim_get(sim, 'tau_ksz_boot', v, bm, sel), axis=0, ddof=1)
                     for i, Rr in enumerate(sim['radii']):
-                        rows.append({'target': t, 'sim': lab, 'variant': v, 'beam': bm, 'selection': sel, 'R0': Rr,
-                                     'y': y[i], 'y_boot_std': ey[i], 'tau': tau[i], 'tau_boot_std': et[i],
-                                     'y_over_tau': y[i] / tau[i] if tau[i] else np.nan})
+                        row = {'target': t, 'sim': lab, 'variant': v, 'beam': bm, 'selection': sel, 'R0': Rr,
+                               'y': y[i], 'y_boot_std': ey[i], 'tau': tau[i], 'tau_boot_std': et[i],
+                               'y_over_tau': y[i] / tau[i] if tau[i] else np.nan}
+                        if kz:
+                            row.update({'tau_ksz': tk[i], 'tau_ksz_boot_std': ek[i],
+                                        'tau_ksz_over_tau': tk[i] / tau[i] if tau[i] else np.nan})
+                        rows.append(row)
+    return rows
+
+
+def velocity_table(sims: Dict, tgt_vars: Dict[str, List[str]], v_los_data: float, notes: List[str]) -> List[Dict]:
+    """The velocities of each simulation, variant and selection (km/s): mean_v_los, sigma_v_los, the three axes and
+    sigma_v_los / v_los_data (the factor by which the data convention misstates the velocity normalisation)."""
+    rows = []
+    for (t, lab), sim in sims.items():
+        miss = [k for k in ('mean_v_los', 'sigma_v_los') if k not in sim['arrays']]
+        if miss:
+            notes.append(f"simulation {t}/{lab}: no {' and '.join(miss)}: not in the velocity table")
+            continue
+        for v in tgt_vars.get(t, []):
+            if v not in sim['idx']['variants']:
+                continue
+            for sel in sim['names']['selections']:
+                if is_empty(sim, v, sel):
+                    notes.append(f"simulation {t}/{lab}: {v}/{sel} {EMPTY_NOTE}: not in the velocity table")
+                    continue
+                sv = float(sim_get(sim, 'sigma_v_los', v, sel=sel))
+                row = {'target': t, 'sim': lab, 'variant': v, 'selection': sel,
+                       'n_halo': int(sim_get(sim, 'n_halo', v, sel=sel)),
+                       'mean_v_los_km_s': float(sim_get(sim, 'mean_v_los', v, sel=sel)), 'sigma_v_los_km_s': sv}
+                ax = sim_get(sim, 'sigma_v_axes', v, sel=sel) if 'sigma_v_axes' in sim['arrays'] else [np.nan] * 3
+                row.update({f'sigma_v_axis{i}_km_s': float(ax[i]) for i in range(3)})
+                row.update({'v_los_data_km_s': v_los_data, 'sigma_v_los_over_v_los_data': sv / v_los_data,
+                            'sim_file': sim['path']})
+                rows.append(row)
+    return rows
+
+
+def ksz_tau_table(sims: Dict, tgt_vars: Dict[str, List[str]], beams: List[str], ranges: List[Dict],
+                  notes: Optional[List[str]] = None) -> List[Dict]:
+    """tau_ksz / tau per bin (scope 'bin') and as the ratio of sums over each range (scope 'range'), per simulation,
+    variant, beam and selection, with the bootstrap summary of the same ratio on each halo resample (tau_ksz_boot and
+    tau_boot are the same resamples). Weight-free: no data covariance enters. Empty variants and selections
+    (is_empty) or a non-finite central tau_ksz are left out with a note."""
+    notes = notes if notes is not None else []
+    rows = []
+    for (t, lab), sim in sims.items():
+        if not sim['has_ksz']:
+            continue
+        radii = sim['radii']
+        for v in tgt_vars.get(t, []):
+            for bm in beams:
+                for sel in sim['names']['selections']:
+                    if not has_names(sim, v, bm, sel):
+                        continue
+                    tt, tk = sim_get(sim, 'tau', v, bm, sel), sim_get(sim, 'tau_ksz', v, bm, sel)
+                    if is_empty(sim, v, sel) or not np.all(np.isfinite(tk)):
+                        notes.append(f"simulation {t}/{lab}: {v}/{sel} {EMPTY_NOTE} (or a non-finite tau_ksz): "
+                                     "not in the tau_ksz/tau table")
+                        continue
+                    ttb, tkb = sim_get(sim, 'tau_boot', v, bm, sel), sim_get(sim, 'tau_ksz_boot', v, bm, sel)
+                    base = {'target': t, 'sim': lab, 'variant': v, 'beam': bm, 'selection': sel,
+                            'n_halo': int(sim_get(sim, 'n_halo', v, sel=sel))}
+                    scopes = [('bin', '', np.array([i])) for i in range(len(radii))] + \
+                        [('range', rg['name'], range_bins(radii, rg)) for rg in ranges]
+                    for scope, rgn, ib in scopes:
+                        with np.errstate(divide='ignore', invalid='ignore'):
+                            r = float(np.sum(tk[ib]) / np.sum(tt[ib]))
+                            rb = np.sum(tkb[:, ib], axis=1) / np.sum(ttb[:, ib], axis=1)
+                        bs = boot_summary(rb)
+                        rows.append(dict(base, scope=scope, range=rgn, R0=' '.join(f"{x:g}" for x in radii[ib]),
+                                         n_bins=len(ib), tau=float(np.sum(tt[ib])), tau_ksz=float(np.sum(tk[ib])),
+                                         tau_ksz_over_tau=r, p16=bs['p16'], p84=bs['p84'],
+                                         std_finite=bs['std_finite'], n_boot=bs['n_boot'],
+                                         n_boot_nonfinite=bs['n_nonfinite'], boot_flag=bs['boot_flag'],
+                                         sim_file=sim['path']))
+    return rows
+
+
+def lensfit_table(cfg: Dict, lf_recs: Dict[Tuple[str, str], Dict], samples: Sequence[str], sims: Dict,
+                  theta_res: Dict, cmp_by: Dict, dfits: Dict, svar: Dict[str, List[str]], tau_sources: List[str],
+                  beam: str, maps: List[str], me: float, notes: List[str], ts_col: bool,
+                  not_cal: Dict[Tuple[str, str, str], object]) -> List[Dict]:
+    """The lensing-fit summary: one row per data sample, simulation, tau source and calibrated variant (full
+    selection, the figure range, the figure weight map, the data beam), with a `fit` column naming the fit of the
+    record that variant is tied to. Each row holds the record-level fields (lensfit_*), that fit's fields (fit_*)
+    and theta_sim of the reference variant (sham, the paper's density) next to that of the calibrated variant.
+
+    The halo counts are named for what they are: fit_n_haloes_selected / _stacked from the record (the selection at
+    n_best, and the haloes the fit stacked under its cap), n_halo_stacked_{role} from the stacks file. A calibrated
+    variant that is empty (is_empty) or absent gets no theta (empty cells, ratio_flag_calibrated says why); one whose
+    own fit says it is not calibrated is flagged in calibration_flag.
+    """
+    lf = cfg['lensfit']
+    ref = lf.get('reference_variant', 'sham')
+    cal_all = calibrated_variants(cfg)
+    fields = lf.get('fields') or {}
+    fit_cols = list(dict.fromkeys(k for s in samples for _, ft in cal_all.get(s, [])
+                                  for k in lf['fits'][ft]['fields']))
+    rng = cfg['figures']['range']
+    wmap = cfg['figures'].get('sim_weight_map') or maps[0]
+    rows = []
+    for sample in samples:
+        tgt = cfg['sims']['sample_target'][sample]
+        if not cal_all.get(sample):
+            notes.append(f"lensfit.variants has no calibrated variant for {sample}: no lensing-fit rows for it")
+            continue
+        for lab in cfg['sims']['labels'].get(tgt) or []:
+            sim = sims.get((tgt, lab))
+            rec = lf_recs.get((sample, lab), {'vals': {}, 'used': {}, 'fit_vals': {}, 'fit_used': {},
+                                              'missing': True, 'path': ''})
+            if sim is None:
+                continue   # the simulation file itself is missing (noted)
+            f = dfits.get((sample, 'full', wmap, rng))
+            for tsrc, (cal, fit) in itertools.product(tau_sources, cal_all[sample]):
+                fv, fu = rec['fit_vals'].get(fit, {}), rec['fit_used'].get(fit, {})
+                row = {'sample': sample, 'target': tgt, 'sim': lab, **({'tau_source': tsrc} if ts_col else {}),
+                       'selection': 'full', 'map': wmap, 'range': rng, 'beam': beam, 'reference_variant': ref,
+                       'calibrated_variant': cal, 'fit': fit,
+                       'lensfit_file': '' if rec.get('missing') else rec['path'],
+                       'lensfit_status': 'missing' if rec.get('missing') else 'read'}
+                row.update({f'fit_{k}': fv.get(k) for k in fit_cols})
+                row.update({f'lensfit_{k}': rec['vals'].get(k) for k in fields})
+                row['lensfit_keys_used'] = ' '.join([f"fit_{k}={p}" for k, p in fu.items()]
+                                                    + [f"{k}={p}" for k, p in rec['used'].items()])
+                row.update({'theta_data': f['theta'] if f else np.nan,
+                            'kT_data_keV': f['theta'] * me if f else np.nan,
+                            'interval_d1': f['status_1'] if f else ''})
+                th = {}
+                for role, v in (('reference', ref), ('calibrated', cal)):
+                    named = v in svar[sample] and v in sim['idx']['variants'] and has_names(sim, v, beam, 'full')
+                    empty = named and is_empty(sim, v, 'full')
+                    key = (sample, 'full', wmap, tgt, lab, v, beam, tsrc, rng)
+                    res, c = theta_res.get(key), cmp_by.get(key, {})
+                    if empty or not named:
+                        res, c = None, {}
+                    th[role] = res['theta'] if res else None
+                    g = {x: float(sim_get(sim, x, v, sel='full')) if named and not empty else None
+                         for x in ('n_halo', 'mean_log10_mparent', 'log10_mean_mparent')}
+                    why = EMPTY_NOTE if empty else ('variant not in the file' if not named else
+                                                    ('' if res else 'no simulation theta'))
+                    row.update({f'n_halo_stacked_{role}': int(g['n_halo']) if g['n_halo'] is not None else None,
+                                f'mean_log10_mparent_{role}': g['mean_log10_mparent'],
+                                f'log10_mean_mparent_{role}': g['log10_mean_mparent'],
+                                f'theta_sim_{role}': th[role],
+                                f'theta_sim_p16_{role}': res['summary']['p16'] if res else None,
+                                f'theta_sim_p84_{role}': res['summary']['p84'] if res else None,
+                                f'kT_sim_{role}_keV': th[role] * me if res else None,
+                                f'data_over_sim_{role}': c.get('data_over_sim'),
+                                f'data_over_sim_err_lo_{role}': c.get('err_lo'),
+                                f'data_over_sim_err_hi_{role}': c.get('err_hi'),
+                                f'ratio_flag_{role}': c.get('ratio_flag', why),
+                                f'A_y_{role}': c.get('A_y'), f'A_tau_{role}': c.get('A_tau')})
+                row['calibration_flag'] = calibration_flag(sample, lab, cal, not_cal)
+                ok = th['calibrated'] is not None and th['reference'] is not None
+                with np.errstate(divide='ignore', invalid='ignore'):
+                    row['theta_calibrated_over_reference'] = th['calibrated'] / th['reference'] if ok else None
+                row['sim_file'] = sim['path']
+                rows.append(row)
     return rows
 
 
@@ -1086,15 +1711,106 @@ MASS_NOTE = (
     "a measure of the mass spread behind the M^(5/3) (tSZ) against M (kSZ) weighting.")
 
 
+def header_extra(cfg: Dict, tau_sources: List[str], kinds: Dict[str, str], v_los_data: float,
+                 svar: Dict[str, List[str]]) -> str:
+    """Header lines of the tau sources and the variants per sample (only for configs that set them)."""
+    desc = {'direct': 'the direct tau stack (the true optical depth)',
+            'ksz': 'tau_ksz, the simulated kSZ estimator (velocity-weighted stack) converted to an optical depth with '
+                   "the sample's own true rms velocity",
+            'ksz_vdata': f"tau_ksz sigma_v_los / v_los_data with v_los_data = {v_los_data:g} km/s (the data config): "
+                         "what the data pipeline would report for that simulation if r_V were right; on the "
+                         "resamples each resample's own tau_ksz times the CENTRAL sigma_v_los of the variant and "
+                         "selection (the files hold no per-resample sigma), an approximation that leaves out the "
+                         "resample scatter of sigma_v_los"}
+    lines = ("Tau sources (column tau_source; tau_source_scale = sigma_v_los / v_los_data for the last kind, else 1): "
+             + '; '.join(f"{n} = {desc[kinds[n]]}" for n in tau_sources) + ". Every simulation theta, bootstrap "
+             "interval, data/simulation ratio and amplitude (A_tau against that source) is per tau source, with the "
+             "DATA covariances unchanged as weights: theta scales exactly as 1 / scale only for profiles with "
+             "y_s proportional to tau_s (otherwise the bin weighting shifts slightly); A_tau, ratio_of_sums and "
+             "ratio_per_bin scale exactly. For tau sources other than tau, data/simulation compares the data's "
+             "r_V-normalised tau with the simulation's kSZ tau (tau_ksz: the true velocity normalisation, so both r_V "
+             f"and v_los = {v_los_data:g} km/s stand between the two).\n")
+    vd = [n for n in tau_sources if kinds[n] == 'ksz_vdata']
+    if vd:
+        lines += (f"Rows with tau_source {vd[0]}: the simulation's tau as the data pipeline would report it, with the "
+                  f"data's own v_los = {v_los_data:g} km/s, so data/simulation, A_tau and nsigma_from_1 are like "
+                  "for like except for r_V alone (the reconstruction's velocity correlation, 0.64-0.65 in the data "
+                  "config), the only factor this comparison does not verify.\n")
+    if cfg['sims'].get('sample_variants'):
+        lines += ("Simulation variants per data sample (a sample is never compared with a selection calibrated on "
+                  "another sample's lensing): " + '; '.join(f"{s} {', '.join(v)}" for s, v in svar.items()) + ".\n")
+    if cfg.get('lensfit'):
+        lines += ("Calibrated variants and their fits (lensfit.variants): "
+                  + '; '.join(f"{s} " + ', '.join(f"{v} ({f})" for v, f in pairs)
+                              for s, pairs in calibrated_variants(cfg).items() if s in svar)
+                  + ". calibration_fit (comparison table): the fit a calibrated variant's row is tied to; "
+                  "calibration_flag (comparison and lensfit tables): non-empty on rows of a calibrated variant whose "
+                  "OWN fit says calibrated = false; such rows are not drawn in the T_eff figures. Variants or "
+                  f"selections that are {EMPTY_NOTE} give no rows (noted).\n")
+    return lines
+
+
+VELOCITY_NOTE = (
+    "Velocities of each simulation's selection (km/s) as stored in the file: mean_v_los, sigma_v_los (the rms used to "
+    "normalise tau_ksz), sigma_v_axis0-2 (the three axes in the file's order), sigma_v_los_over_v_los_data = "
+    "sigma_v_los / {v:g} km/s, the factor between tau_ksz and the tau the data convention would report.")
+KSZ_TAU_NOTE = (
+    "tau_ksz / tau: scope 'bin' per bin (R0), scope 'range' the ratio of sums over the range's bins (weight-free: no "
+    "data covariance); p16/p84/std_finite/boot_flag: the same ratio on each halo resample (tau_ksz_boot and tau_boot "
+    "are the same resamples), summarised as theta_sim's. Whether a velocity-weighted stack measures the same optical "
+    "depth as a direct one: neighbouring haloes' gas enters a direct stack in full but a velocity-weighted one only "
+    "through its velocity correlation with the central halo, so the two need not agree, least of all at large R.")
+LENSFIT_NOTE = (
+    "Lensing-calibrated selections: one row per data sample, simulation, tau source and calibrated variant (selection "
+    "full, range {rng}, the {wmap} data weights, beam {beam}); fit: the fit of the lensing-fit record that variant is "
+    "tied to (lensfit.variants). fit_*: that fit's fields (lensfit.fits.{{fit}}.fields), lensfit_*: the record-level "
+    "fields (lensfit.fields); the key path used is in lensfit_keys_used; lists and dicts as JSON; empty if the record "
+    "or the key is missing; the whole record is copied into the JSON. fit_calibrated: that fit's verdict; "
+    "fit_n_haloes_selected and fit_n_haloes_stacked: the haloes the fit selected at n_best and those it stacked "
+    "(under its cap). *_reference: the paper-density selection (reference_variant), *_calibrated: the calibrated "
+    "variant of the row; n_halo_stacked_* and the parent masses: the haloes of each as stacked in the simulation "
+    "file. theta_sim and its bootstrap interval, kT, data/simulation with its combined error and flag, and A_y, A_tau "
+    "from the comparison table (empty for a variant that is empty or absent: ratio_flag_* says which); "
+    "theta_calibrated_over_reference = the effect of that calibration on the simulated temperature; "
+    "calibration_flag: the row's own fit says it is not calibrated.")
+
+
 ##################################################################################
 # Figures
 
 VARIANT_STYLE = ['-', '--', ':', '-.']
+VARIANT_MARKER = [('o', 'full'), ('D', 'none'), ('s', 'left'), ('^', 'none')]   # by position in a sample's list
+
+
+def vmark(vi: int) -> Dict:
+    """Marker and fill style of the variant at position vi of a sample's list (filled, open, half-filled, ...)."""
+    m, fs = VARIANT_MARKER[vi % len(VARIANT_MARKER)]
+    return {'marker': m, 'fillstyle': fs}
+
+
+def legend_outside(fig, axes, handles: List, n_used: int) -> None:
+    """One legend for the figure, in the first empty panel if the grid has one, else to the right of the axes (the
+    figures are saved with bbox_inches='tight', so it is kept), so that it never covers points."""
+    free = list(axes.ravel()[n_used:])
+    if free:
+        free[0].legend(handles=handles, loc='center', fontsize=7, frameon=False)
+    else:
+        fig.legend(handles=handles, loc='center left', bbox_to_anchor=(1.0, 0.5), fontsize=7, frameon=False)
 
 
 def figures(cfg: Dict, dcfg: Dict, dfits: Dict, data: Dict, theta_res: Dict, sims: Dict, ranges: List[Dict],
-            maps: List[str], variants: List[str], beam: str, me: float, copy_dir: Optional[str]) -> List[str]:
-    """(i) k_B T_eff against selection per sample; (ii) y and theta tau profiles of the full samples."""
+            maps: List[str], svar: Dict[str, List[str]], beam: str, me: float, copy_dir: Optional[str],
+            teff_sources: Sequence[str] = ('tau',), ts_col: bool = False,
+            not_drawn: Optional[set] = None) -> List[str]:
+    """(i) k_B T_eff against selection per sample, one figure per tau source in teff_sources (file suffix _{source}
+    when the config lists tau sources); (ii) y and theta tau profiles of the full samples (the direct tau).
+
+    In (i) each sample's variants (svar[sample]) are told apart by position in its list: the first filled circles and
+    solid lines, the second open diamonds and dashed lines, and so on; one legend outside the axes. (sample, sim,
+    variant) in not_drawn (a calibrated variant whose lensing fit says it is not calibrated) is left out.
+    """
+    not_drawn = not_drawn or set()
+    from matplotlib.lines import Line2D
     out, fc = cfg['output'], cfg['figures']
     root, tag = out['out_dir'], out['tag']
     rng = fc['range']
@@ -1106,81 +1822,95 @@ def figures(cfg: Dict, dcfg: Dict, dfits: Dict, data: Dict, theta_res: Dict, sim
     if not samples:
         return written
     # (i) T_eff against selection
-    ncol = min(3, len(samples))
-    nrow = int(np.ceil(len(samples) / ncol))
-    fig, axes = plt.subplots(nrow, ncol, figsize=(5.2 * ncol, 4.2 * nrow), squeeze=False)
-    for ax in axes.ravel()[len(samples):]:
-        ax.set_axis_off()
-    for ax, s in zip(axes.ravel(), samples):
-        vals, notes, labelled = [], [], set()
-        for mi, m in enumerate(maps):
-            for i, sl in enumerate(sels):
-                f = dfits.get((s, sl, m, rng))
-                if f is None:
-                    continue
-                x = i - 0.22 + 0.08 * mi
-                if not np.isfinite(f['theta']) or f['status_1'] != 'closed':
-                    notes.append((x, f"{m}: {f['theta'] * me:.2g} keV, {f['status_1']}"))
-                    continue
-                ax.errorbar([x], [f['theta'] * me],
-                            yerr=[[(f['theta'] - f['lo_1']) * me], [(f['hi_1'] - f['theta']) * me]],
-                            fmt='o' if mi == 0 else 's', color='k', mfc='k' if mi == 0 else 'none', capsize=3, zorder=5,
-                            label=None if m in labelled else f"data, {m}")
-                labelled.add(m)
-                vals += [f['lo_1'] * me, f['hi_1'] * me]
-        tgt = cfg['sims']['sample_target'][s]
-        for j, lab in enumerate(sim_labels):
-            if (tgt, lab) not in sims:
-                continue
-            for vi, v in enumerate(variants):
-                xs, ys, lo, hi, is_third = [], [], [], [], []
+    for tsrc in teff_sources:
+        ncol = min(3, len(samples))
+        nrow = int(np.ceil(len(samples) / ncol))
+        fig, axes = plt.subplots(nrow, ncol, figsize=(5.2 * ncol, 4.2 * nrow), squeeze=False)
+        for ax in axes.ravel()[len(samples):]:
+            ax.set_axis_off()
+        used_maps, used_sims, pos_names = [], [], {}
+        for ax, s in zip(axes.ravel(), samples):
+            vals, notes = [], []
+            for mi, m in enumerate(maps):
                 for i, sl in enumerate(sels):
-                    r = theta_res.get((s, sl, wmap, tgt, lab, v, beam, rng))
-                    if r is None or not np.isfinite(r['theta']):
+                    f = dfits.get((s, sl, m, rng))
+                    if f is None:
                         continue
-                    is_third.append(sl != 'full')
-                    xs.append(i + 0.02 + 0.05 * j + 0.015 * vi)
-                    ys.append(r['theta'] * me)
-                    lo.append(r['summary']['p16'] * me)
-                    hi.append(r['summary']['p84'] * me)
-                if not xs:
+                    x = i - 0.22 + 0.08 * mi
+                    if not np.isfinite(f['theta']) or f['status_1'] != 'closed':
+                        notes.append((x, f"{m}: {f['theta'] * me:.2g} keV, {f['status_1']}"))
+                        continue
+                    ax.errorbar([x], [f['theta'] * me],
+                                yerr=[[(f['theta'] - f['lo_1']) * me], [(f['hi_1'] - f['theta']) * me]],
+                                fmt='o' if mi == 0 else 's', color='k', mfc='k' if mi == 0 else 'none', capsize=3,
+                                zorder=5)
+                    if m not in used_maps:
+                        used_maps.append(m)
+                    vals += [f['lo_1'] * me, f['hi_1'] * me]
+            tgt = cfg['sims']['sample_target'][s]
+            for j, lab in enumerate(sim_labels):
+                if (tgt, lab) not in sims:
                     continue
-                xs, ys, lo, hi, third = map(np.array, (xs, ys, lo, hi, is_third))
-                with np.errstate(invalid='ignore'):
-                    el, eh = ys - lo, hi - ys
-                op_lo, op_hi = ~np.isfinite(el), ~np.isfinite(eh)   # open bootstrap intervals: an arrow, no bar
-                ax.errorbar(xs, ys, yerr=[np.where(op_lo, 0., np.clip(el, 0, None)),
-                                          np.where(op_hi, 0., np.clip(eh, 0, None))], fmt='none',
-                            ecolor=f"C{j}", elinewidth=0.8, capsize=0)
-                ax.plot(xs[op_hi], ys[op_hi], marker='^', ms=6, color=f"C{j}", ls='none')
-                ax.plot(xs[op_lo], ys[op_lo], marker='v', ms=6, color=f"C{j}", ls='none')
-                ax.plot(xs, ys, marker='o' if vi == 0 else 'D', ms=4, mfc=f"C{j}" if vi == 0 else 'none',
-                        color=f"C{j}", ls='none')
-                # the thirds (by selection name) joined by a line; the full sample alone
-                ax.plot(xs[third], ys[third], color=f"C{j}", ls=VARIANT_STYLE[vi % len(VARIANT_STYLE)], lw=1.2,
-                        label=f"{lab}" if vi == 0 else None)
-                vals += list(ys)
-        fin = [x for x in vals if np.isfinite(x)]
-        if fin:
-            pad = 0.1 * (max(fin) - min(fin) + 1e-3)
-            ax.set_ylim(min(min(fin), 0.) - pad, max(fin) + pad)
-        for x, txt in notes:
-            ax.annotate(f"data {txt} (not to scale)", (x, ax.get_ylim()[0]), textcoords='offset points',
-                        xytext=(2, 6), fontsize=6, rotation=90)
-        ax.axhline(0, color='k', lw=0.5)
-        ax.set_xticks(range(len(sels)))
-        ax.set_xticklabels(sels, rotation=20, fontsize=8)
-        ax.set_title(f"{s} (simulations: {tgt})", fontsize=9)
-        ax.set_ylabel(r'$k_B T_{\rm eff}$ [keV]')
-        ax.legend(fontsize=6, loc='upper left')
-    for vi, v in enumerate(variants):
-        axes[0][0].plot([], [], color='0.4', ls=VARIANT_STYLE[vi % len(VARIANT_STYLE)], label=f"variant {v}")
-    axes[0][0].legend(fontsize=6, loc='upper left')
-    fig.suptitle(f"tSZ/kSZ, the v2 filter (DSigma_lensing), {rng}; data Delta chi2 = 1; simulations at {beam} with "
-                 f"the {wmap} data weights, bootstrap p16-p84; provisional", fontsize=9)
-    fig.tight_layout()
-    written += R.save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_sims_{tag}_teff"), root, copy_dir)
-    # (ii) profiles of the full samples
+                for vi, v in enumerate(svar[s]):
+                    if (s, lab, v) in not_drawn:
+                        continue
+                    xs, ys, lo, hi, is_third = [], [], [], [], []
+                    for i, sl in enumerate(sels):
+                        r = theta_res.get((s, sl, wmap, tgt, lab, v, beam, tsrc, rng))
+                        if r is None or not np.isfinite(r['theta']):
+                            continue
+                        is_third.append(sl != 'full')
+                        xs.append(i + 0.02 + 0.05 * j + 0.015 * vi)
+                        ys.append(r['theta'] * me)
+                        lo.append(r['summary']['p16'] * me)
+                        hi.append(r['summary']['p84'] * me)
+                    if not xs:
+                        continue
+                    if lab not in used_sims:
+                        used_sims.append(lab)
+                    pos_names.setdefault(vi, [])
+                    if v not in pos_names[vi]:
+                        pos_names[vi].append(v)
+                    xs, ys, lo, hi, third = map(np.array, (xs, ys, lo, hi, is_third))
+                    with np.errstate(invalid='ignore'):
+                        el, eh = ys - lo, hi - ys
+                    op_lo, op_hi = ~np.isfinite(el), ~np.isfinite(eh)   # open bootstrap intervals: an arrow, no bar
+                    ax.errorbar(xs, ys, yerr=[np.where(op_lo, 0., np.clip(el, 0, None)),
+                                              np.where(op_hi, 0., np.clip(eh, 0, None))], fmt='none',
+                                ecolor=f"C{j}", elinewidth=0.8, capsize=0)
+                    ax.plot(xs[op_hi], ys[op_hi], marker='^', ms=6, color=f"C{j}", ls='none')
+                    ax.plot(xs[op_lo], ys[op_lo], marker='v', ms=6, color=f"C{j}", ls='none')
+                    ax.plot(xs, ys, ms=4, color=f"C{j}", ls='none', **vmark(vi))
+                    # the thirds (by selection name) joined by a line; the full sample alone
+                    ax.plot(xs[third], ys[third], color=f"C{j}", ls=VARIANT_STYLE[vi % len(VARIANT_STYLE)], lw=1.2)
+                    vals += list(ys)
+            fin = [x for x in vals if np.isfinite(x)]
+            if fin:
+                pad = 0.1 * (max(fin) - min(fin) + 1e-3)
+                ax.set_ylim(min(min(fin), 0.) - pad, max(fin) + pad)
+            for x, txt in notes:
+                ax.annotate(f"data {txt} (not to scale)", (x, ax.get_ylim()[0]), textcoords='offset points',
+                            xytext=(2, 6), fontsize=6, rotation=90)
+            ax.axhline(0, color='k', lw=0.5)
+            ax.set_xticks(range(len(sels)))
+            ax.set_xticklabels(sels, rotation=20, fontsize=8)
+            ax.set_title(f"{s} (simulations: {tgt})", fontsize=9)
+            ax.set_ylabel(r'$k_B T_{\rm eff}$ [keV]')
+        handles = [Line2D([], [], marker='o' if mi == 0 else 's', color='k', mfc='k' if mi == 0 else 'none',
+                          ls='none', label=f"data, {m}") for mi, m in enumerate(maps) if m in used_maps]
+        handles += [Line2D([], [], marker='o', color=f"C{j}", ls='-', label=lab)
+                    for j, lab in enumerate(sim_labels) if lab in used_sims]
+        handles += [Line2D([], [], color='0.4', ls=VARIANT_STYLE[vi % len(VARIANT_STYLE)], **vmark(vi),
+                           label=f"variant {' / '.join(names)}") for vi, names in sorted(pos_names.items())]
+        legend_outside(fig, axes, handles, len(samples))
+        src_txt = f"; simulation tau: {tsrc}" if ts_col else ''
+        fig.suptitle(f"tSZ/kSZ, the v2 filter (DSigma_lensing), {rng}; data Delta chi2 = 1; simulations at {beam} "
+                     f"with the {wmap} data weights, bootstrap p16-p84{src_txt}; provisional", fontsize=9)
+        fig.tight_layout()
+        stem = f"ksz_ratio_sims_{tag}_teff" + (f"_{tsrc}" if ts_col else '')
+        written += R.save_figure(fig, os.path.join(root, 'figures', stem), root, copy_dir)
+    # (ii) profiles of the full samples (the direct tau)
+    variants = list(dict.fromkeys(v for s in samples for v in svar[s]))
     pvars = list(fc.get('profile_variants') or variants[:1])
     rr = next(g for g in ranges if g['name'] == rng)
     for m in maps:
@@ -1211,8 +1941,8 @@ def figures(cfg: Dict, dcfg: Dict, dfits: Dict, data: Dict, theta_res: Dict, sim
                 for vi, v in enumerate(pvars):
                     if not has_names(sim, v, beam, 'full'):
                         continue
-                    r = theta_res.get((s, 'full', m, tgt, lab, v, beam, rng))
-                    ls = VARIANT_STYLE[variants.index(v) % len(VARIANT_STYLE)] if v in variants else '-'
+                    r = theta_res.get((s, 'full', m, tgt, lab, v, beam, 'tau', rng))
+                    ls = VARIANT_STYLE[svar[s].index(v) % len(VARIANT_STYLE)] if v in svar[s] else '-'
                     axes[0][j].plot(sim['radii'], sim_get(sim, 'y', v, beam, 'full') * 1e8, color=f"C{k}", ls=ls,
                                     label=lab if vi == 0 else None)
                     if r is not None and np.isfinite(r['theta']):
@@ -1234,6 +1964,62 @@ def figures(cfg: Dict, dcfg: Dict, dfits: Dict, data: Dict, theta_res: Dict, sim
     return written
 
 
+def ksz_tau_figure(cfg: Dict, data: Dict, sims: Dict, kt_rows: List[Dict], svar: Dict[str, List[str]], beam: str,
+                   copy_dir: Optional[str]) -> List[str]:
+    """tau_ksz / tau against R per data sample (full selection, the data beam), each simulation a colour, each of the
+    sample's variants a line style (the first solid), bootstrap p16-p84 as error bars; one legend outside the axes."""
+    from matplotlib.lines import Line2D
+    out = cfg['output']
+    root, tag = out['out_dir'], out['tag']
+    samples = list(dict.fromkeys(s for (s, _, _) in data))
+    sim_labels = list(dict.fromkeys(lab for (_, lab) in sims))
+    by = {(r['target'], r['sim'], r['variant'], r['beam'], r['selection']): [] for r in kt_rows}
+    for r in kt_rows:
+        if r['scope'] == 'bin':
+            by[(r['target'], r['sim'], r['variant'], r['beam'], r['selection'])].append(r)
+    ncol = min(3, len(samples))
+    nrow = int(np.ceil(len(samples) / ncol))
+    fig, axes = plt.subplots(nrow, ncol, figsize=(4.6 * ncol, 3.6 * nrow), squeeze=False)
+    for ax in axes.ravel()[len(samples):]:
+        ax.set_axis_off()
+    used_sims, pos_names = [], {}
+    for ax, s in zip(axes.ravel(), samples):
+        tgt = cfg['sims']['sample_target'][s]
+        for j, lab in enumerate(sim_labels):
+            for vi, v in enumerate(svar[s]):
+                rs = by.get((tgt, lab, v, beam, 'full'))
+                if not rs:
+                    continue
+                if lab not in used_sims:
+                    used_sims.append(lab)
+                pos_names.setdefault(vi, [])
+                if v not in pos_names[vi]:
+                    pos_names[vi].append(v)
+                x = np.array([float(r['R0']) for r in rs]) + 0.04 * j + 0.02 * vi
+                y = np.array([r['tau_ksz_over_tau'] for r in rs], float)
+                lo, hi = np.array([r['p16'] for r in rs], float), np.array([r['p84'] for r in rs], float)
+                with np.errstate(invalid='ignore'):
+                    el = np.where(np.isfinite(y - lo), np.clip(y - lo, 0, None), 0.)
+                    eh = np.where(np.isfinite(hi - y), np.clip(hi - y, 0, None), 0.)
+                ax.errorbar(x, y, yerr=[el, eh], color=f"C{j}", ls=VARIANT_STYLE[vi % len(VARIANT_STYLE)],
+                            ms=3, lw=1, elinewidth=0.7, capsize=0, **vmark(vi))
+        ax.axhline(1, color='k', lw=0.5)
+        ax.set_title(f"{s} (simulations: {tgt}), full", fontsize=9)
+        ax.set_xlabel(r'$R_0$ [arcmin]')
+        ax.set_ylabel(r'$\tau_{\rm kSZ} / \tau$')
+    handles = [Line2D([], [], marker='o', color=f"C{j}", ls='-', label=lab)
+               for j, lab in enumerate(sim_labels) if lab in used_sims]
+    handles += [Line2D([], [], color='0.4', ls=VARIANT_STYLE[vi % len(VARIANT_STYLE)], **vmark(vi),
+                       label=f"variant {' / '.join(names)}")
+                for vi, names in sorted(pos_names.items())]
+    legend_outside(fig, axes, handles, len(samples))
+    fig.suptitle(f"tau_ksz / tau per bin (the simulated kSZ estimator over the direct stack), {beam}, bootstrap "
+                 "p16-p84; provisional", fontsize=9)
+    fig.tight_layout()
+    return R.save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_sims_{tag}_tau_ksz_over_tau"), root,
+                         copy_dir)
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[2])
     p.add_argument('-p', '--config', required=True, help='configs/tsz/ksz_ratio_sims.yaml')
@@ -1242,10 +2028,14 @@ def main(argv: Optional[List[str]] = None) -> None:
                    help='only recompute the data fits and check them against the data CSV (writes nothing)')
     p.add_argument('--samples', nargs='+', default=None, help='data samples (default: all of the data config)')
     p.add_argument('--selections', nargs='+', default=None, help="'full', 'mstar-bin0of3', ... (default: all)")
+    p.add_argument('--out-dir', default=None,
+                   help='write under this folder instead of output.out_dir, with no figure copies (test runs)')
     a = p.parse_args(argv)
     with open(a.config) as f:
         cfg = yaml.safe_load(f)
     cfg['_config_path'] = os.path.realpath(a.config)
+    if a.out_dir:
+        cfg['output'].update(out_dir=os.path.realpath(a.out_dir), figure_copy_dir=None)
     run(cfg, dry_run=a.dry_run, data_check=a.data_check, samples=a.samples, selections=a.selections)
 
 
