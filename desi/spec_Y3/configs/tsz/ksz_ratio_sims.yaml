@@ -1,0 +1,39 @@
+# tsz_ksz_ratio_sims.py: the data's tSZ/kSZ ratio (tsz_ksz_ratio.py with configs/tsz/ksz_ratio_more_randoms.yaml)
+# against the same ratio in simulations, like for like: the same haloes (SHAM), the v2 filter (DSigma_lensing), the
+# 1.6' beam, the data's weights. Provisional.
+#   python tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims.yaml [--dry-run | --data-check]   (desi/spec_Y3/, rhliu_tSZ)
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/ksz_ratio/sims
+  tag: more_randoms
+  figure_copy_dir: auto    # {figure_copy_root}/YYYY-MM/MM-DD of the run date (git-ignored there)
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures
+data:
+  # everything on the data side (inputs, conversion, covariances, maps, selections, ranges, constants) comes from
+  # this config, through tsz_ksz_ratio.py; its CSV/JSON (output.out_dir, ksz_ratio_{tag}) are checked, not rewritten
+  config: configs/tsz/ksz_ratio_more_randoms.yaml   # relative to desi/spec_Y3/
+  zero_v: subset_mean   # the thirds' mean-velocity convention (the primary; must be listed in the data config)
+ranges: [outer6, broad_inner, broad_outer]   # names of the data config's ranges
+sims:
+  root: '{tsz_root}/sims/stacks'
+  file: '{sims_root}/{target}/{sim_label}.npz'   # the .json sidecar next to it
+  sample_target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+  # simulations per target (files that are missing are skipped with a note; a dry run lists .npz files present in a
+  # target folder but not listed here). The labels are those of SimulationStacker's
+  # scripts/configs/tsz/sim_sz_ratio.yaml (branch tsz): each target's snapshots, placed as the kSZ paper places them.
+  labels:
+    LRG_z1: [TNG300-1_67, Illustris-1_103, FLAMINGO_L1_m9_67, FLAMINGO_fgas-8sigma_67, FLAMINGO_Jet_fgas-4sigma_67]
+    BGS: [TNG300-1_80, Illustris-1_116, FLAMINGO_L1_m9_71, FLAMINGO_fgas-8sigma_71, FLAMINGO_Jet_fgas-4sigma_71]
+    LRG_z2: [TNG300-1_57, FLAMINGO_L1_m9_62, FLAMINGO_fgas-8sigma_62, FLAMINGO_Jet_fgas-4sigma_62]
+    LRG_z34: [TNG300-1_50, FLAMINGO_L1_m9_57, FLAMINGO_fgas-8sigma_57, FLAMINGO_Jet_fgas-4sigma_57]
+  variants: [sham, sham_thirds_scatter0.2, sham_scatter0.2]   # the first is drawn solid
+  data_beam: beam1.6             # the simulation beam compared with the data (y maps and kSZ map at 1.6')
+  beam_pair: [beam1.6, nobeam]   # beam table: theta(first) / theta(second)
+  boot_n_phi: 801                # phi grid of the per-resample fits (only brackets the minimum; refined after;
+                                 # theta = +-inf is decided on fit_ratio's 4001-point grid whatever this is)
+  max_nonfinite_frac: 0.02       # a row whose resamples are more often at theta = +-inf than this is flagged
+  shared_target_notes:           # printed in the CSV headers for targets that several data samples share
+    LRG_z34: 'the z = 1.0 haloes: TNG300-1_50, FLAMINGO *_57'
+figures:
+  range: outer6
+  sim_weight_map: nilc-fid       # figure (i): the simulation theta drawn with this map's data weights (CSV: both)
+  profile_variants: [sham]       # figure (ii)
