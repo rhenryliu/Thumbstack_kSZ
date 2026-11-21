@@ -146,3 +146,18 @@ Evidence: `docs/tsz_ratio_results.md`.
 | S34 | Mean velocity removed in a sub-sample kSZ stack | Both carried: the sub-sample's own mean (production mass-bin convention) as the primary row, the whole catalogue's mean (selection driver) next to it | **open: the user's choice** | Matters for BGS thirds (up to 0.78σ in a bin) and for the DES and HSC kSZ stacks of 2026-11-17 (up to 1.9σ in a bin), which were not redone |
 | S35 | BGS random filtering after the out-of-memory failure | Refiltered once with 230 GB per step instead of 88 GB (job 61617454); nothing else changed | session (delegated rule: one minimal fix) | Peak 155 GB per step at 8.9 M positions |
 
+## tSZ/kSZ ratio against simulations (2026-11-20/21, delegated)
+
+Evidence: `docs/tsz_sims_results.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U20 | Phase 2 scope | The data ratio against simulations measured the same way; delegated; one interactive node; Opus subagents write the code | informed (user) | |
+| U21 | Stellar-mass thirds in the simulations | A plain ranking and one with 0.2 dex scatter | informed (user) | The session ran the scatter two ways (S37) |
+| U22 | SIMBA | Left out | informed (user) | Its electron abundance biases temperatures about 14% high |
+| U23 | TNG300-1 at z ≈ 0.75 and 1.0 | Added next to FLAMINGO for LRG bins 2–4 | informed (user) | Snapshots 57 and 50 at their header redshifts 0.757 and 0.997 |
+| S36 | Simulations, redshifts, selection | As the kSZ paper's v2-filter configs: `yz`, 0.5′ pixels, 1.6′ beam, 0.25′ stamps, abundance 5e-4 (LRG) and 1e-3 (BGS), parent-mass cap 5e14 M☉/h; LRG bins 3 and 4 share the z = 1.0 target | informed | τ maps and production curves reproduced exactly |
+| S37 | Scatter variants | Three: none; 0.2 dex in the thirds only; 0.2 dex before the abundance matching | session | Both ways of applying the user's scatter; stacking only |
+| S38 | τ maps | Rebuilt with the y maps into `$TSZ/sims/products/`, not taken from the paper's cache (whose beam is not recorded) | session | They turned out identical to the cached maps |
+| S39 | Simulation ratio | The data's estimator with the data covariances as weights; halo bootstrap; profile amplitudes A_y, A_τ next to the ratio | session, as approved in the plan | |
+

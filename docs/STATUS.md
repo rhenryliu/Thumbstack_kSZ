@@ -1,10 +1,11 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-19. **Phase 0, decision tests T1–T9 and T15,
+to resume from this file alone. Last update: 2026-11-21. **Phase 0, decision tests T1–T9 and T15,
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
-lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2) and a first,
-provisional tSZ/kSZ ratio (item 4) are complete and waiting for review; nothing is running. Several decisions
+lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
+provisional tSZ/kSZ ratio (item 4) and its comparison with simulations (item 3, 2026-11-21) are complete and
+waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
 ## Scope
@@ -21,6 +22,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| tSZ/kSZ ratio against simulations (2026-11-21) | `docs/tsz_sims_results.md` |
 | Routes at one beam, 5× randoms, first tSZ/kSZ ratio (2026-11-19) | `docs/tsz_ratio_results.md` |
 | tSZ and kSZ on the DES lensing galaxies (2026-11-17) | `docs/tsz_des_lens_results.md`; DES pair tables: DESIxHSC-Lensing branch `des-lensing`, `docs/des_pairs.md` (worktree `/global/u2/r/rhliu/projects/DESIxHSC-Lensing-des`) |
 | tSZ on the HSC lensing galaxies (2026-11-16) | `docs/tsz_hsc_lens_results.md` |
@@ -132,6 +134,12 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   `slurm/tsz_more_randoms_{filter,finish}.sh`); kSZ mass-third selection stacks (`slurm/ksz_mstar.sh`) and
   `tsz_ksz_ratio.py` (`configs/tsz/ksz_ratio_{phase1,more_randoms}.yaml`). Tests: 282 passed on 2026-11-19.
 
+- **tSZ/kSZ ratio against simulations** (2026-11-21, "Next" item 3): `docs/tsz_sims_results.md`. SimulationStacker
+  `tsz` (`765fb20`): `scripts/tsz/{make_sz_fields,stack_sz_sims,sz_sim_common}.py`, `scripts/tsz/runINT_sim_sz.sh`
+  (stages `flamingo`, `tng`, `stack`; run from its `scripts/`), config `scripts/configs/tsz/sim_sz_ratio.yaml`;
+  products in `$TSZ/sims/`. Here: `tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims.yaml` (login node, about
+  4 min). Tests: 301 passed on 2026-11-20.
+
 ## Running
 
 - Nothing.
@@ -151,8 +159,11 @@ Finished since the last update:
 2. **The larger random set: done (2026-11-19).** Still open: random catalogues drawn before the survey vetoes
    (the f220 random-position offset is real: it fails in the independent `random-s2` too; for BGS the y-map random
    stacks also fail with the new set).
-3. Phase 2 of the plan: simulated y maps through the same filter (units settled: divide
-   SimulationStacker's output by f), including the nulled combination, for the beam factors.
+3. **Done (2026-11-21, `docs/tsz_sims_results.md`):** Phase 2 of the plan, as the tSZ/kSZ ratio measured in the
+   simulations like the data (the beam cancels in the ratio to 1–2%). Not done: the nulled combination, SIMBA.
+   **The natural next step: calibrate the simulated samples' halo mass with the lensing** (simulated ΔΣ of the same
+   haloes against lensing v2.1), and a simulated kSZ estimator to test v_los = 300 km/s and r_V; without them data
+   over simulation (0.25–0.6 for the full LRG samples) mixes temperature and sample mass.
 4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins. **A first data-level ratio exists (2026-11-19)**, without
    beam or mass-weighting corrections; it needs Phase 2 to be interpreted, and the user's choice of the
    mean-velocity convention for sub-sample kSZ stacks (decision S34), which also affects the DES and HSC kSZ
@@ -258,6 +269,9 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61614634 | kSZ mass-third stacks, checks, joint resampling | COMPLETED 0:0, 00:51:26 |
 | 61619405 | LRG selections, stacks and summary with random-s1+s2 | COMPLETED 0:0, about 21 min |
 | 61621674 | BGS selections and stack, summary, ratio on random-s1+s2 | COMPLETED 0:0, about 28 min |
+| 61718116 | 24 FLAMINGO y and τ fields (SimulationStacker `tsz`) | COMPLETED 0:0, 01:02:40 |
+| 61720955 | TNG300-1 and Illustris-1 y and τ fields | COMPLETED 0:0, about 1 h 24 |
+| 61723277 | 18 simulation stacks and checks | COMPLETED 0:0, about 6 min |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -295,3 +309,4 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 ## Commits on `tsz` (SimulationStacker)
 
 - `ca78349` Add the units test of the v2 filter on simulated tSZ maps
+- `765fb20` Add the simulated tSZ and tau stacks for the tSZ/kSZ ratio
