@@ -4,8 +4,9 @@
 to resume from this file alone. Last update: 2026-11-21. **Phase 0, decision tests T1–T9 and T15,
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
 lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
-provisional tSZ/kSZ ratio (item 4) and its comparison with simulations (item 3, 2026-11-21) are complete and
-waiting for review; nothing is running. Several decisions
+provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3) and that comparison with
+lensing-calibrated samples and a simulated kSZ estimator (2026-11-21) are complete and waiting for review;
+nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
 ## Scope
@@ -22,6 +23,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| Lensing-calibrated simulation samples, simulated kSZ estimator (2026-11-21) | `docs/tsz_sims_calibrated_results.md` |
 | tSZ/kSZ ratio against simulations (2026-11-21) | `docs/tsz_sims_results.md` |
 | Routes at one beam, 5× randoms, first tSZ/kSZ ratio (2026-11-19) | `docs/tsz_ratio_results.md` |
 | tSZ and kSZ on the DES lensing galaxies (2026-11-17) | `docs/tsz_des_lens_results.md`; DES pair tables: DESIxHSC-Lensing branch `des-lensing`, `docs/des_pairs.md` (worktree `/global/u2/r/rhliu/projects/DESIxHSC-Lensing-des`) |
@@ -140,6 +142,12 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   products in `$TSZ/sims/`. Here: `tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims.yaml` (login node, about
   4 min). Tests: 301 passed on 2026-11-20.
 
+- **Lensing-calibrated samples and a simulated kSZ estimator** (2026-11-21): `docs/tsz_sims_calibrated_results.md`.
+  SimulationStacker `tsz` (`91c5af7`): `scripts/tsz/fit_sham_density_lensing.py` (config
+  `scripts/configs/tsz/sham_density_lensing.yaml`), `make_sz_fields.py --ptype kSZ`, `stack_sz_sims.py --lensfit`;
+  launcher stages `lensfit`, `ksz`, `stack2`. Here: `tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims_lensfit.yaml`
+  (login node, about 8 min). Tests: 313 passed on 2026-11-21.
+
 ## Running
 
 - Nothing.
@@ -161,9 +169,12 @@ Finished since the last update:
    stacks also fail with the new set).
 3. **Done (2026-11-21, `docs/tsz_sims_results.md`):** Phase 2 of the plan, as the tSZ/kSZ ratio measured in the
    simulations like the data (the beam cancels in the ratio to 1–2%). Not done: the nulled combination, SIMBA.
-   **The natural next step: calibrate the simulated samples' halo mass with the lensing** (simulated ΔΣ of the same
-   haloes against lensing v2.1), and a simulated kSZ estimator to test v_los = 300 km/s and r_V; without them data
-   over simulation (0.25–0.6 for the full LRG samples) mixes temperature and sample mass.
+   **Done too (2026-11-21, `docs/tsz_sims_calibrated_results.md`):** the simulated samples calibrated on the lensing
+   and a simulated kSZ estimator; data over simulation stays at 0.26–0.45 for LRG bins 1–3 (FLAMINGO), and the
+   deficit is in y, not τ. **Next:** the kSZ estimator with the host halo's velocity and with a velocity field
+   smoothed like the reconstruction (a velocity-weighted stack gives 0.70–0.83 of the direct τ with each halo's
+   own velocity; how much of that applies to the data, and to the kSZ paper's simulation curves, is open); and
+   an independent test of the y amplitude (foregrounds).
 4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins. **A first data-level ratio exists (2026-11-19)**, without
    beam or mass-weighting corrections; it needs Phase 2 to be interpreted, and the user's choice of the
    mean-velocity convention for sub-sample kSZ stacks (decision S34), which also affects the DES and HSC kSZ
@@ -272,6 +283,9 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61718116 | 24 FLAMINGO y and τ fields (SimulationStacker `tsz`) | COMPLETED 0:0, 01:02:40 |
 | 61720955 | TNG300-1 and Illustris-1 y and τ fields | COMPLETED 0:0, about 1 h 24 |
 | 61723277 | 18 simulation stacks and checks | COMPLETED 0:0, about 6 min |
+| 61743824 | Lensing density fits, first run (superseded) | COMPLETED 0:0, about 15 min |
+| 61744580 | 18 kSZ fields | COMPLETED 0:0, 01:06:34 |
+| 61746815 | Lensing density fits (rerun) and calibrated y, τ, kSZ stacks | COMPLETED 0:0, about 36 min |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -310,3 +324,4 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 
 - `ca78349` Add the units test of the v2 filter on simulated tSZ maps
 - `765fb20` Add the simulated tSZ and tau stacks for the tSZ/kSZ ratio
+- `91c5af7` Calibrate the simulated samples on the lensing and add a simulated kSZ estimator

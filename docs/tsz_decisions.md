@@ -161,3 +161,18 @@ Evidence: `docs/tsz_sims_results.md`.
 | S38 | τ maps | Rebuilt with the y maps into `$TSZ/sims/products/`, not taken from the paper's cache (whose beam is not recorded) | session | They turned out identical to the cached maps |
 | S39 | Simulation ratio | The data's estimator with the data covariances as weights; halo bootstrap; profile amplitudes A_y, A_τ next to the ratio | session, as approved in the plan | |
 
+## Lensing-calibrated simulation samples and a simulated kSZ estimator (2026-11-21, delegated)
+
+Evidence: `docs/tsz_sims_calibrated_results.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U24 | Calibration target | A new v2-filter fit of the selection density against lensing v2.1 for all five samples; the existing v1-filter diagnostic as a cross-check | informed (user) | |
+| U25 | Thirds | The lensing match of the thirds reported, not tuned | informed (user) | Lensing mass bins exist for LRG bin 1 and BGS only |
+| S40 | Fit range and verdict | Six bins R0 ≥ 2.875′ (all nine reported); "not calibrated" at a grid edge or PTE < 0.01, never forced | session | LRG bin 4 and BGS TNG300-1 are not calibrated |
+| S41 | Radius convention of the lensing fit | Both carried: angular annuli at the placed redshift (primary, `lensfit`) and the data's comoving annuli (`lensfit_comoving`) | **open: the user's choice**, both run | Final ratios differ by at most 0.03 (full samples) |
+| S42 | Simulation covariance in the lensing fit | Added to the lensing covariance (satellites treated as independent: a lower bound) | informed (code review) | Matters for Illustris-1 |
+| S43 | Sample cap | Calibrated samples above 600,000 haloes are a seeded random subsample | session | As the existing diagnostic at 400,000 |
+| S44 | Simulation τ in the comparison | Three carried: direct, kSZ-estimated with each halo's own true velocity, and that at the data's 300 km/s | session, as approved in the plan | The halo's own velocity includes satellites' orbital motion: the host-velocity and smoothed-velocity versions are not done |
+| S45 | h of the lensing against the simulations | Recorded, not corrected | session | 0.1% (TNG300-1), 0.65% (FLAMINGO), 4% (Illustris-1) in ΔΣ |
+
