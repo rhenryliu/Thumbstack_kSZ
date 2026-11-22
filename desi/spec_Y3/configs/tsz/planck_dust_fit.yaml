@@ -1,0 +1,89 @@
+# Planck-anchored dust: the six-band tSZ + dust fit of the 5' CAP stacks and its use (tsz_planck_dust.py; model,
+# conventions and outputs in its docstring). Login node or a job; reads the stack outputs only.
+#   python tsz_planck_dust.py -p configs/tsz/planck_dust_fit.yaml [--samples LRG_z1 ...]
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  out_dir: '{tsz_root}/planck_dust'
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures # + YYYY-MM/MM-DD of the run date
+
+samples: # stack configs relative to desi/spec_Y3 (cap5: this unit; act: the 5x-random v2-filter stacks of 2026-11-19)
+  LRG_z1: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z1.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z1.yaml}
+  LRG_z2: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z2.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z2.yaml}
+  LRG_z3: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z3.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z3.yaml}
+  LRG_z4: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z4.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z4.yaml}
+  BGS: {cap5_stack: configs/tsz/stack_planck_dust_BGS.yaml, act_stack: configs/tsz/stack_more_randoms_BGS.yaml}
+
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays: {f090: pa5, f150: pa5, f220: pa4}
+  passband_convention: rj # as Phase 1 (decision A2, open)
+  planck_rimo: /global/cfs/cdirs/cmb/data/planck2020/npipe/aux/RIMO_HFI_npipe5v16.fits # IMO_3_1 bandpasses (tsz_planck)
+  beta_grid: {start: 0.0, stop: 4.0, step: 0.02}
+  td_grid: {start: 4.0, stop: 60.0, step: 0.25} # observer-frame K
+
+cap5:
+  difference: [data, random-s1]
+  cov: cov_jk
+  radii_arcmin: [5., 7., 9., 11., 13., 15.]
+  bands:
+    f090: sf-actplanck-night-f090-srcfree-coadd-cb5-t8400-11400
+    f150: sf-actplanck-night-f150-srcfree-coadd-cb5-t8400-11400
+    f220: sf-actplanck-night-f220-srcfree-coadd-cb5-t8400-11400
+    f353: planck-pr3-f353-cb5-t8400-11400
+    f545: planck-pr3-f545-cb5-t8400-11400
+    f857: planck-pr3-f857-cb5-t8400-11400
+  ymaps: [nilc-fid-cb5-t8400-11400, nilc-cib_b1.6_T24.0-cb5-t8400-11400]
+  reference_variant: six
+  amplitude_variants: [six, six_r7, six_cmb, six_cmb_r7] # the comparison with the y maps (all apertures and 7-15')
+  export_variants: {six_cmb: y_sixband_cmb} # also in cap5_data_{sample}.npz: y, covariances (fixed, marginal), c
+  y_table_variants: [six_cmb] # y_cap5_{sample}: their y and c next to the reference
+  cmb_pairs: {six_cmb: six, six_cmb_r7: six_r7} # cmb_term table: CMB variant -> its base
+  beam_note: >-
+    Every map reconvolved to B_out = G_5(l) T(l): a 5.0' FWHM Gaussian exp(-l^2 sigma^2 / 2) times a cosine taper from 1 at
+    l = 8400 to 0 at l = 11400 (make_tsz_common_beam_maps.py; each map's {tag}_beam.txt in
+    $TSZ/maps/common_beam_planck_dust/). The ACT maps keep their 0.5' CAR pixel window, the Planck maps the HEALPix nside
+    2048 one and carry no power above l = 6143, the y maps their own. Input beams: ACT night jitter_cmb (pa5, pa5, pa4),
+    Planck Gaussians of 4.94, 4.83, 4.64' (Planck 2018 III Table 12 FWHM1), y maps 1.6' Gaussian.
+
+variants: # name, bands; optional dust_scale (band -> factor on g), response_scale (band -> factor on a and g), td_fixed [K],
+  # r_min_arcmin (apertures used), passband_convention (ACT bands; default sed.passband_convention)
+  - {name: six, bands: [f090, f150, f220, f353, f545, f857]}
+  # the RIMO bandpass reads an alpha = 4 power law at 857 GHz 1.05% higher than the published one (CC 0.91788 against
+  # 0.9276, Planck 2013 IX Table 6): the 857 GHz dust response scaled by 0.91788 / 0.9276
+  - {name: six_857scaled, bands: [f090, f150, f220, f353, f545, f857], dust_scale: {f857: 0.98952}}
+  - {name: five_no857, bands: [f090, f150, f220, f353, f545]}
+  # apertures 7-15' only: the Planck beam / pixel-window uncertainty changes the R = 5' CAP response by up to -2% (pixel
+  # window not in FWHM1) or +5% (857 GHz core 4.22'), under 0.6% at 7' and nothing beyond (beam_effects table)
+  - {name: six_r7, bands: [f090, f150, f220, f353, f545, f857], r_min_arcmin: 7.}
+  # 545/857 GHz absolute calibration (Planck 2018 III Table 12: 545 GHz "Dipole absolute calibration accuracy" ~1%,
+  # note d1; 857 GHz "Planet submm intercalibration accuracy" ~3%, note d2): both responses (a and g) scaled together
+  - {name: six_cal_plus, bands: [f090, f150, f220, f353, f545, f857], response_scale: {f545: 1.01, f857: 1.03}}
+  - {name: six_cal_minus, bands: [f090, f150, f220, f353, f545, f857], response_scale: {f545: 0.99, f857: 0.97}}
+  # the other reading of the ACT passbands (decision A2): at a 5' beam the ACT+Planck f220 coadd leans on Planck 217
+  - {name: six_intensity, bands: [f090, f150, f220, f353, f545, f857], passband_convention: intensity}
+  # an explicit blackbody (primary CMB) amplitude c_i per aperture, common to all bands (response 1 in K_CMB; 1.00088 and
+  # 0.98890 at 545 / 857 GHz through the published unit conversion, tsz_planck_dust.cmb_response); else as six
+  - {name: six_cmb, bands: [f090, f150, f220, f353, f545, f857], cmb: true}
+  - {name: six_cmb_r7, bands: [f090, f150, f220, f353, f545, f857], cmb: true, r_min_arcmin: 7.}
+  - {name: act_only, bands: [f090, f150, f220]}
+  - {name: act_only_Td20, bands: [f090, f150, f220], td_fixed: 20.0}
+
+figures:
+  compare_variant: act_only
+
+act:
+  difference: [data, random-s1+s2]
+  cov: cov_jk
+  r_min: 2.875
+  free_td: 20.0
+  beta_grid: {start: 0.5, stop: 3.5, step: 0.01} # the Phase 1 level 1 grid
+  bands:
+    f090: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+    f150: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+    f220: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  ymaps: [nilc-fid-cb1.6-t8400-11400, nilc-cib_b1.6_T24.0-cb1.6-t8400-11400]

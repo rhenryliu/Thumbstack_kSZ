@@ -14,6 +14,9 @@ map it came from (NOTES/tsz/design.md, "Map tags and output layout"):
   ``{route: S, root, data, time, freq, sources, granularity[, array]}`` ->
   ``sf-{data}-{time}-{freq}-{sources}-{coadd or array name}``, e.g.
   ``sf-actplanck-daynight-f090-srcfree-coadd``, ``sf-act-night-f150-map-pa5``.
+- route P, the Planck PR3 HFI maps reprojected onto the ACT 0.5' CAR geometry by
+  make_tsz_planck_car.py (unit 'uK', micro-K_CMB; 2-D): ``{route: P, root, freq[, release: pr3]}`` with
+  freq in ``f353``, ``f545``, ``f857`` -> ``planck-pr3-f353``, file ``{root}/planck-pr3-f353.fits``.
 - anything else: ``{path, tag, unit}`` given explicitly.
 
 The file names are those of the DR6.02 release on CFS (``$DR6/nilc/published/`` and
@@ -50,6 +53,18 @@ about 17000 for most y maps, about 11000 with two deprojections (``cib-dbeta``, 
 4000 with three (``cib-dbeta-dT``): the default l_max (11400 tapered, 15000 for a band target) is
 beyond the band limit of the last two kinds, which nothing here checks. make_tsz_common_beam_maps.py
 ``--validate`` (bright compact sources in uK) is for the single-frequency maps, not the y maps.
+
+Route P (the Planck maps) takes the same ``common_beam`` keys as route N: its input beam is a Gaussian
+of the band's effective FWHM, PLANCK_FWHM_ARCMIN (default; ``beam_in: {kind: gauss, fwhm: F}`` with
+another F adds ``-bin-gauss{F}``), e.g. ``planck-pr3-f545-cb5-t8400-11400``. The reprojected maps are
+band-limited at the l_max of the reprojection (3 nside - 1 = 6143 by default): above it B_out of a
+route P map is zero, not B_target T (for a 5' target, B_target(6143) = 7.5e-4).
+
+Aperture grid (``aperture_grid_tag``): a filtering run whose ``stack`` section sets the aperture radii
+(``rApMinArcmin``, ``rApMaxArcmin``, ``nRAp``; all three, or none) writes under
+``spec_Y3_{filterType}_r{min}-{max}-n{n}/`` instead of ``spec_Y3_{filterType}/``, so that it cannot
+collide with a run on ThumbStack's hard-coded radii (e.g. the 1-6' diskring pilot). Runs without the
+keys keep their folders.
 """
 
 import os
@@ -82,6 +97,33 @@ UNIT_BUNIT = {'y': 'Compton-y', 'uK': 'uK'}
 
 N_KEYS = {'route', 'root', 'deproj', 'beta', 'T', 'common_beam'}
 S_KEYS = {'route', 'root', 'data', 'time', 'freq', 'sources', 'granularity', 'array', 'common_beam'}
+P_KEYS = {'route', 'root', 'freq', 'release', 'common_beam'}
+
+# route P: the Planck PR3 HFI bands reprojected by make_tsz_planck_car.py
+PLANCK_FREQS = ('f353', 'f545', 'f857')
+PLANCK_RELEASES = ('pr3',)
+# Effective beam FWHM [arcmin] of the Planck 2018 (PR3, R3.01) HFI full-mission maps: Planck 2018
+# results III (arXiv:1807.06207), Table 12 "Main characteristics of HFI full-mission maps", row
+# "Effective beam FWHM1 [arcmin]": 4.94, 4.83, 4.64 at 353, 545, 857 GHz. FWHM1 is the Gaussian
+# equivalent of the effective beam solid angle of the same table (27.69, 26.44, 24.37 arcmin^2:
+# Omega = 2 pi sigma^2 gives 4.944, 4.830, 4.638'; tests/test_tsz_planck_dust.py). The same table's
+# FWHM2 (4.92, 4.67, 4.22) and the FEBeCoP mean FWHM of the PLA wiki "Effective Beams" page (4.818,
+# 4.682, 4.325) are smaller, most at 857 GHz: the choice is reported, not settled
+# (docs and make_tsz_planck_car.py). Definitions (Planck 2018 III Table 12 notes, LaTeX source of arXiv:1807.06207):
+# b4 "FWHM of the Gaussian whose solid angle is equivalent to that of the effective beams", b5 "Mean FWHM of the
+# elliptical Gaussian fit"; the values are "identical to those provided in table 3 of" Planck 2015 VII. The effective
+# beam is "the overall angular response to the sky in a map pixel, which results from the combination of the scanning
+# beam, the scanning strategy, and the mapmaking" (2018 III, subsubsection 'Beams'); FEBeCoP averages the scanning beam over the
+# pointings that fall in each pixel (Planck 2013 VII, B_ij = sum_t A_ti P(r_j, p_t) / sum_t A_ti), and the PLA wiki
+# "Effective Beams" page says the tabulated parameters are "representative of the DPC Nside 1024 and 2048 HEALPix maps
+# (including the pixel window function)". So FWHM1 includes the HEALPix pixel window, as the reprojected maps do.
+# tsz_planck_dust.beam_effects gives the CAP response change per aperture if it did not, or if the core (FWHM2) is
+# the better Gaussian.
+PLANCK_FWHM_ARCMIN = {'f353': 4.94, 'f545': 4.83, 'f857': 4.64}
+PLANCK_FWHM_SOURCE = ("Planck 2018 results III (arXiv:1807.06207) Table 12, 'Effective beam FWHM1' "
+                      "(Gaussian equivalent of the effective beam solid angle)")
+# aperture-grid keys of a stack section (aperture_grid_tag)
+GRID_KEYS = ('rApMinArcmin', 'rApMaxArcmin', 'nRAp')
 OVERRIDE_KEYS = {'path', 'tag', 'unit'}
 
 # common-beam maps (module docstring): the beam a coadd carries per band (LAMBDA's map notes)
@@ -183,6 +225,47 @@ def _resolve_single_frequency(map_cfg: dict) -> Tuple[str, str, str]:
     return path, 'uK', tag
 
 
+def _resolve_planck(map_cfg: dict) -> Tuple[str, str, str]:
+    _check_keys(map_cfg, P_KEYS)
+    _require(map_cfg, ['root', 'freq'])
+    freq, release = map_cfg['freq'], map_cfg.get('release', 'pr3')
+    if freq not in PLANCK_FREQS:
+        raise ValueError(f"unknown Planck freq {freq!r}; one of {PLANCK_FREQS}")
+    if release not in PLANCK_RELEASES:
+        raise ValueError(f"unknown Planck release {release!r}; one of {PLANCK_RELEASES}")
+    tag = f"planck-{release}-{freq}"
+    path = os.path.join(map_cfg['root'], tag + '.fits')
+    if map_cfg.get('common_beam') is not None:
+        spec = common_beam_spec(map_cfg)
+        if not spec['identity']:
+            tag += spec['suffix']
+            path = os.path.join(spec['root'], tag + '.fits')
+    return path, 'uK', tag
+
+
+def aperture_grid_tag(stack_cfg: dict) -> Optional[str]:
+    """Tag of the aperture grid set in a filtering config's ``stack`` section, None without one.
+
+    ``r{rApMinArcmin:g}-{rApMaxArcmin:g}-n{nRAp}``, e.g. 'r5-15-n6' (module docstring). Without the
+    keys ThumbStack keeps its hard-coded radii and the output folders are those of earlier runs.
+
+    Raises:
+        ValueError: If only some of the three keys are given, or they are not a valid grid.
+    """
+    given = [k for k in GRID_KEYS if stack_cfg.get(k) is not None]
+    if not given:
+        return None
+    if len(given) != len(GRID_KEYS):
+        raise ValueError(f"stack sets {given}: give all of {GRID_KEYS} (the aperture grid is in the output folder)")
+    rmin, rmax, n = stack_cfg['rApMinArcmin'], stack_cfg['rApMaxArcmin'], stack_cfg['nRAp']
+    if isinstance(n, bool) or not float(n).is_integer() or int(n) < 1:
+        raise ValueError(f"nRAp must be a positive integer, got {n!r}")
+    rmin, rmax, n = float(rmin), float(rmax), int(n)
+    if not 0. < rmin <= rmax or (n > 1 and rmin == rmax) or (n == 1 and rmin != rmax):
+        raise ValueError(f"bad aperture grid {rmin}-{rmax} arcmin with {n} radii")
+    return f"r{rmin:g}-{rmax:g}-n{n}"
+
+
 def _int_key(value, name: str) -> int:
     if isinstance(value, bool) or not float(value).is_integer() or int(value) <= 0:
         raise ValueError(f"common_beam {name} must be a positive integer, got {value!r}")
@@ -217,8 +300,8 @@ def _beam_in(beam_in, map_array: str) -> dict:
     return out
 
 
-def _beam_in_gauss(beam_in) -> dict:
-    """The Gaussian input beam of a route N map with its default filled (common_beam_spec)."""
+def _beam_in_gauss(beam_in, default_fwhm: float = CB_N_FWHM_IN) -> dict:
+    """The Gaussian input beam of a route N (or P) map with its default filled (common_beam_spec)."""
     if beam_in is None or beam_in == 'gauss':
         beam_in = {'kind': 'gauss'}
     if not isinstance(beam_in, dict):
@@ -228,7 +311,7 @@ def _beam_in_gauss(beam_in) -> dict:
         raise ValueError(f"a route N common_beam beam_in has keys {sorted(extra)} that do not apply")
     if beam_in.get('kind', 'gauss') != 'gauss':
         raise ValueError(f"a route N input beam is a Gaussian (kind 'gauss'), got {beam_in!r}")
-    fwhm = beam_in.get('fwhm', CB_N_FWHM_IN)
+    fwhm = beam_in.get('fwhm', default_fwhm)
     if isinstance(fwhm, bool) or not isinstance(fwhm, (int, float)) or not fwhm > 0:
         raise ValueError(f"a Gaussian input beam needs a positive fwhm [arcmin], got {fwhm!r}")
     return {'kind': 'gauss', 'fwhm': float(fwhm)}
@@ -264,9 +347,15 @@ def common_beam_spec(map_cfg: dict) -> dict:
     target = cb.get('target')
     if target not in CB_TARGETS:
         raise ValueError(f"common_beam target {target!r}; one of {CB_TARGETS}")
-    route_n = map_cfg.get('route') == 'N'
-    if route_n:
+    route_n = map_cfg.get('route') in ('N', 'P')   # a Gaussian input beam (route P: the Planck band's)
+    if map_cfg.get('route') == 'P':
+        if map_cfg.get('freq') not in PLANCK_FREQS:
+            raise ValueError(f"unknown Planck freq {map_cfg.get('freq')!r}; one of {PLANCK_FREQS}")
         freq, map_array = None, None
+        default_fwhm_in = PLANCK_FWHM_ARCMIN[map_cfg['freq']]
+    elif route_n:
+        freq, map_array = None, None
+        default_fwhm_in = CB_N_FWHM_IN
     else:
         freq = map_cfg['freq']
         map_array = map_cfg['array'] if map_cfg.get('granularity') == 'array' else COADD_ARRAYS[freq]
@@ -310,8 +399,8 @@ def common_beam_spec(map_cfg: dict) -> dict:
         if taper != defaults['taper']:
             suffix += '-tnone' if taper is None else f"-t{taper[0]}-{taper[1]}"
     if route_n:
-        beam_in = _beam_in_gauss(cb.get('beam_in'))
-        if beam_in['fwhm'] != CB_N_FWHM_IN:
+        beam_in = _beam_in_gauss(cb.get('beam_in'), default_fwhm_in)
+        if beam_in['fwhm'] != default_fwhm_in:
             suffix += f"-bin-gauss{beam_in['fwhm']:g}"
         identity = target == 'gauss' and taper is None and spec['fwhm'] == beam_in['fwhm']
         spec.update(lmax=lmax, taper=taper, beam_in=beam_in, suffix=suffix, identity=identity)
@@ -332,9 +421,9 @@ def resolve_map(map_cfg: dict, check_exists: bool = True) -> Tuple[str, str, str
     """Path, unit and tag of the map described by *map_cfg*.
 
     Args:
-        map_cfg: Map keys (module docstring): ``route`` 'N' or 'S' with their keys and ``root``,
+        map_cfg: Map keys (module docstring): ``route`` 'N', 'S' or 'P' with their keys and ``root``,
             or an explicit ``path``, ``tag`` and ``unit`` ('y' or 'uK') for any other map. A
-            route S or N map with ``common_beam`` resolves to the reconvolved map (common_beam_spec).
+            route S, N or P map with ``common_beam`` resolves to the reconvolved map (common_beam_spec).
         check_exists: Raise if the file is not on disk.
 
     Returns:
@@ -356,8 +445,10 @@ def resolve_map(map_cfg: dict, check_exists: bool = True) -> Tuple[str, str, str
         path, unit, tag = _resolve_nilc(map_cfg)
     elif map_cfg.get('route') == 'S':
         path, unit, tag = _resolve_single_frequency(map_cfg)
+    elif map_cfg.get('route') == 'P':
+        path, unit, tag = _resolve_planck(map_cfg)
     else:
-        raise ValueError(f"map config needs route 'N' or 'S', or path, tag and unit: {map_cfg}")
+        raise ValueError(f"map config needs route 'N', 'S' or 'P', or path, tag and unit: {map_cfg}")
     _check_tag(tag)
     if check_exists and not os.path.isfile(path):
         raise FileNotFoundError(f"map {tag}: no file {path}")
@@ -373,7 +464,7 @@ def common_beam_sidecar(map_cfg: dict) -> Optional[str]:
     columns ell, B_out (the beam of the map, B_target T, normalised to 1 at ell = 0, without the
     pixel window), B_in, B_target, T, F = B_out / B_in, for ell = 0..lmax.
     """
-    if map_cfg.get('route') not in ('S', 'N') or map_cfg.get('common_beam') is None:
+    if map_cfg.get('route') not in ('S', 'N', 'P') or map_cfg.get('common_beam') is None:
         return None
     if common_beam_spec(map_cfg)['identity']:
         return None
@@ -382,12 +473,12 @@ def common_beam_sidecar(map_cfg: dict) -> Optional[str]:
 
 
 def map_nu_hz(map_cfg: dict) -> Optional[float]:
-    """Nominal frequency [Hz] of a route S map (e.g. 'f090' -> 9e10), None otherwise.
+    """Nominal frequency [Hz] of a route S or P map (e.g. 'f090' -> 9e10), None otherwise.
 
     Only ThumbStack's ``cmbNu`` label; the filtering does not use it.
     """
     freq = map_cfg.get('freq')
-    if map_cfg.get('route') == 'S' and freq in SF_FREQS:
+    if (map_cfg.get('route') == 'S' and freq in SF_FREQS) or (map_cfg.get('route') == 'P' and freq in PLANCK_FREQS):
         return float(freq[1:]) * 1.e9
     return None
 
@@ -417,21 +508,25 @@ def positions_tag(positions_cfg: dict) -> str:
 
 
 def output_dir(root: str, filter_type: str, map_tag: str, mask_tag: str, positions: str,
-               field: str, filter_cut: str, limit: Optional[int] = None) -> str:
+               field: str, filter_cut: str, limit: Optional[int] = None, grid: Optional[str] = None) -> str:
     """Folder holding one ThumbStack folder per catalogue (``{cat_name}/``).
 
-    ``{root}/spec_Y3_{filter_type}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}[_limit{N}]``;
-    a truncated catalogue (``--limit N``) goes to its own ``_limit{N}`` folder.
+    ``{root}/spec_Y3_{filter_type}[_{grid}]/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}[_limit{N}]``;
+    a truncated catalogue (``--limit N``) goes to its own ``_limit{N}`` folder, and a run on its own
+    aperture grid (``grid``, aperture_grid_tag) to its own ``spec_Y3_{filter_type}_{grid}`` folder.
     """
     for name, value in (('map_tag', map_tag), ('mask_tag', mask_tag), ('positions', positions)):
         if not value or '/' in value:
             raise ValueError(f"bad {name} {value!r}")
+    if grid is not None and (not grid or '/' in grid or grid.startswith('.')):
+        raise ValueError(f"bad aperture grid tag {grid!r}")
     leaf = f"{field}_{filter_cut}"
     if limit is not None:
         if int(limit) <= 0:
             raise ValueError(f"limit must be positive, got {limit}")
         leaf += f"_limit{int(limit)}"
-    return os.path.join(root, f"spec_Y3_{filter_type}", map_tag, mask_tag, positions, leaf)
+    folder = f"spec_Y3_{filter_type}" + ('' if grid is None else f"_{grid}")
+    return os.path.join(root, folder, map_tag, mask_tag, positions, leaf)
 
 
 def filtering_path(out_dir: str, cat_name: str, filter_type: str) -> str:

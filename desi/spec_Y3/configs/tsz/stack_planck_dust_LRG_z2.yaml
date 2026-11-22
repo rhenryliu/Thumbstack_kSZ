@@ -1,0 +1,91 @@
+# Planck-anchored dust, DESIY3_LRG_z2: offline stacks (tsz_stack.py) of the CAP ('diskring', R = 5, 7, ..., 15') filtering of the
+# eight 5' common-beam maps (configs/tsz/planck_dust_{,random_}LRG.yaml) at the data and random-s1 positions and
+# data minus random-s1; no outlier cut, per-map object masks (all maps share the kSZ mask, so the same objects), bootstrap
+# 10000 and jackknife on 200 k-means patches (the six-band fit inverts a 36 x 36 block: Hartlap factor 0.81 with 200
+# patches, 0.63 with the usual 100). The filtering folder carries the aperture grid (spec_Y3_diskring_r5-15-n6).
+#   python tsz_stack.py -p configs/tsz/stack_planck_dust_LRG_z2.yaml --nproc P [--dry-run]
+stack_tag: planck_dust_LRG_z2_diskring_r5-15-n6
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}_r5-15-n6/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/planck_dust/{stack_tag}'
+data:
+  filterType: diskring
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_LRG_z2
+  positions:
+  - data
+  - random-s1
+  differences:
+  - - data
+    - random-s1
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: planck-pr3-f353-cb5-t8400-11400
+  route: P
+  unit: uK
+  band: f353
+- tag: planck-pr3-f545-cb5-t8400-11400
+  route: P
+  unit: uK
+  band: f545
+- tag: planck-pr3-f857-cb5-t8400-11400
+  route: P
+  unit: uK
+  band: f857
+- tag: sf-actplanck-night-f090-srcfree-coadd-cb5-t8400-11400
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cb5-t8400-11400
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cb5-t8400-11400
+  route: S
+  unit: uK
+  band: f220
+- tag: nilc-fid-cb5-t8400-11400
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0-cb5-t8400-11400
+  route: N
+  unit: y
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  multi_map:
+  - per_map
+  drop_nonfinite: true
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_patch: 200
+    seed: 1
+    n_iter: 50
+    n_sample: 200000

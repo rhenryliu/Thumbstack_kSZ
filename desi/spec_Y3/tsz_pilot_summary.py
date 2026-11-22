@@ -78,13 +78,24 @@ def save_figure(fig, stem: str, root: str) -> None:
     plt.close(fig)
 
 
+def csv_field(s: str) -> str:
+    """A CSV field: as it is, unless it holds a comma, a double quote or a line break; then in double quotes with
+    every double quote doubled (RFC 4180, what csv.reader expects). Fields without those characters are unchanged, so
+    tables without them are written byte for byte as before."""
+    if any(c in s for c in (',', '"', '\n', '\r')):
+        return '"' + s.replace('"', '""') + '"'
+    return s
+
+
 def write_table(rows: List[Dict], stem: str, root: str, note: Optional[str] = None) -> None:
-    """Write rows (dicts; missing keys left empty) as CSV and as markdown, the note above the latter."""
+    """Write rows (dicts; missing keys left empty) as CSV and as markdown, the note above the latter. CSV fields with a
+    comma, a double quote or a line break are quoted (csv_field); the markdown is unchanged."""
     if not rows:
         return
     keys = list(dict.fromkeys(k for r in rows for k in r))
     fmt = lambda v: v if isinstance(v, str) else ('' if v is None else f"{v:.6g}")
-    csv = ','.join(keys) + '\n' + ''.join(','.join(fmt(r.get(k)) for k in keys) + '\n' for r in rows)
+    csv = ','.join(csv_field(k) for k in keys) + '\n' + ''.join(
+        ','.join(csv_field(fmt(r.get(k))) for k in keys) + '\n' for r in rows)
     md = ((note + '\n\n' if note else '') + '| ' + ' | '.join(keys) + ' |\n|' + '---|' * len(keys) + '\n'
           + ''.join('| ' + ' | '.join(fmt(r.get(k)) for k in keys) + ' |\n' for r in rows))
     tsz_stack.save_text_atomic(stem + '.csv', root, csv)

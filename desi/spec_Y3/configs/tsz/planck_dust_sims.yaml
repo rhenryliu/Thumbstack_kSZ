@@ -1,0 +1,64 @@
+# The data's 5' CAP y profiles against the simulated ones (tsz_planck_dust_sims.py; estimators and conventions in its
+# docstring). Login node; reads the data's cap5_data_{sample}.npz (tsz_planck_dust.py) and the simulation stacks of
+# SimulationStacker-tsz `stack_sz_sims.py --cap5`; missing files are skipped and listed in missing.md.
+#   python tsz_planck_dust_sims.py -p configs/tsz/planck_dust_sims.yaml [--samples ...] [--dry-run]
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  out_dir: '{tsz_root}/planck_dust/sims'
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures # + YYYY-MM/MM-DD of the run date
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]
+data:
+  file: '{tsz_root}/planck_dust/cap5_data_{sample}.npz'
+  n_patch: 200 # must agree with the file's 'covariance' record (stack_planck_dust_*.yaml: jackknife on 200 patches)
+data_sources: # name -> kind sixband (cov fixed | marginal), ymap (tag), or key (+ cov_key, optional)
+  six: {kind: sixband, cov: fixed}       # six-band y, covariance at fixed (beta, T_d)
+  six_marg: {kind: sixband, cov: marginal} # the same y, Fisher-marginal covariance (beta, T_d uncertainty included)
+  nilc-fid: {kind: ymap, tag: nilc-fid-cb5-t8400-11400}
+  nilc-cib_b1.6_T24.0: {kind: ymap, tag: nilc-cib_b1.6_T24.0-cb5-t8400-11400}
+  # the fit with an explicit CMB term (tsz_planck_dust variant six_cmb, exported as y_sixband_cmb), both covariances
+  six_cmb: {kind: key, key: y_sixband_cmb, cov_key: cov_y_sixband_cmb_fixed_beta_Td, radii_key: y_sixband_cmb_radii_arcmin,
+            optional: true}
+  six_cmb_marg: {kind: key, key: y_sixband_cmb, cov_key: cov_y_sixband_cmb_marginal_fisher,
+                 radii_key: y_sixband_cmb_radii_arcmin, optional: true}
+  six_r7: {kind: key, key: y_sixband_r7, cov_key: cov_y_sixband_r7, radii_key: y_sixband_r7_radii_arcmin,
+           optional: true} # used if a later export adds it (not exported now)
+ranges: # name -> [R_min, R_max] arcmin
+  all: [5., 15.]
+  r7: [7., 15.] # without R = 5', where the Planck beam / pixel-window uncertainty sits (tsz_planck_dust.beam_effects)
+per_aperture_range: all
+figure_reference_source: six
+flag: {n_sigma: 2., rel: 0.2} # flag GLS amplitude vs sum ratio
+checks:
+  filter_type: diskring
+  beam_fwhm_arcmin: 5.0
+  units: Compton-y x sr
+  stamp: "0.25'"
+sims:
+  root: '{tsz_root}/sims/stacks_cap5'
+  file: '{sims_root}/{target}/{sim_label}.npz'
+  beam: beam5.0
+  selection: full
+  sample_target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+  labels: # as configs/tsz/ksz_ratio_sims_lensfit.yaml
+    LRG_z1: [TNG300-1_67, Illustris-1_103, FLAMINGO_L1_m9_67, FLAMINGO_fgas-8sigma_67, FLAMINGO_Jet_fgas-4sigma_67]
+    BGS: [TNG300-1_80, Illustris-1_116, FLAMINGO_L1_m9_71, FLAMINGO_fgas-8sigma_71, FLAMINGO_Jet_fgas-4sigma_71]
+    LRG_z2: [TNG300-1_57, FLAMINGO_L1_m9_62, FLAMINGO_fgas-8sigma_62, FLAMINGO_Jet_fgas-4sigma_62]
+    LRG_z34: [TNG300-1_50, FLAMINGO_L1_m9_57, FLAMINGO_fgas-8sigma_57, FLAMINGO_Jet_fgas-4sigma_57]
+  sample_variants: # LRG_z4 is not lensing-calibrated: its lensfit variants are empty in the files and are skipped
+    LRG_z1: [sham, lensfit, lensfit_comoving]
+    LRG_z2: [sham, lensfit, lensfit_comoving]
+    BGS: [sham, lensfit, lensfit_comoving]
+    LRG_z3: [sham, lensfit_LRG_z3, lensfit_comoving_LRG_z3]
+    LRG_z4: [sham, lensfit_LRG_z4, lensfit_comoving_LRG_z4]
+lensfit: # only for tsz_ksz_ratio_sims.sample_variant_map's check that no sample is compared with another's calibration
+  variants:
+    LRG_z1: [{variant: lensfit, fit: primary}, {variant: lensfit_comoving, fit: comoving_matched}]
+    LRG_z2: [{variant: lensfit, fit: primary}, {variant: lensfit_comoving, fit: comoving_matched}]
+    BGS: [{variant: lensfit, fit: primary}, {variant: lensfit_comoving, fit: comoving_matched}]
+    LRG_z3: [{variant: lensfit_LRG_z3, fit: primary}, {variant: lensfit_comoving_LRG_z3, fit: comoving_matched}]
+    LRG_z4: [{variant: lensfit_LRG_z4, fit: primary}, {variant: lensfit_comoving_LRG_z4, fit: comoving_matched}]
+  fits:
+    primary: {fields: {calibrated: [calibrated]}}
+    comoving_matched: {fields: {calibrated: [fits.comoving_matched.calibrated]}}

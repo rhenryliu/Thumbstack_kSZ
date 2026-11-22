@@ -1,0 +1,46 @@
+# Planck PR3 HFI 353/545/857 GHz full-mission maps reprojected onto the ACT DR6.02 0.5' CAR geometry, micro-K_CMB
+# (make_tsz_planck_car.py; method, units and sources in its docstring and in tsz_planck.py). Outputs in
+# $TSZ/maps/planck_car/planck-pr3-f{353,545,857}.fits with a JSON sidecar and validation/{tag}.md.
+#   python -u make_tsz_planck_car.py -p configs/tsz/planck_car.yaml --dry-run
+#   salloc ... bash slurm/tsz_planck_dust.sh reproject      (f353 first, alone: time and memory; then f545 and f857)
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+maps_root: '{root}/maps/planck_car' # route P root (tsz_maps): {maps_root}/planck-pr3-{freq}.fits
+
+planck:
+  dir: /global/cfs/cdirs/cmb/data/planck2018/pr3/frequencymaps
+  file: 'HFI_SkyMap_{f}_2048_R3.01_full.fits'
+  freqs: [f353, f545, f857]
+
+geometry:
+  from: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published/act-planck_dr6.02_coadd_AA_night_f220_map_srcfree.fits
+
+reprojection:
+  lmax: 6143 # 3 nside - 1; the 4.6-4.9' beam times the HEALPix pixel window is below 1e-3 there
+  iter: 3 # healpy map2alm Jacobi iterations
+  sht_dtype: float64
+  max_bad_pixels: 0 # the full-mission maps have none; any stops the run
+  release: pr3
+
+validate:
+  enabled: true
+  patches: # [RA, Dec, radius] in degrees, inside the ACT footprint, away from the Galactic plane
+    - [30., -5., 3.]
+    - [150., 2., 3.]
+    - [355., -45., 3.]
+    - [60., -30., 3.]
+  smooth_fwhm_arcmin: 10.
+  lowres_pix_arcmin: 2.
+  max_rel_diff_smoothed: 0.01
+  act_large_scale_map: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published/act-planck_dr6.02_coadd_AA_night_f220_map_srcfree.fits
+  corr_fwhm_arcmin: 60.
+  corr_lmax: 600
+  block: 60 # 30' blocks
+  act_sources_map: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published/act-planck_dr6.02_coadd_AA_night_f220_map.fits # with sources
+  n_sources: 40
+  min_abs_b_deg: 30.
+  isolation_arcmin: 15.
+  match_radius_arcmin: 3.
+  stamp_arcmin: 8. # half-width
+  max_median_offset_arcmin: 1. # pass: median offset of the counterparts above 5 sigma (pixels of 0.5')

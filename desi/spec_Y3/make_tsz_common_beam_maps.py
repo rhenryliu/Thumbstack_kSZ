@@ -1,6 +1,6 @@
 """
 make_tsz_common_beam_maps.py
-Reconvolve single-frequency ACT DR6.02 maps (Stokes I) and NILC y maps from their own beam to a common target beam.
+Reconvolve single-frequency ACT DR6.02 maps (Stokes I), NILC y maps and reprojected Planck maps from their own beam to a common target beam.
 
     python -u make_tsz_common_beam_maps.py -p configs/tsz/common_beam_pilot.yaml [--map-index i ...]
         [--dry-run] [--skip-existing]                      # make the maps (one srun step per map)
@@ -23,6 +23,11 @@ Method (NOTES/tsz/design_phase1.md, component B). On the curved sky,
   (for the default Gaussian target F = T; for the f090 band target F = B_f090 / G_1.6). The
   output's pixel window is whatever the y map carries (the DR6.02 NILC README does not say); an
   existing output with other parameters (header ``CB*`` cards) is not replaced.
+- Route P (the Planck PR3 HFI maps on the ACT geometry, make_tsz_planck_car.py; 2-D, micro-K_CMB): as
+  route N, with a Gaussian ``B_in`` of the band's effective FWHM (``tsz_maps.PLANCK_FWHM_ARCMIN``,
+  Planck 2018 III Table 12). The reprojected maps are band-limited at their reprojection l_max (6143):
+  above it they carry no power, so their B_out is B_target T there only nominally (header ``PLLMAX``).
+  Their pixel window is the HEALPix one, part of the effective beam (``CBPIXWIN``).
 - ``B_target``: a Gaussian of the given FWHM, or another band's night beam (same reader).
 - ``T``: a cosine roll-off from 1 at l_start to 0 at l_end (or none), the SAME for every band, so
   that all bands end with the same beam ``B_out``; ``B_out`` is written next to each map
@@ -99,6 +104,8 @@ import tsz_beam_day_night as bd  # noqa: E402  (beam readers, Gaussian tail, Han
 ARCMIN = np.pi / 180. / 60.
 KEEP_CARDS = ('TELESCOP', 'INSTRUME', 'RELEASE', 'SEASON', 'PATCH', 'FREQ', 'ACTTAGS', 'BUNIT')
 KEEP_CARDS_N = ('DEPROJ',)   # also kept for route N (the NILC deprojection); the coadds have no DEPROJ
+# also kept for route P: the reprojection's cards (make_tsz_planck_car.py)
+KEEP_CARDS_P = ('PLFREQ', 'PLINMAP', 'PLUNITIN', 'PLCONV', 'PLCONVRI', 'PLLMAX', 'PLITER', 'PLROT', 'PLFWHM')
 # header cards that identify a written map: an existing output whose cards differ is not replaced
 # (route N, process); CBINMTIM is compared to 1 ms
 IDENTITY_CARDS = ('CBTAG', 'CBINMAP', 'CBINSIZE', 'CBINMTIM', 'CBTARGET', 'CBFWHM', 'CBBAND', 'CBTGTFIL', 'CBLMAX',
@@ -381,8 +388,8 @@ def map_configs(cfg: dict) -> list:
     for m in cfg['maps']:
         merged = dict(defaults.get(m.get('route'), {}) or {})
         merged.update(m)
-        if merged.get('route') not in ('S', 'N') or not isinstance(merged.get('common_beam'), dict):
-            raise ValueError(f"every map needs route S or N and a common_beam dict: {m}")
+        if merged.get('route') not in ('S', 'N', 'P') or not isinstance(merged.get('common_beam'), dict):
+            raise ValueError(f"every map needs route S, N or P and a common_beam dict: {m}")
         cb = dict(cb_defaults)
         cb.update(merged['common_beam'])
         merged['common_beam'] = cb
@@ -538,7 +545,9 @@ def header_cards(entry: dict, filt: dict, recon: dict, extra: dict) -> list:
         ('CBTEXTRP', 'none' if filt['target_extrapolated'] is None else
          '{}-{}'.format(*filt['target_extrapolated']), 'ell where the band target is the Gaussian tail'),
         ('CBBEAM', os.path.basename(entry['beam_path']), ''),
-        ('CBPIXWIN', 'unchanged', "the y map's own (README silent)") if gauss_in else
+        (('CBPIXWIN', 'unchanged', 'HEALPix 2048 pixwin, part of the effective beam')
+         if entry['map_cfg'].get('route') == 'P' else
+         ('CBPIXWIN', 'unchanged', "the y map's own (README silent)")) if gauss_in else
         ('CBPIXWIN', 'unchanged', 'the input pixel window stays (beams exclude it)'),
         ('CBDTYPE', recon['sht_dtype'], 'precision of the transforms'),
         ('CBREZERO', bool(recon['rezero_unobserved']), 'unobserved input pixels set to 0 in the output'),
@@ -645,7 +654,7 @@ def process(entry: dict, cfg: dict, recon: dict, config_path: Optional[str] = No
     del unobserved
     commit, dirty = drv.git_state()
     in_header = fits.getheader(entry['in_path'])
-    keep = KEEP_CARDS + (KEEP_CARDS_N if gauss_in else ())
+    keep = KEEP_CARDS + (KEEP_CARDS_N if gauss_in else ()) + (KEEP_CARDS_P if entry['map_cfg'].get('route') == 'P' else ())
     kept = [(k, in_header[k], in_header.comments[k]) for k in keep if k in in_header]
     extra = dict(in_size=int(st.st_size), in_mtime=float(st.st_mtime), n_nonfinite=n_bad, n_unobserved=n_unobs,
                  config_path=config_path, git_commit=commit, git_dirty=dirty,

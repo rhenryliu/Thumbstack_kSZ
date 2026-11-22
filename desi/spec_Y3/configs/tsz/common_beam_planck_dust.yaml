@@ -1,0 +1,58 @@
+# Eight maps on one 5.0' Gaussian beam for the six-band tSZ + dust fit (make_tsz_common_beam_maps.py):
+#   0-2 Planck PR3 353/545/857 GHz on the ACT geometry (route P, make_tsz_planck_car.py), Gaussian input beams of the
+#       effective FWHM of Planck 2018 III Table 12 (FWHM1: 4.94, 4.83, 4.64', tsz_maps.PLANCK_FWHM_ARCMIN);
+#   3-5 ACT DR6.02 + Planck night coadds f090/f150/f220, map_srcfree, measured night jitter_cmb input beams (pa5, pa5, pa4);
+#   6-7 the NILC y maps nilc-fid and nilc-cib_b1.6_T24.0, 1.6' Gaussian input beam (as the route-N path).
+# Target: a 5.0' Gaussian with the default cosine taper 8400-11400 (tags -cb5-t8400-11400), so every map ends with the same
+# B_out = G_5 T (written in each {tag}_beam.txt; the taper is irrelevant at 5': G_5(8400) = 1.4e-6). The Planck maps carry
+# no power above their reprojection l_max 6143 (G_5(6143) = 7.5e-4). New folder: $TSZ/maps/common_beam_planck_dust/.
+#   python -u make_tsz_common_beam_maps.py -p configs/tsz/common_beam_planck_dust.yaml --dry-run
+#   salloc ... bash slurm/tsz_planck_dust.sh beam
+#   python -u make_tsz_common_beam_maps.py -p configs/tsz/common_beam_planck_dust.yaml --compare-sidecars   # after the maps
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+reconvolution:
+  sht_dtype: float64
+  rezero_unobserved: true # ACT maps: zero outside the footprint; the Planck and y maps have (almost) no zero pixels
+
+map_defaults:
+  N:
+    root: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published
+  S:
+    root: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published
+    data: act-planck
+    time: night
+    sources: map_srcfree
+    granularity: coadd
+  P:
+    root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/planck_car
+    release: pr3
+
+common_beam_defaults:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust
+  beam_root: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/beams
+  target: gauss
+  fwhm: 5.0
+
+maps:
+  - {route: P, freq: f353, common_beam: {}} # 0 planck-pr3-f353-cb5-t8400-11400
+  - {route: P, freq: f545, common_beam: {}} # 1 planck-pr3-f545-cb5-t8400-11400
+  - {route: P, freq: f857, common_beam: {}} # 2 planck-pr3-f857-cb5-t8400-11400
+  - {route: S, freq: f090, common_beam: {}} # 3 sf-actplanck-night-f090-srcfree-coadd-cb5-t8400-11400
+  - {route: S, freq: f150, common_beam: {}} # 4 sf-actplanck-night-f150-srcfree-coadd-cb5-t8400-11400
+  - {route: S, freq: f220, common_beam: {}} # 5 sf-actplanck-night-f220-srcfree-coadd-cb5-t8400-11400
+  - {route: N, deproj: none, common_beam: {beam_in: {kind: gauss, fwhm: 1.6}}} # 6 nilc-fid-cb5-t8400-11400
+  - {route: N, deproj: cib, beta: 1.6, T: 24.0, common_beam: {beam_in: {kind: gauss, fwhm: 1.6}}} # 7 nilc-cib_b1.6_T24.0-cb5-t8400-11400
+  # OPTIONAL (not in the launcher's default BEAM_MAPS / MAPS): the night trio WITH sources, to test the source treatment
+  # (the Planck maps are not source-subtracted). Make with BEAM_MAPS="8 9 10" ... tsz_planck_dust.sh beam
+  - {route: S, freq: f090, sources: map, common_beam: {}} # 8 sf-actplanck-night-f090-map-coadd-cb5-t8400-11400
+  - {route: S, freq: f150, sources: map, common_beam: {}} # 9 sf-actplanck-night-f150-map-coadd-cb5-t8400-11400
+  - {route: S, freq: f220, sources: map, common_beam: {}} # 10 sf-actplanck-night-f220-map-coadd-cb5-t8400-11400
+
+# --compare-sidecars: B_out of the route N and P maps against the route S night maps of the same target (this config)
+compare:
+  S: {data: act-planck, time: night, sources: map_srcfree, granularity: coadd}
+  freqs: [f090, f150, f220]
+  b_in_from: {target: gauss, fwhm: 1.6}
+  rtol_beam_file: 1.0e-9

@@ -15,7 +15,9 @@ Config keys (configs/tsz/*.yaml):
 - ``output``: ``root`` (every output lies inside it), ``workdir`` (the cwd while ThumbStack runs:
   it creates ``./figures/thumbstack/{cat_name}/tests``; default ``{root}/thumbstack_cwd``).
 - ``stack``: ``filterType`` (``DSigma_lensing``, ``DSigma`` or ``diskring``), ``nproc``; optional
-  ``rApMinArcmin``, ``rApMaxArcmin``, ``nRAp`` as in make_stacks_yaml.py.
+  ``rApMinArcmin``, ``rApMaxArcmin``, ``nRAp`` as in make_stacks_yaml.py (all three or none: a run with
+  them writes under ``spec_Y3_{filterType}_r{min}-{max}-n{n}/``, tsz_maps.aperture_grid_tag, so it
+  cannot overwrite a run on ThumbStack's hard-coded radii).
 - ``mask``: ``path`` and ``tag``.
 - ``data``: ``cat_type``, ``field``, ``filter_cut``, ``cat_names``, ``cat_dir``, ``cat_fn``,
   ``fig_dir`` (Catalog creates ``{fig_dir}{cat_name}``; must lie inside the output root).
@@ -24,7 +26,7 @@ Config keys (configs/tsz/*.yaml):
 - ``map_defaults``: keys merged into every map of route N or S (e.g. ``N: {root: ...}``).
 - ``maps``: list of map configs (tsz_maps.resolve_map).
 
-Output, per map and catalogue: ``{root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/
+Output, per map and catalogue: ``{root}/spec_Y3_{filterType}[_{grid}]/{map_tag}/{mask_tag}/{positions}/
 {field}_{filter_cut}[_limit{N}]/{cat_name}/{filterType}_filtering.npz`` with ``filtmap`` (N, nRAp)
 float64 in map units (map units x sr for diskring), ``filtmask`` (N, nRAp) float32 (ThumbStack's
 masked-pixel count), ``RApArcmin``, ``RApEdgesArcmin`` (DSigma_lensing), ``filtarea`` (nRAp,)
@@ -206,6 +208,7 @@ def check_config(cfg: dict, path: str = '<dict>') -> dict:
     tsz_maps.check_inside(cfg['data']['fig_dir'], root)
     if cfg['stack'].get('filterType') not in FILTER_TYPES:
         raise ValueError(f"stack.filterType must be one of {FILTER_TYPES}")
+    tsz_maps.aperture_grid_tag(cfg['stack'])   # all three grid keys or none
     return cfg
 
 
@@ -249,13 +252,14 @@ def build_plan(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=No
     cat_fn = data['cat_fn'].format(field=field, filter_cut=filter_cut)
     names = cat_names if cat_names is not None else data['cat_names']
     positions = tsz_maps.positions_tag(cfg['positions'])
+    grid = tsz_maps.aperture_grid_tag(stack)
     randoms = {e['cat_name']: e for e in random_plan(cfg, names)}
     plan = []
     for m in maps:
         out_dir = tsz_maps.output_dir(out['root'], stack['filterType'], m['map_tag'], cfg['mask']['tag'],
-                                      positions, field, filter_cut, limit)
+                                      positions, field, filter_cut, limit, grid=grid)
         for name in names:
-            entry = dict(m, cat_name=name, positions=positions, out_dir=out_dir,
+            entry = dict(m, cat_name=name, positions=positions, out_dir=out_dir, aperture_grid=grid,
                          output_file=tsz_maps.filtering_path(out_dir, name, stack['filterType']))
             if positions == 'data':
                 entry.update(cat_dir=data['cat_dir'], catalogue_file=os.path.join(data['cat_dir'], name, cat_fn),
@@ -274,6 +278,9 @@ def print_plan(cfg: dict, plan: list) -> int:
     n_missing = 0
     print(f"output root: {cfg['output']['root']}")
     print(f"workdir (cwd for ThumbStack's ./figures): {cfg['output']['workdir']}")
+    grid = tsz_maps.aperture_grid_tag(cfg['stack'])
+    print(f"aperture grid: {'ThumbStack default radii (no grid tag)' if grid is None else grid}; "
+          f"folder spec_Y3_{cfg['stack']['filterType']}{'' if grid is None else '_' + grid}")
     print(f"[{status(cfg['mask']['path'])}] mask {cfg['mask']['tag']}: {cfg['mask']['path']}")
     n_missing += status(cfg['mask']['path']) == 'MISSING'
     seen = set()
@@ -458,6 +465,7 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
                     filter_cut=data['filter_cut'], catalogue_file=e['catalogue_file'],
                     catalogue_size=cat_stat['size'], catalogue_mtime=cat_stat['mtime'],
                     limit=limit, random=random_meta, config_path=config_path, config=cfg,
+                    aperture_grid=e['aperture_grid'],
                     git_commit=commit, git_dirty=dirty, host=socket.gethostname())
         nu = tsz_maps.map_nu_hz(e['map_cfg'])
         t0 = time.time()

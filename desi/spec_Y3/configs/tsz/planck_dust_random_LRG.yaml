@@ -1,0 +1,70 @@
+# Planck-anchored dust, LRG (DESIY3_LRG_z1, DESIY3_LRG_z2, DESIY3_LRG_z3, DESIY3_LRG_z4), random-s1 positions: per-object CAP filtering (ThumbStack's
+# 'diskring': disk of radius R minus the ring R < r <= sqrt(2) R scaled to the disk's pixel count, so the filter integrates
+# to zero; filtmap in map unit x sr) on the aperture grid R = 5, 7, 9, 11, 13, 15' (rApMinArcmin 5, rApMaxArcmin 15, nRAp 6),
+# of the eight 5' common-beam maps of configs/tsz/common_beam_planck_dust.yaml. The grid puts the outputs under
+# $TSZ/spec_Y3_diskring_r5-15-n6/ (tsz_maps.aperture_grid_tag), apart from the 1-6' diskring pilot in spec_Y3_diskring/.
+# Objects, mask and random set as phase1_LRG.yaml / phase1_random_LRG.yaml (the kSZ objects, the kSZ mask, random-s1).
+#   python make_tsz_stacks_yaml.py -p configs/tsz/planck_dust_random_LRG.yaml --dry-run
+#   salloc ... bash slurm/tsz_planck_dust.sh filter     (MAPS="0 1 2 3" or "4 5 6 7"; see the launcher)
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  workdir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/planck_dust/thumbstack_cwd' # cwd while ThumbStack runs (./figures)
+
+stack:
+  filterType: 'diskring' # CAP
+  rApMinArcmin: 5.
+  rApMaxArcmin: 15.
+  nRAp: 6 # R = 5, 7, ..., 15'; the stamp is ceil(2 sqrt(2) 15') = 43' wide (173 x 173 pixels of 0.25')
+  nproc: 64 # default pool size; --nproc overrides
+
+mask:
+  path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits' # the kSZ mask
+  tag: 'kszmask'
+
+data: # the data catalogue: its length sets n_random, and cat_fn names the random catalogue
+  cat_type: 'LRG'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask' # the kSZ objects
+  cat_names:
+    - 'DESIY3_LRG_z1'
+    - 'DESIY3_LRG_z2'
+    - 'DESIY3_LRG_z3'
+    - 'DESIY3_LRG_z4'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+  fig_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/planck_dust/figs/' # Catalog creates {fig_dir}{cat_name}
+
+positions:
+  type: 'random'
+  seed: 1 # random-s1: the catalogues drawn for Phase 1 (catalogues/random-s1/), not redrawn
+  n_random: null # null: the data catalogue's length
+  source_cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3_random/LRG_catalogues/'
+  source_cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+map_defaults:
+  N:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published'
+  S:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published'
+    data: 'act-planck'
+    time: 'night'
+    sources: 'map_srcfree'
+    granularity: 'coadd'
+  P:
+    root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/planck_car'
+    release: 'pr3'
+
+maps: # indices 0-7 for --map-index; made by make_tsz_common_beam_maps.py -p configs/tsz/common_beam_planck_dust.yaml
+  - {route: 'P', freq: 'f353', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 0 planck-pr3-f353-cb5-t8400-11400
+  - {route: 'P', freq: 'f545', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 1 planck-pr3-f545-cb5-t8400-11400
+  - {route: 'P', freq: 'f857', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 2 planck-pr3-f857-cb5-t8400-11400
+  - {route: 'S', freq: 'f090', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 3 sf-actplanck-night-f090-srcfree-coadd-cb5-t8400-11400
+  - {route: 'S', freq: 'f150', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 4 sf-actplanck-night-f150-srcfree-coadd-cb5-t8400-11400
+  - {route: 'S', freq: 'f220', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 5 sf-actplanck-night-f220-srcfree-coadd-cb5-t8400-11400
+  - {route: 'N', deproj: 'none', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 6 nilc-fid-cb5-t8400-11400
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 24.0, common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 7 nilc-cib_b1.6_T24.0-cb5-t8400-11400
+  # OPTIONAL (not in the launcher's default MAPS "0 1 2 3 4 5 6 7"): the night trio WITH sources (map), to test the
+  # source treatment; run with MAPS="8 9 10" after BEAM_MAPS="8 9 10" ... beam
+  - {route: 'S', freq: 'f090', sources: 'map', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 8 sf-actplanck-night-f090-map-coadd-cb5-t8400-11400
+  - {route: 'S', freq: 'f150', sources: 'map', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 9 sf-actplanck-night-f150-map-coadd-cb5-t8400-11400
+  - {route: 'S', freq: 'f220', sources: 'map', common_beam: {target: 'gauss', fwhm: 5.0, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam_planck_dust'}} # 10 sf-actplanck-night-f220-map-coadd-cb5-t8400-11400
