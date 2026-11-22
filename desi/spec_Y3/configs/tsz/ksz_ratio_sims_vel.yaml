@@ -1,0 +1,126 @@
+# tsz_ksz_ratio_sims.py with the simulated kSZ estimator for several velocity choices: the data's tSZ/kSZ ratio
+# (configs/tsz/ksz_ratio_more_randoms.yaml) against simulations stacked with the v2 filter (DSigma_lensing) at the 1.6'
+# beam, for the paper's density (sham) and each sample's lensing-calibrated densities, with the direct tau and the
+# kSZ-estimated tau of each velocity (own, host, smoothed true field, emulated reconstructions) and the data-like
+# reconstructed tau. Provisional.
+#   python tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims_vel.yaml [--dry-run | --data-check]   (desi/spec_Y3/, rhliu_tSZ)
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/ksz_ratio/sims_vel
+  tag: vel
+  figure_copy_dir: auto    # {figure_copy_root}/YYYY-MM/MM-DD of the run date (git-ignored there)
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures
+data:
+  # the data side is unchanged (same data config and convention as configs/tsz/ksz_ratio_sims.yaml)
+  config: configs/tsz/ksz_ratio_more_randoms.yaml   # relative to desi/spec_Y3/
+  zero_v: subset_mean
+ranges: [outer6, broad_inner, broad_outer]
+sims:
+  root: '{tsz_root}/sims/stacks_vel'
+  file: '{sims_root}/{target}/{sim_label}.npz'   # the .json sidecar next to it
+  sample_target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+  labels:
+    LRG_z1: [TNG300-1_67, Illustris-1_103, FLAMINGO_L1_m9_67, FLAMINGO_fgas-8sigma_67, FLAMINGO_Jet_fgas-4sigma_67]
+    BGS: [TNG300-1_80, Illustris-1_116, FLAMINGO_L1_m9_71, FLAMINGO_fgas-8sigma_71, FLAMINGO_Jet_fgas-4sigma_71]
+    LRG_z2: [TNG300-1_57, FLAMINGO_L1_m9_62, FLAMINGO_fgas-8sigma_62, FLAMINGO_Jet_fgas-4sigma_62]
+    LRG_z34: [TNG300-1_50, FLAMINGO_L1_m9_57, FLAMINGO_fgas-8sigma_57, FLAMINGO_Jet_fgas-4sigma_57]
+  # the variants compared with each data sample, by position: the paper's density (filled circles, solid), the
+  # density fitted to the lensing on angular annuli (open diamonds, dashed) and on the data's comoving annuli
+  # (half-filled squares, dotted). LRG bins 3 and 4 share the target LRG_z34 but have their own fits: a sample is never
+  # compared with the other's (the run refuses such a list, see lensfit.variants). A variant absent from a file is
+  # skipped with a note; one the file names but leaves empty (n_halo 0, NaN) gives no rows.
+  sample_variants:
+    LRG_z1: [sham, lensfit, lensfit_comoving]
+    LRG_z2: [sham, lensfit, lensfit_comoving]
+    BGS: [sham, lensfit, lensfit_comoving]
+    LRG_z3: [sham, lensfit_LRG_z3, lensfit_comoving_LRG_z3]
+    LRG_z4: [sham, lensfit_LRG_z4, lensfit_comoving_LRG_z4]
+  # tau (the direct stack) first, then generic sources {name, array, scale, description}: array tau_<x> and its
+  # resamples tau_<x>_boot from the file (the same halo resamples as y_boot); scale none (as stored) or
+  # sigma_over_vlos (times sigma / v_los_data, with sigma: <per-selection array>). The velocity table reads
+  # vel_sigma_<x>, vel_r_own_<x>, vel_r_host_<x> (x = the array name without tau_, or velocity: <x>). A file without a
+  # source's arrays skips it with a note; a source in none of the files stops the run.
+  tau_sources:
+    - tau
+    - {name: ksz_own, array: tau_ksz_own, scale: none,
+       description: "kSZ estimator with the subhalo's own velocity, normalised with that velocity"}
+    - {name: ksz_host, array: tau_ksz_host, scale: none,
+       description: "kSZ estimator with the host halo's velocity, normalised with that velocity"}
+    - {name: ksz_smooth5, array: tau_ksz_smooth5, scale: none,
+       description: 'kSZ estimator with the true velocity field smoothed at 5 Mpc/h, normalised with that velocity'}
+    - {name: ksz_smooth10, array: tau_ksz_smooth10, scale: none,
+       description: 'kSZ estimator with the true velocity field smoothed at 10 Mpc/h, normalised with that velocity'}
+    - {name: ksz_smooth15, array: tau_ksz_smooth15, scale: none,
+       description: 'kSZ estimator with the true velocity field smoothed at 15 Mpc/h, normalised with that velocity'}
+    - {name: ksz_recon_paper, array: tau_ksz_recon_paper, scale: none,
+       description: "kSZ estimator with an emulated DESI reconstruction on tracers at the paper density, normalised with the reconstructed velocity"}
+    - {name: ksz_recon_cal, array: tau_ksz_recon_cal, scale: none,
+       description: 'kSZ estimator with an emulated DESI reconstruction on the calibrated sample, normalised with the reconstructed velocity'}
+    - {name: datalike_recon_paper, array: tau_datalike_recon_paper, scale: none,
+       description: 'what the data pipeline would report with the emulated reconstruction at the paper density (already divided by r_V x 300 km/s): like for like with the data tau'}
+    - {name: datalike_recon_cal, array: tau_datalike_recon_cal, scale: none,
+       description: 'what the data pipeline would report with the emulated reconstruction on the calibrated sample (already divided by r_V x 300 km/s): like for like with the data tau'}
+  data_beam: beam1.6
+  beam_pair: [beam1.6, nobeam]
+  boot_n_phi: 801
+  max_nonfinite_frac: 0.02
+  shared_target_notes:
+    LRG_z34: 'the z = 1.0 haloes: TNG300-1_50, FLAMINGO *_57'
+lensfit:
+  # one record per data sample and simulation; a missing record leaves the summary columns empty (with a note)
+  file: '{tsz_root}/sims/lensfit/{sample}/{sim_label}.json'
+  reference_variant: sham          # the paper's density
+  # each sample's calibrated variants, each tied to one fit of its record (its own verdict flags its rows)
+  variants:
+    LRG_z1: [{variant: lensfit, fit: primary}, {variant: lensfit_comoving, fit: comoving_matched}]
+    LRG_z2: [{variant: lensfit, fit: primary}, {variant: lensfit_comoving, fit: comoving_matched}]
+    BGS: [{variant: lensfit, fit: primary}, {variant: lensfit_comoving, fit: comoving_matched}]
+    LRG_z3: [{variant: lensfit_LRG_z3, fit: primary}, {variant: lensfit_comoving_LRG_z3, fit: comoving_matched}]
+    LRG_z4: [{variant: lensfit_LRG_z4, fit: primary}, {variant: lensfit_comoving_LRG_z4, fit: comoving_matched}]
+  # Key paths: candidate dotted paths in the record (integers index lists), the first present wins; they are those
+  # SimulationStacker-tsz scripts/tsz/fit_sham_density_lensing.py writes. A field found in none of the records read
+  # stops the run (a wrong key never gives an empty column), checked per fit. Each fit needs a field named
+  # `calibrated` (the verdict that flags rows). The whole record is also copied into the JSON output.
+  # Per fit (CSV columns fit_{name}, in the row of the variant tied to that fit). Inside fits.* the producer's names
+  # are n_lo/n_hi, chi2_actual, reasons, n_select, n_stacked (the primary also has them at the top level).
+  fits:
+    primary:                     # angular annuli at the placed redshift
+      fields:
+        calibrated: [calibrated, fits.primary.calibrated]
+        flags: [flags, fits.primary.reasons]
+        n_best: [n_best, fits.primary.n_best]              # h^3 cMpc^-3
+        n_interval_lo: [n_interval.0, fits.primary.n_lo]
+        n_interval_hi: [n_interval.1, fits.primary.n_hi]
+        chi2: [chi2, fits.primary.chi2_actual]
+        dof: [dof, fits.primary.dof]
+        pte: [pte, fits.primary.pte]
+        n_haloes_selected: [n_haloes, fits.primary.n_select]           # the selection at n_best
+        n_haloes_stacked: [n_haloes_stacked, fits.primary.n_stacked]   # the haloes the fit stacked (under its cap)
+        log10_mean_mparent: [log10_mean_mparent, fits.primary.log10_mean_mparent]
+        mean_log10_mparent: [mean_log10_mparent, fits.primary.mean_log10_mparent]
+    comoving_matched:            # the data's comoving annuli
+      fields:
+        calibrated: [fits.comoving_matched.calibrated]
+        flags: [fits.comoving_matched.reasons, fits.comoving_matched.flags]
+        n_best: [fits.comoving_matched.n_best]
+        n_interval_lo: [fits.comoving_matched.n_lo, fits.comoving_matched.n_interval.0]
+        n_interval_hi: [fits.comoving_matched.n_hi, fits.comoving_matched.n_interval.1]
+        chi2: [fits.comoving_matched.chi2_actual, fits.comoving_matched.chi2]
+        dof: [fits.comoving_matched.dof]
+        pte: [fits.comoving_matched.pte]
+        n_haloes_selected: [fits.comoving_matched.n_select, fits.comoving_matched.n_haloes]
+        n_haloes_stacked: [fits.comoving_matched.n_stacked, fits.comoving_matched.n_haloes_stacked]
+        log10_mean_mparent: [fits.comoving_matched.log10_mean_mparent]
+        mean_log10_mparent: [fits.comoving_matched.mean_log10_mparent]
+  # record level (CSV columns lensfit_{name}, the same in every row of the sample and simulation)
+  fields:
+    A_Sigma: [A_sigma.primary.A]             # the paper-density profile against the lensing, primary range
+    A_Sigma_err: [A_sigma.primary.A_err]
+    A_Sigma_paper_density: [A_sigma.n]
+    thirds: [thirds]
+figures:
+  range: outer6
+  sim_weight_map: nilc-fid       # T_eff figures and the lensing-fit table: the simulation theta with these data weights
+  profile_variants: [sham]       # the profile figure (direct tau)
+  teff_tau_sources: [tau, ksz_own, ksz_host, ksz_recon_paper, datalike_recon_paper, datalike_recon_cal]   # one T_eff figure each
+  tau_ratio_sims: [FLAMINGO_L1_m9, TNG300-1]   # the tau_source/tau figure: simulation-name prefixes (label = prefix_snapshot)
+  tau_ratio_variant: calibrated                # each sample's first calibrated variant (its primary fit); or a variant name

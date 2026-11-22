@@ -107,6 +107,17 @@ tau not finite, as the stacker writes a skipped lensing fit) gives no rows in an
   sigma_v_los, sigma_v_axes [variant, sel, 3], sigma_v_los / v_los), _tau_ksz_over_tau.csv (per bin and the ratio of
   sums over each range, with the bootstrap summary of the same ratio on each resample; weight-free), one T_eff figure
   per figures.teff_tau_sources (_teff_{source}) and the figure _tau_ksz_over_tau (per sample, against R).
+- Generic tau sources (configs/tsz/ksz_ratio_sims_vel.yaml): a sims.tau_sources entry {name, array, scale, sigma,
+  velocity, description} takes tau from the file's array (e.g. tau_ksz_own) and its resamples array + '_boot', as
+  stored (scale none) or times sigma / v_los_data (scale sigma_over_vlos, the CENTRAL sigma on resamples, as
+  tau_ksz_v300). Only the arrays the configured sources need are read (load_sim's want); the file's tau_names is
+  recorded in the JSON. A file without a source's arrays skips it (noted); a generic source in none of the files
+  stops the run (the three fixed names keep their skip-only rule). Every table and estimator works per source as
+  above. Extra outputs (only with generic sources): _tau_source_over_tau.csv (each source over the direct tau, per
+  bin and range, with bootstrap intervals), _velocity_sources.csv (vel_sigma_{x}, vel_r_own_{x}, vel_r_host_{x}
+  per source), _source_summary.csv (per sample, simulation and variant: theta_sim, data/simulation and A_tau of
+  every source side by side), _velocity.csv also, and the figure _tau_source_over_tau (one panel per sample, the
+  simulations of figures.tau_ratio_sims, the variant figures.tau_ratio_variant).
 - lensfit: the lensing-fit record of each data sample and simulation (lensfit.file, e.g.
   {tsz_root}/sims/lensfit/{sample}/{sim_label}.json); per fit, lensfit.fits.{fit}.fields (each with a `calibrated`
   verdict), and record-level lensfit.fields, read as candidate key paths per column, the first present wins; a field
@@ -184,12 +195,24 @@ def _strings(a: np.ndarray, name: str, path: str) -> List[str]:
     return out
 
 
-def load_sim(path: str, radii: np.ndarray) -> Dict:
+def array_role(name: str) -> str:
+    """The shape role of an extra array requested from a simulation file: 'boot' ([variant, beam, sel, boot, R],
+    a name ending in _boot), 'profile' ([variant, beam, sel, R], a name starting with tau_) or 'per_sel'
+    ([variant, sel], e.g. vel_sigma_{name}, vel_r_own_{name})."""
+    if name.endswith('_boot'):
+        return 'boot'
+    return 'profile' if name.startswith('tau_') else 'per_sel'
+
+
+def load_sim(path: str, radii: np.ndarray, want: Sequence[str] = ()) -> Dict:
     """Read and validate one simulation file of the fixed schema.
 
     Args:
         path: The .npz file.
         radii: The data radii [arcmin]; R_arcmin must equal them (np.allclose, rtol 1e-6).
+        want: Extra arrays to read when present (the generic tau sources' tau_{name}, tau_{name}_boot, their sigma
+            and the vel_* arrays), validated by array_role; a profile without its _boot (or the reverse) is refused
+            when both were requested. Only these are read, to keep the memory of the large resample arrays down.
 
     The optional arrays of the simulated kSZ estimator, tau_ksz [variant, beam, sel, R] and tau_ksz_boot
     [variant, beam, sel, boot, R] (the same halo resamples as y_boot and tau_boot), come both or neither; the optional
@@ -211,6 +234,9 @@ def load_sim(path: str, radii: np.ndarray) -> Dict:
         arr = {k: f[k].copy() for k in need}
         optional = [k for k in SIM_KSZ + SIM_VEL if k in f.files]
         arr.update({k: f[k].copy() for k in optional})
+        extra = [k for k in dict.fromkeys(want) if k in f.files and k not in arr]
+        arr.update({k: f[k].copy() for k in extra})
+        tau_names = _strings(f['tau_names'], 'tau_names', path) if 'tau_names' in f.files else None
     names = {k: _strings(arr[k], k, path) for k in SIM_STRINGS}
     nv, nb, ns = (len(names[k]) for k in SIM_STRINGS)
     rad = np.asarray(arr['R_arcmin'], float)
@@ -236,6 +262,15 @@ def load_sim(path: str, radii: np.ndarray) -> Dict:
     for k in optional:
         if arr[k].shape != expect[k]:
             raise ValueError(f"{path}: {k} has shape {arr[k].shape}, expected {expect[k]}")
+    by_role = {'boot': (nv, nb, ns, nboot, nR), 'profile': (nv, nb, ns, nR), 'per_sel': (nv, ns)}
+    for k in extra:
+        if arr[k].shape != by_role[array_role(k)]:
+            raise ValueError(f"{path}: {k} has shape {arr[k].shape}, expected {by_role[array_role(k)]}")
+    wanted = set(want)
+    for k in extra:
+        pair = k[:-len('_boot')] if array_role(k) == 'boot' else k + '_boot'
+        if array_role(k) != 'per_sel' and pair in wanted and pair not in arr:
+            raise ValueError(f"{path}: {k} and {pair} come together, found only {k}")
     side_path = os.path.splitext(path)[0] + '.json'
     side = None
     if os.path.exists(side_path):
@@ -245,7 +280,9 @@ def load_sim(path: str, radii: np.ndarray) -> Dict:
     return {'path': os.path.realpath(path), 'record': R.file_record(path), 'names': names, 'idx': idx,
             'arrays': arr, 'n_boot': int(nboot), 'radii': rad, 'sidecar': side,
             'sidecar_record': R.file_record(side_path) if side is not None else None,
-            'has_ksz': all(k in arr for k in SIM_KSZ), 'optional': optional}
+            'has_ksz': all(k in arr for k in SIM_KSZ), 'optional': optional, 'extra': extra,
+            'tau_names': tau_names,
+            'per_sel': set(SIM_PER_SEL) | {k for k in extra if array_role(k) == 'per_sel'}}
 
 
 def sim_get(sim: Dict, key: str, variant: str, beam: Optional[str] = None,
@@ -257,7 +294,7 @@ def sim_get(sim: Dict, key: str, variant: str, beam: Optional[str] = None,
     """
     ix = sim['idx']
     iv = ix['variants'][variant]
-    if key in SIM_PER_SEL:
+    if key in sim.get('per_sel', SIM_PER_SEL):
         return sim['arrays'][key][iv, ix['selections'][sel]]
     return sim['arrays'][key][iv, ix['beams'][beam], ix['selections'][sel]]
 
@@ -287,28 +324,89 @@ def is_empty(sim: Dict, variant: str, sel: str) -> bool:
 ##################################################################################
 # Tau sources, variants per sample, lensing-fit records
 
-def tau_source_kinds(names: Sequence[str], v_los_data: float) -> Dict[str, str]:
-    """The kind of each configured tau source: 'tau' -> 'direct' (the direct stack), 'tau_ksz' -> 'ksz' (the
-    simulated kSZ estimator with the sample's true velocity normalisation), f'tau_ksz_v{v_los_data:g}' (e.g.
-    tau_ksz_v300) -> 'ksz_vdata' (tau_ksz sigma_v_los / v_los_data, what the data pipeline would report).
+GENERIC_SCALES = ('none', 'sigma_over_vlos')
+
+
+def tau_source_specs(entries: Sequence, v_los_data: float) -> Dict[str, Dict]:
+    """The configured tau sources, name -> spec, in order.
+
+    An entry is one of the three fixed names, with their earlier behaviour: 'tau' (kind 'direct', the direct stack),
+    'tau_ksz' (kind 'ksz': tau_ksz, the simulated kSZ estimator with the sample's true velocity normalisation),
+    f'tau_ksz_v{v_los_data:g}' (e.g. tau_ksz_v300; kind 'ksz_vdata': tau_ksz sigma_v_los / v_los_data). Or a generic
+    dict (kind 'generic'): {name: <label>, array: tau_<x>, scale: none | sigma_over_vlos, sigma: <per-selection
+    array, needed for sigma_over_vlos>, velocity: <x> (optional; the vel_sigma_<x>, vel_r_own_<x>, vel_r_host_<x>
+    of the velocity table, default the array name without 'tau_'), description: <text for the CSV headers>
+    (optional)}; its resamples are array + '_boot', and sigma_over_vlos multiplies both by the CENTRAL sigma of the
+    variant and selection over v_los_data, as tau_ksz_v300 does.
 
     Raises:
-        ValueError: On an unknown or repeated name, or a list that does not start with 'tau'.
+        ValueError: On an unknown or repeated name, a malformed generic entry, or a list not starting with 'tau'.
     """
     known = {'tau': 'direct', 'tau_ksz': 'ksz', f"tau_ksz_v{v_los_data:g}": 'ksz_vdata'}
-    names = list(names)
-    bad = [n for n in names if n not in known]
-    if bad:
-        raise ValueError(f"unknown tau sources {bad}: known {list(known)} (v_los of the data config {v_los_data:g})")
+    out: Dict[str, Dict] = {}
+    names = []
+    for e in entries:
+        if isinstance(e, str):
+            if e not in known:
+                raise ValueError(f"unknown tau sources {[e]}: known {list(known)} (v_los of the data config "
+                                 f"{v_los_data:g}) or a generic {{name, array, scale, sigma}} entry")
+            spec = {'kind': known[e]}
+            if known[e] != 'direct':
+                spec.update(array='tau_ksz', boot='tau_ksz_boot',
+                            scale='sigma_over_vlos' if known[e] == 'ksz_vdata' else 'none',
+                            sigma='sigma_v_los' if known[e] == 'ksz_vdata' else None, velocity=None)
+            name = e
+        elif isinstance(e, dict):
+            bad = sorted(set(e) - {'name', 'array', 'scale', 'sigma', 'velocity', 'description'})
+            name, arr, scale = e.get('name'), e.get('array'), e.get('scale', 'none')
+            if bad or not name or not arr or scale not in GENERIC_SCALES:
+                raise ValueError(f"tau source {e!r}: needs name and array, scale one of {GENERIC_SCALES}"
+                                 + (f", unknown keys {bad}" if bad else ''))
+            if name in known:
+                raise ValueError(f"tau source {name!r}: the names {list(known)} are the fixed sources")
+            if (scale == 'sigma_over_vlos') != bool(e.get('sigma')):
+                raise ValueError(f"tau source {name!r}: sigma is given exactly when scale is sigma_over_vlos")
+            vel = e.get('velocity') or (arr[len('tau_'):] if str(arr).startswith('tau_') else arr)
+            spec = {'kind': 'generic', 'array': str(arr), 'boot': f"{arr}_boot", 'scale': scale,
+                    'sigma': e.get('sigma'), 'velocity': str(vel), 'description': e.get('description')}
+            name = str(name)
+        else:
+            raise ValueError(f"tau source {e!r}: a name or a {{name, array, scale, sigma}} entry")
+        names.append(name)
+        out[name] = spec
     if len(set(names)) != len(names) or not names or names[0] != 'tau':
         raise ValueError(f"tau_sources {names}: no repeats, and 'tau' (the direct stack) first")
-    return {n: known[n] for n in names}
+    return out
 
 
-def tau_source_missing(sim: Dict, kind: str) -> str:
-    """Why a simulation file cannot give this kind of tau source ('' if it can)."""
+def tau_source_kinds(names: Sequence, v_los_data: float) -> Dict[str, str]:
+    """The kind of each configured tau source (tau_source_specs): 'direct', 'ksz', 'ksz_vdata' or 'generic'.
+
+    Raises:
+        ValueError: As tau_source_specs.
+    """
+    return {n: s['kind'] for n, s in tau_source_specs(names, v_los_data).items()}
+
+
+def tau_source_arrays(spec: Dict) -> List[str]:
+    """The optional arrays a generic tau source reads from a simulation file (its profile, resamples, sigma and the
+    velocity-table arrays); none for the fixed sources (load_sim always reads theirs)."""
+    if spec['kind'] != 'generic':
+        return []
+    v = spec['velocity']
+    return [spec['array'], spec['boot']] + ([spec['sigma']] if spec['sigma'] else []) + \
+        [f"vel_sigma_{v}", f"vel_r_own_{v}", f"vel_r_host_{v}"]
+
+
+def tau_source_missing(sim: Dict, spec) -> str:
+    """Why a simulation file cannot give this tau source ('' if it can); spec is a tau_source_specs entry (or, for
+    the fixed sources, its kind)."""
+    kind = spec if isinstance(spec, str) else spec['kind']
     if kind == 'direct':
         return ''
+    if kind == 'generic':
+        miss = [k for k in (spec['array'], spec['boot'], spec['sigma']) if k and k not in sim['arrays']]
+        return f"no {' and '.join(miss)} in the file" if miss else ''
     if not sim['has_ksz']:
         return f"no {' and '.join(SIM_KSZ)} in the file"
     if kind == 'ksz_vdata' and 'sigma_v_los' not in sim['arrays']:
@@ -316,21 +414,46 @@ def tau_source_missing(sim: Dict, kind: str) -> str:
     return ''
 
 
-def tau_source_profiles(sim: Dict, kind: str, variant: str, beam: str, sel: str,
+def tau_source_profiles(sim: Dict, spec: Dict, variant: str, beam: str, sel: str,
                         v_los_data: float) -> Tuple[np.ndarray, np.ndarray, float]:
-    """The simulation tau of one source: (profile (R,), resamples (boot, R), scale).
+    """The simulation tau of one source (a tau_source_specs entry): (profile (R,), resamples (boot, R), scale).
 
     'direct': tau, tau_boot; 'ksz': tau_ksz, tau_ksz_boot; 'ksz_vdata': both times scale = sigma_v_los / v_los_data,
     the CENTRAL sigma_v_los of the variant and selection also for every resample (the schema has no per-resample
-    sigma). The scale is 1 for the other kinds.
+    sigma); 'generic': its array and resamples, times sigma / v_los_data (central sigma) for scale sigma_over_vlos.
+    The scale is 1 otherwise.
     """
-    if kind == 'direct':
+    if spec['kind'] == 'direct':
         return sim_get(sim, 'tau', variant, beam, sel), sim_get(sim, 'tau_boot', variant, beam, sel), 1.
-    t, tb = sim_get(sim, 'tau_ksz', variant, beam, sel), sim_get(sim, 'tau_ksz_boot', variant, beam, sel)
-    if kind == 'ksz':
+    t, tb = sim_get(sim, spec['array'], variant, beam, sel), sim_get(sim, spec['boot'], variant, beam, sel)
+    if spec['scale'] == 'none':
         return t, tb, 1.
-    scale = float(sim_get(sim, 'sigma_v_los', variant, sel=sel)) / v_los_data
+    scale = float(sim_get(sim, spec['sigma'], variant, sel=sel)) / v_los_data
     return t * scale, tb * scale, scale
+
+
+def check_generic_sources(specs: Dict[str, Dict], sims: Dict, notes: List[str]) -> None:
+    """Note, per file, each generic tau source it cannot give (tau_source_missing); stop if a generic source is in
+    none of the loaded files (a wrong array name must not silently give no rows). The fixed sources keep their
+    earlier rule (skipped with a note, never an error).
+
+    Raises:
+        ValueError: If simulation files were loaded and a generic source is in none of them.
+    """
+    for name, spec in specs.items():
+        if spec['kind'] != 'generic':
+            continue
+        have = []
+        for (t, lab), sim in sims.items():
+            why = tau_source_missing(sim, spec)
+            if why:
+                notes.append(f"simulation {t}/{lab}: {why}: tau source {name} skipped for this file")
+            else:
+                have.append(lab)
+        if sims and not have:
+            raise ValueError(f"tau source {name} ({spec['array']}, {spec['boot']}"
+                             + (f", {spec['sigma']}" if spec['sigma'] else '') + f") is in none of the "
+                             f"{len(sims)} simulation files loaded: a wrong array name?")
 
 
 def calibrated_variants(cfg: Dict) -> Dict[str, List[Tuple[str, str]]]:
@@ -1096,9 +1219,12 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
     sc = cfg['sims']
     v_los_data = float(dcfg['conversion']['v_los_km_s'])
     ts_col = sc.get('tau_sources') is not None   # tau_source columns only when the config lists tau sources
-    tau_sources = list(sc['tau_sources']) if ts_col else ['tau']
-    kinds = tau_source_kinds(tau_sources, v_los_data)
-    use_ksz = any(k != 'direct' for k in kinds.values())
+    specs = tau_source_specs(list(sc['tau_sources']) if ts_col else ['tau'], v_los_data)
+    tau_sources = list(specs)   # the names
+    kinds = {n: s['kind'] for n, s in specs.items()}
+    use_ksz = any(k in ('ksz', 'ksz_vdata') for k in kinds.values())   # the fixed kSZ sources and their tables
+    use_gen = any(k == 'generic' for k in kinds.values())               # generic sources and their tables
+    want = list(dict.fromkeys(a for s in specs.values() for a in tau_source_arrays(s)))
     svar = sample_variant_map(cfg, samples)
     per_sample = bool(sc.get('sample_variants'))
     variants = list(dict.fromkeys(list(sc.get('variants') or []) + [v for s in samples for v in svar[s]]))
@@ -1145,15 +1271,17 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
         if radii is None:
             notes.append(f"simulation {e['target']}/{e['sim']}: no data sample loaded for this target, skipped")
             continue
-        sims[(e['target'], e['sim'])] = load_sim(e['path'], radii)
+        sims[(e['target'], e['sim'])] = load_sim(e['path'], radii, want)
     for e in p['unlisted_sims']:
         notes.append(f"{e['path']} is present for target {e['target']} but not listed in the config: not used")
     for (t, lab), sim in sims.items():
-        for k in sorted({kd for kd in kinds.values() if kd != 'direct'}):
+        for k in sorted({kd for kd in kinds.values() if kd not in ('direct', 'generic')}):   # generic: below
             why = tau_source_missing(sim, k)
             if why:
                 notes.append(f"simulation {t}/{lab}: {why}: tau sources "
                              f"{', '.join(n for n, kd in kinds.items() if kd == k)} skipped for this file")
+    if use_gen:
+        check_generic_sources(specs, sims, notes)
     # lensing-fit records (before the fits: their verdicts flag rows)
     cal = calibrated_variants(cfg)
     cal_fit = {(s, v): f for s, pairs in cal.items() for v, f in pairs}
@@ -1185,11 +1313,11 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
                     ys, yb = sim_get(sim, 'y', v, bm, sel), sim_get(sim, 'y_boot', v, bm, sel)
                     srcs = []
                     for tsrc in tau_sources:
-                        if tau_source_missing(sim, kinds[tsrc]):
+                        if tau_source_missing(sim, specs[tsrc]):
                             continue   # noted once per file above
-                        src = (tsrc,) + tau_source_profiles(sim, kinds[tsrc], v, bm, sel, v_los_data)
+                        src = (tsrc,) + tau_source_profiles(sim, specs[tsrc], v, bm, sel, v_los_data)
                         if not (np.isfinite(src[3]) and src[3] > 0):
-                            notes.append(f"simulation {t}/{lab}: sigma_v_los of {v}/{sel} is "
+                            notes.append(f"simulation {t}/{lab}: {specs[tsrc]['sigma']} of {v}/{sel} is "
                                          f"{src[3] * v_los_data:g} km/s: tau source {tsrc} skipped there")
                             continue
                         if not np.all(np.isfinite(src[1])):
@@ -1281,8 +1409,14 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
     # velocities, tau_ksz / tau and the lensing-fit summary (only with kSZ tau sources or a lensfit section)
     tgt_vars = {t: [v for v in variants if any(v in svar[s] for s in samples if sc['sample_target'][s] == t)]
                 for t in set(sc['sample_target'][s] for s in samples)}
-    vel_rows = velocity_table(sims, tgt_vars, v_los_data, notes) if use_ksz else []
+    vel_rows = velocity_table(sims, tgt_vars, v_los_data, notes) if (use_ksz or use_gen) else []
     kt_rows = ksz_tau_table(sims, tgt_vars, beams, ranges, notes) if use_ksz else []
+    src_rows, vsrc_rows, sum_rows = [], [], []
+    if use_gen:   # every source against the direct tau, the velocities per source, the summary across sources
+        src_rows = source_tau_table(sims, tgt_vars, beams, ranges, specs, v_los_data, notes)
+        vsrc_rows = velocity_source_table(sims, tgt_vars, specs, v_los_data, notes)
+        sum_rows = source_summary(cfg, samples, sims, svar, tau_sources, cmp_by, dfits, data_beam, maps, me,
+                                  cal_fit, not_cal)
     lf_rows, lf_records = [], {}
     if cfg.get('lensfit'):
         lf_rows = lensfit_table(cfg, lf_recs, samples, sims, theta_res, cmp_by, dfits, svar, tau_sources,
@@ -1295,11 +1429,18 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
     stem = os.path.join(root_out, f"ksz_ratio_sims_{tag}")
     head = header(cfg, dcfg, zv, data_beam, boot_n_phi, max_nf, shared)
     if ts_col or cfg.get('lensfit'):
-        head += header_extra(cfg, tau_sources, kinds, v_los_data, svar)
+        head += header_extra(cfg, tau_sources, kinds, v_los_data, svar, specs)
     extra = []
+    if use_ksz or use_gen:
+        extra.append(('velocity', vel_rows, head + VELOCITY_NOTE.format(v=v_los_data)))
     if use_ksz:
-        extra += [('velocity', vel_rows, head + VELOCITY_NOTE.format(v=v_los_data)),
-                  ('tau_ksz_over_tau', kt_rows, head + KSZ_TAU_NOTE)]
+        extra.append(('tau_ksz_over_tau', kt_rows, head + KSZ_TAU_NOTE))
+    if use_gen:
+        extra += [('tau_source_over_tau', src_rows, head + SOURCE_TAU_NOTE),
+                  ('velocity_sources', vsrc_rows, head + VELOCITY_SOURCES_NOTE.format(v=v_los_data)),
+                  ('source_summary', sum_rows, head + SOURCE_SUMMARY_NOTE.format(
+                      beam=data_beam, rng=cfg['figures']['range'],
+                      wmap=cfg['figures'].get('sim_weight_map') or maps[0]))]
     if cfg.get('lensfit'):
         extra.append(('lensfit', lf_rows, head + LENSFIT_NOTE.format(
             beam=data_beam, rng=cfg['figures']['range'], wmap=cfg['figures'].get('sim_weight_map') or maps[0])))
@@ -1325,12 +1466,15 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
             'sims': {f"{t}/{lab}": {'record': s['record'], 'sidecar_record': s['sidecar_record'],
                                     'sidecar': s['sidecar'], 'names': s['names'], 'n_boot': s['n_boot'],
                                     'resample_keys_in_sidecar': resample_keys(s['sidecar']),
-                                    'optional_arrays': s['optional']}
+                                    'optional_arrays': s['optional'], 'extra_arrays': s['extra'],
+                                    'tau_names': s['tau_names']}
                      for (t, lab), s in sims.items()},
             'conventions': head, 'notes': notes, 'git_commit': R._git_commit(),
             'timestamp': datetime.datetime.now(datetime.timezone.utc).isoformat()}
     if ts_col or cfg.get('lensfit'):
         side.update({'tau_sources': kinds, 'v_los_data_km_s': v_los_data, 'sample_variants': svar})
+        if use_gen:
+            side['tau_source_specs'] = specs
     if cfg.get('lensfit'):
         side['lensfit_records'] = lf_records
     R.write_text(f"{stem}.json", root_out, json.dumps(side, indent=1, default=str))
@@ -1339,6 +1483,8 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
     not_drawn = set(not_cal)   # (sample, sim, variant): calibrated variants whose own fit says not calibrated
     written += figures(cfg, dcfg, dfits, data, theta_res, sims, ranges, maps, svar, data_beam, me, copy_dir,
                        teff_src, ts_col, not_drawn)
+    if src_rows:
+        written += source_tau_figure(cfg, data, src_rows, svar, tau_sources, data_beam, cal, copy_dir)
     if kt_rows:
         written += ksz_tau_figure(cfg, data, sims, kt_rows, svar, data_beam, copy_dir)
     for line in notes:
@@ -1347,7 +1493,8 @@ def run(cfg: Dict, dry_run: bool = False, data_check: bool = False, samples: Opt
           + (f" (figure copies in {copy_dir})" if copy_dir else ''))
     return {'comparison': cmp_rows, 'sim_theta': sim_rows, 'beam': beam_rows, 'beam_spread': spread_rows,
             'mass': mass_rows, 'sim_profiles': prof_rows, 'data_check': check_rows, 'velocity': vel_rows,
-            'tau_ksz_over_tau': kt_rows, 'lensfit': lf_rows, 'notes': notes, 'written': written}
+            'tau_ksz_over_tau': kt_rows, 'lensfit': lf_rows, 'tau_source_over_tau': src_rows,
+            'velocity_sources': vsrc_rows, 'source_summary': sum_rows, 'notes': notes, 'written': written}
 
 
 def resample_keys(side: Optional[Dict]) -> Dict:
@@ -1561,6 +1708,133 @@ def ksz_tau_table(sims: Dict, tgt_vars: Dict[str, List[str]], beams: List[str], 
     return rows
 
 
+def source_tau_table(sims: Dict, tgt_vars: Dict[str, List[str]], beams: List[str], ranges: List[Dict],
+                     specs: Dict[str, Dict], v_los_data: float, notes: List[str]) -> List[Dict]:
+    """tau_source / tau (the direct stack) for every non-direct tau source, per simulation, variant, beam and
+    selection: per bin (scope 'bin') and as the ratio of sums over each range (scope 'range'), with the bootstrap
+    summary of the same ratio on each halo resample (a source's resamples and tau_boot are the same resamples; a
+    scaled source uses its central sigma on every resample). Weight-free. The ksz_tau_table generalised; empty
+    variants and selections (is_empty) and non-finite central profiles are left out with a note."""
+    rows = []
+    for (t, lab), sim in sims.items():
+        radii = sim['radii']
+        scopes = [('bin', '', np.array([i])) for i in range(len(radii))] + \
+            [('range', rg['name'], range_bins(radii, rg)) for rg in ranges]
+        for name, spec in specs.items():
+            if spec['kind'] == 'direct' or tau_source_missing(sim, spec):
+                continue   # a missing source is noted once per file
+            for v in tgt_vars.get(t, []):
+                for bm in beams:
+                    for sel in sim['names']['selections']:
+                        if not has_names(sim, v, bm, sel) or is_empty(sim, v, sel):
+                            continue   # empty: noted with the fits
+                        ts, tsb, scale = tau_source_profiles(sim, spec, v, bm, sel, v_los_data)
+                        if not (np.isfinite(scale) and scale > 0 and np.all(np.isfinite(ts))):
+                            notes.append(f"simulation {t}/{lab}: {name} of {v}/{bm}/{sel} not finite (or its scale "
+                                         f"{scale:g}): not in the tau_source/tau table")
+                            continue
+                        tt, ttb = sim_get(sim, 'tau', v, bm, sel), sim_get(sim, 'tau_boot', v, bm, sel)
+                        base = {'target': t, 'sim': lab, 'variant': v, 'beam': bm, 'selection': sel,
+                                'tau_source': name, 'tau_source_scale': scale,
+                                'n_halo': int(sim_get(sim, 'n_halo', v, sel=sel))}
+                        for scope, rgn, ib in scopes:
+                            with np.errstate(divide='ignore', invalid='ignore'):
+                                r = float(np.sum(ts[ib]) / np.sum(tt[ib]))
+                                rb = np.sum(tsb[:, ib], axis=1) / np.sum(ttb[:, ib], axis=1)
+                            bs = boot_summary(rb)
+                            rows.append(dict(base, scope=scope, range=rgn, R0=' '.join(f"{x:g}" for x in radii[ib]),
+                                             n_bins=len(ib), tau=float(np.sum(tt[ib])),
+                                             tau_source_value=float(np.sum(ts[ib])), tau_source_over_tau=r,
+                                             p16=bs['p16'], p84=bs['p84'], std_finite=bs['std_finite'],
+                                             n_boot=bs['n_boot'], n_boot_nonfinite=bs['n_nonfinite'],
+                                             boot_flag=bs['boot_flag'], sim_file=sim['path']))
+    return rows
+
+
+def velocity_source_table(sims: Dict, tgt_vars: Dict[str, List[str]], specs: Dict[str, Dict], v_los_data: float,
+                          notes: List[str]) -> List[Dict]:
+    """The velocity behind each generic tau source, per simulation, variant and selection: vel_sigma_{x} (km/s),
+    vel_r_own_{x} and vel_r_host_{x} (its correlation with the subhalo's own and its host's velocity) and
+    sigma / v_los_data, with x the source's velocity name. Sources without any of these arrays (e.g. data-like ones)
+    are not in it; a source with only some leaves the others empty."""
+    rows = []
+    for (t, lab), sim in sims.items():
+        for name, spec in specs.items():
+            if spec['kind'] != 'generic':
+                continue
+            x = spec['velocity']
+            keys = {'sigma': f"vel_sigma_{x}", 'r_own': f"vel_r_own_{x}", 'r_host': f"vel_r_host_{x}"}
+            have = {k: a for k, a in keys.items() if a in sim['arrays']}
+            if not have:
+                continue
+            if len(have) < len(keys):
+                notes.append(f"simulation {t}/{lab}: {name}: no {sorted(set(keys.values()) - set(have.values()))}: "
+                             "those velocity columns empty")
+            for v in tgt_vars.get(t, []):
+                if v not in sim['idx']['variants']:
+                    continue
+                for sel in sim['names']['selections']:
+                    if is_empty(sim, v, sel):
+                        continue   # empty: noted with the fits
+                    g = {k: float(sim_get(sim, a, v, sel=sel)) for k, a in have.items()}
+                    sig = g.get('sigma')
+                    rows.append({'target': t, 'sim': lab, 'variant': v, 'selection': sel, 'tau_source': name,
+                                 'velocity': x, 'n_halo': int(sim_get(sim, 'n_halo', v, sel=sel)),
+                                 'sigma_km_s': sig, 'r_own': g.get('r_own'), 'r_host': g.get('r_host'),
+                                 'v_los_data_km_s': v_los_data,
+                                 'sigma_over_v_los_data': sig / v_los_data if sig is not None else None,
+                                 'sim_file': sim['path']})
+    return rows
+
+
+def source_summary(cfg: Dict, samples: Sequence[str], sims: Dict, svar: Dict[str, List[str]],
+                   tau_sources: List[str], cmp_by: Dict, dfits: Dict, beam: str, maps: List[str], me: float,
+                   cal_fit: Dict[Tuple[str, str], str], not_cal: Dict) -> List[Dict]:
+    """The tau sources side by side: one row per data sample, simulation and compared variant (selection full, the
+    figure range and weight map, the data beam) with, for each source, theta_sim, kT, theta over the direct
+    source's, data/simulation with its combined error and flag, and A_tau; A_y once (it does not depend on the tau
+    source). A variant with no comparison row (absent or empty) has no summary row."""
+    rng = cfg['figures']['range']
+    wmap = cfg['figures'].get('sim_weight_map') or maps[0]
+    rows = []
+    for sample in samples:
+        tgt = cfg['sims']['sample_target'][sample]
+        f = dfits.get((sample, 'full', wmap, rng))
+        for lab in cfg['sims']['labels'].get(tgt) or []:
+            sim = sims.get((tgt, lab))
+            if sim is None:
+                continue
+            for v in svar[sample]:
+                cs = {ts: cmp_by.get((sample, 'full', wmap, tgt, lab, v, beam, ts, rng)) for ts in tau_sources}
+                if not any(cs.values()):
+                    continue
+                c0 = cs.get('tau') or {}
+                row = {'sample': sample, 'target': tgt, 'sim': lab, 'variant': v,
+                       'calibration_fit': cal_fit.get((sample, v), ''),
+                       'calibration_flag': calibration_flag(sample, lab, v, not_cal), 'selection': 'full',
+                       'map': wmap, 'range': rng, 'beam': beam,
+                       'n_halo': next(c['n_halo'] for c in cs.values() if c),
+                       'theta_data': f['theta'] if f else None, 'kT_data_keV': f['theta'] * me if f else None,
+                       'interval_d1': f['status_1'] if f else '',
+                       'A_y': next(c['A_y'] for c in cs.values() if c)}
+                th0 = c0.get('theta_sim')
+                for ts, c in cs.items():
+                    c = c or {}
+                    th = c.get('theta_sim')
+                    with np.errstate(divide='ignore', invalid='ignore'):
+                        rel = th / th0 if th is not None and th0 not in (None, 0) else None
+                    row.update({f'theta_sim_{ts}': th, f'kT_sim_{ts}_keV': th * me if th is not None else None,
+                                f'theta_{ts}_over_tau': rel, f'tau_source_scale_{ts}': c.get('tau_source_scale'),
+                                f'data_over_sim_{ts}': c.get('data_over_sim'),
+                                f'data_over_sim_err_lo_{ts}': c.get('err_lo'),
+                                f'data_over_sim_err_hi_{ts}': c.get('err_hi'),
+                                f'ratio_flag_{ts}': c.get('ratio_flag', 'no row for this source'),
+                                f'A_tau_{ts}': c.get('A_tau')})
+                row['sim_file'] = sim['path']
+                rows.append(row)
+    return rows
+
+
 def lensfit_table(cfg: Dict, lf_recs: Dict[Tuple[str, str], Dict], samples: Sequence[str], sims: Dict,
                   theta_res: Dict, cmp_by: Dict, dfits: Dict, svar: Dict[str, List[str]], tau_sources: List[str],
                   beam: str, maps: List[str], me: float, notes: List[str], ts_col: bool,
@@ -1711,9 +1985,21 @@ MASS_NOTE = (
     "a measure of the mass spread behind the M^(5/3) (tSZ) against M (kSZ) weighting.")
 
 
+def generic_description(spec: Dict, v_los_data: float) -> str:
+    """The header text of a generic tau source: its description (config) and where its numbers come from."""
+    how = f"{spec['array']} (resamples {spec['boot']})"
+    if spec['scale'] == 'sigma_over_vlos':
+        how += (f" times {spec['sigma']} / v_los_data, v_los_data = {v_los_data:g} km/s, the CENTRAL "
+                f"{spec['sigma']} of the variant and selection also on the resamples")
+    else:
+        how += ' as stored'
+    return (f"{spec['description']}: " if spec.get('description') else '') + how
+
+
 def header_extra(cfg: Dict, tau_sources: List[str], kinds: Dict[str, str], v_los_data: float,
-                 svar: Dict[str, List[str]]) -> str:
+                 svar: Dict[str, List[str]], specs: Optional[Dict[str, Dict]] = None) -> str:
     """Header lines of the tau sources and the variants per sample (only for configs that set them)."""
+    specs = specs or {}
     desc = {'direct': 'the direct tau stack (the true optical depth)',
             'ksz': 'tau_ksz, the simulated kSZ estimator (velocity-weighted stack) converted to an optical depth with '
                    "the sample's own true rms velocity",
@@ -1723,13 +2009,22 @@ def header_extra(cfg: Dict, tau_sources: List[str], kinds: Dict[str, str], v_los
                          "selection (the files hold no per-resample sigma), an approximation that leaves out the "
                          "resample scatter of sigma_v_los"}
     lines = ("Tau sources (column tau_source; tau_source_scale = sigma_v_los / v_los_data for the last kind, else 1): "
-             + '; '.join(f"{n} = {desc[kinds[n]]}" for n in tau_sources) + ". Every simulation theta, bootstrap "
+             + '; '.join(f"{n} = {desc[kinds[n]] if kinds[n] in desc else generic_description(specs[n], v_los_data)}"
+                         for n in tau_sources) + ". Every simulation theta, bootstrap "
              "interval, data/simulation ratio and amplitude (A_tau against that source) is per tau source, with the "
              "DATA covariances unchanged as weights: theta scales exactly as 1 / scale only for profiles with "
              "y_s proportional to tau_s (otherwise the bin weighting shifts slightly); A_tau, ratio_of_sums and "
              "ratio_per_bin scale exactly. For tau sources other than tau, data/simulation compares the data's "
              "r_V-normalised tau with the simulation's kSZ tau (tau_ksz: the true velocity normalisation, so both r_V "
              f"and v_los = {v_los_data:g} km/s stand between the two).\n")
+    gen = [n for n in tau_sources if kinds[n] == 'generic']
+    if gen:
+        lines += (f"Generic tau sources ({', '.join(gen)}): tau_source_scale = sigma / v_los_data for scale "
+                  "sigma_over_vlos, else 1. A file without a source's arrays skips that source (noted); a source in "
+                  "none of the files stops the run. Each is compared with the data's r_V-normalised tau as it is: "
+                  "a source in the data's own convention (already divided by r_V x v_los, e.g. a data-like "
+                  "reconstruction) is like for like, a source normalised with its own velocity leaves r_V and "
+                  "v_los between the two.\n")
     vd = [n for n in tau_sources if kinds[n] == 'ksz_vdata']
     if vd:
         lines += (f"Rows with tau_source {vd[0]}: the simulation's tau as the data pipeline would report it, with the "
@@ -1760,6 +2055,24 @@ KSZ_TAU_NOTE = (
     "are the same resamples), summarised as theta_sim's. Whether a velocity-weighted stack measures the same optical "
     "depth as a direct one: neighbouring haloes' gas enters a direct stack in full but a velocity-weighted one only "
     "through its velocity correlation with the central halo, so the two need not agree, least of all at large R.")
+SOURCE_TAU_NOTE = (
+    "tau_source / tau (the direct stack) for every tau source but tau: scope 'bin' per bin (R0), scope 'range' the "
+    "ratio of sums over the range's bins (weight-free: no data covariance); tau_source_value = the source's profile "
+    "(summed over the scope) times tau_source_scale; p16/p84/std_finite/boot_flag: the same ratio on each halo "
+    "resample (the same resamples for every source; a scaled source with its central sigma), summarised as "
+    "theta_sim's. Neighbouring haloes' gas enters the direct stack in full but a velocity-weighted one only through "
+    "its velocity correlation with the central halo, so the two need not agree, least of all at large R.")
+VELOCITY_SOURCES_NOTE = (
+    "The velocity behind each generic tau source as stored in the file: sigma_km_s = vel_sigma_{{x}} (km/s), r_own "
+    "= vel_r_own_{{x}} and r_host = vel_r_host_{{x}} (its correlation with the subhalo's own and with its host's "
+    "velocity), sigma_over_v_los_data = sigma / {v:g} km/s; x is the source's velocity name. Sources without these "
+    "arrays (e.g. data-like ones) are not listed.")
+SOURCE_SUMMARY_NOTE = (
+    "The tau sources side by side: one row per data sample, simulation and compared variant (selection full, range "
+    "{rng}, the {wmap} data weights, beam {beam}), from the comparison table: for each source theta_sim_*, kT, "
+    "theta_*_over_tau (over the direct source's theta), data/simulation with its combined error and ratio flag, and "
+    "A_tau_* (the data tau fitted as A times that source's tau); A_y once (it does not depend on the tau source). "
+    "Reading across a row gives the effect of the velocity choice on the simulated temperature and on A_tau.")
 LENSFIT_NOTE = (
     "Lensing-calibrated selections: one row per data sample, simulation, tau source and calibrated variant (selection "
     "full, range {rng}, the {wmap} data weights, beam {beam}); fit: the fit of the lensing-fit record that variant is "
@@ -2017,6 +2330,67 @@ def ksz_tau_figure(cfg: Dict, data: Dict, sims: Dict, kt_rows: List[Dict], svar:
                  "p16-p84; provisional", fontsize=9)
     fig.tight_layout()
     return R.save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_sims_{tag}_tau_ksz_over_tau"), root,
+                         copy_dir)
+
+
+def source_tau_figure(cfg: Dict, data: Dict, src_rows: List[Dict], svar: Dict[str, List[str]],
+                      tau_sources: List[str], beam: str, cal: Dict[str, List[Tuple[str, str]]],
+                      copy_dir: Optional[str]) -> List[str]:
+    """tau_source / tau against R for every non-direct source, one panel per data sample (full selection, the data
+    beam): figures.tau_ratio_sims (simulation-name prefixes, e.g. FLAMINGO_L1_m9, a label matching prefix + '_'),
+    one line style each; figures.tau_ratio_variant: a variant name, or 'calibrated' for each sample's first
+    calibrated variant (lensfit.variants; sham if it has none). Sources by colour, p16-p84 as error bars; one legend
+    outside the axes."""
+    from matplotlib.lines import Line2D
+    out, fc = cfg['output'], cfg['figures']
+    root, tag = out['out_dir'], out['tag']
+    prefixes = list(fc.get('tau_ratio_sims') or [])
+    vchoice = fc.get('tau_ratio_variant', 'calibrated')
+    samples = list(dict.fromkeys(s for (s, _, _) in data))
+    srcs = [ts for ts in tau_sources if any(r['tau_source'] == ts for r in src_rows)]
+    by: Dict[Tuple, List[Dict]] = {}
+    for r in src_rows:
+        if r['scope'] == 'bin' and r['beam'] == beam and r['selection'] == 'full':
+            by.setdefault((r['target'], r['sim'], r['variant'], r['tau_source']), []).append(r)
+    ncol = min(3, len(samples))
+    nrow = int(np.ceil(len(samples) / ncol))
+    fig, axes = plt.subplots(nrow, ncol, figsize=(4.8 * ncol, 3.8 * nrow), squeeze=False)
+    for ax in axes.ravel()[len(samples):]:
+        ax.set_axis_off()
+    used = set()
+    for ax, s in zip(axes.ravel(), samples):
+        tgt = cfg['sims']['sample_target'][s]
+        v = (cal.get(s) or [('sham', '')])[0][0] if vchoice == 'calibrated' else vchoice
+        labs = sorted({k[1] for k in by if k[0] == tgt})
+        for pi, pre in enumerate(prefixes):
+            lab = next((x for x in labs if x.startswith(pre + '_')), None)
+            if lab is None:
+                continue
+            for ci, ts in enumerate(srcs):
+                rs = by.get((tgt, lab, v, ts))
+                if not rs:
+                    continue
+                used.add((pi, pre))
+                x = np.array([float(r['R0']) for r in rs]) + 0.03 * pi
+                y = np.array([r['tau_source_over_tau'] for r in rs], float)
+                lo, hi = np.array([r['p16'] for r in rs], float), np.array([r['p84'] for r in rs], float)
+                with np.errstate(invalid='ignore'):
+                    el = np.where(np.isfinite(y - lo), np.clip(y - lo, 0, None), 0.)
+                    eh = np.where(np.isfinite(hi - y), np.clip(hi - y, 0, None), 0.)
+                ax.errorbar(x, y, yerr=[el, eh], color=f"C{ci % 10}", ls=VARIANT_STYLE[pi % len(VARIANT_STYLE)],
+                            marker='o', ms=2.5, lw=1, elinewidth=0.6, capsize=0)
+        ax.axhline(1, color='k', lw=0.5)
+        ax.set_title(f"{s} (simulations: {tgt}), full, {v}", fontsize=9)
+        ax.set_xlabel(r'$R_0$ [arcmin]')
+        ax.set_ylabel(r'$\tau_{\rm source} / \tau$')
+    handles = [Line2D([], [], color=f"C{ci % 10}", marker='o', ms=3, ls='-', label=ts) for ci, ts in enumerate(srcs)]
+    handles += [Line2D([], [], color='0.4', ls=VARIANT_STYLE[pi % len(VARIANT_STYLE)], label=pre)
+                for pi, pre in sorted(used)]
+    legend_outside(fig, axes, handles, len(samples))
+    fig.suptitle(f"tau of each source over the direct tau, per bin, {beam}, bootstrap p16-p84; provisional",
+                 fontsize=9)
+    fig.tight_layout()
+    return R.save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_sims_{tag}_tau_source_over_tau"), root,
                          copy_dir)
 
 

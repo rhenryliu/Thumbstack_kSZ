@@ -517,6 +517,7 @@ def test_sim_get_by_name():
 
 LENSFIT_CONFIG = os.path.join(HERE, '..', 'desi', 'spec_Y3', 'configs', 'tsz', 'ksz_ratio_sims_lensfit.yaml')
 COMMITTED = '4e4703ae01c8a7e7d04a08eda4dddc80bc878d46'   # the last commit of tsz_ksz_ratio_sims.py before the kSZ tau
+COMMITTED_LENSFIT = '9950437fb271ae79830b57f097d80a83e788cbca'   # the code of the lensfit config's run, before generic
 OLD_CSVS = ('comparison', 'sim_theta', 'beam', 'beam_spread', 'mass', 'sim_profiles', 'data_check')
 SIGMA_V = 250.
 
@@ -1033,19 +1034,19 @@ def test_two_calibrated_variants(tmp_path):
     assert res['notes'][0].startswith("NOTE: S has NO row for its calibrated variant 'lensfit' (fit primary")
 
 
-def _committed_module(tmp_path):
-    """tsz_ksz_ratio_sims.py as committed before the kSZ tau sources (git show, read only)."""
+def _committed_module(tmp_path, commit=COMMITTED):
+    """tsz_ksz_ratio_sims.py at a commit (git show, read only); by default before the kSZ tau sources."""
     import importlib.util
     import subprocess
     repo = os.path.join(HERE, '..')
     try:
-        src = subprocess.run(['git', 'show', f'{COMMITTED}:desi/spec_Y3/tsz_ksz_ratio_sims.py'], cwd=repo,
+        src = subprocess.run(['git', 'show', f'{commit}:desi/spec_Y3/tsz_ksz_ratio_sims.py'], cwd=repo,
                              capture_output=True, text=True, timeout=60, check=True).stdout
     except (OSError, subprocess.SubprocessError):
         pytest.skip('git or the committed revision is not available')
-    path = tmp_path / 'tsz_ksz_ratio_sims_committed.py'
+    path = tmp_path / f'tsz_ksz_ratio_sims_{commit[:7]}.py'
     path.write_text(src)
-    spec = importlib.util.spec_from_file_location('tsz_ksz_ratio_sims_committed', str(path))
+    spec = importlib.util.spec_from_file_location(f'tsz_ksz_ratio_sims_{commit[:7]}', str(path))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -1073,3 +1074,241 @@ def test_old_config_matches_committed_code(tmp_path):
     assert not os.path.exists(tmp_path / 'new' / 'ksz_ratio_sims_t_velocity.csv')
     assert 'tau_source' not in outs['new']['comparison'][0]
     assert outs['new']['notes'] == outs['committed']['notes']
+
+
+def test_lensfit_config_matches_committed_code(tmp_path):
+    """The lensfit config on lensfit-schema files (two calibrated variants, a record, an empty variant, a file
+    without tau_ksz) gives byte-identical CSVs and the same notes with this code and the code of its committed run."""
+    old = _committed_module(tmp_path, COMMITTED_LENSFIT)
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    prof = {'full': (y_d / 1.25, tau_d / 0.8)}
+    names = ['sham', 'lensfit', 'lensfit_comoving']
+    root = str(tmp_path / 'tsz')
+    _write_sim(root, 'T', 'A', _with_ksz(_sim_arrays(prof), names, ksz_bin=(1., 0.9, 0.8)), stacks='stacks_lensfit')
+    _write_sim(root, 'T', 'E', _empty_variant(_with_ksz(_sim_arrays(prof, seed=4), names), 'lensfit_comoving'),
+               stacks='stacks_lensfit')
+    no_ksz = _sim_arrays(prof, seed=5)
+    no_ksz['variants'] = np.array(names)
+    _write_sim(root, 'T', 'O', no_ksz, stacks='stacks_lensfit')
+    _write_lensfit(tmp_path, 'S', 'A', _producer_record(comoving_calibrated=False, comoving_flags=['PTE 0.003']))
+    _write_lensfit(tmp_path, 'S', 'E', _producer_record())
+    outs = {}
+    for name, mod in (('committed', old), ('new', S)):
+        cfg = _lensfit_cfg(tmp_path, data_cfg, ['A', 'E', 'O'], {'S': names})
+        cfg['output'].update(out_dir=str(tmp_path / name), figure_copy_dir=None)
+        outs[name] = mod.run(cfg)
+    for t in OLD_CSVS + ('velocity', 'tau_ksz_over_tau', 'lensfit'):
+        a = (tmp_path / 'committed' / f'ksz_ratio_sims_t_{t}.csv').read_text()
+        b = (tmp_path / 'new' / f'ksz_ratio_sims_t_{t}.csv').read_text()
+        assert a == b, t
+    assert outs['new']['notes'] == outs['committed']['notes']
+    for t in ('tau_source_over_tau', 'velocity_sources', 'source_summary'):
+        assert not os.path.exists(tmp_path / 'new' / f'ksz_ratio_sims_t_{t}.csv')
+
+
+##################################################################################
+# Generic tau sources (configs/tsz/ksz_ratio_sims_vel.yaml)
+
+VEL_CONFIG = os.path.join(HERE, '..', 'desi', 'spec_Y3', 'configs', 'tsz', 'ksz_ratio_sims_vel.yaml')
+
+
+def _with_sources(a, factors, sigma=SIGMA_V, vel=True):
+    """The vel schema: tau_names, tau_{n} = tau * factor and tau_{n}_boot = tau_boot * factor, and (for names not
+    starting with datalike_, if vel) vel_sigma_{n}, vel_r_own_{n} = 0.9, vel_r_host_{n} = 0.7."""
+    out = dict(a)
+    out['tau_names'] = np.array(list(factors))
+    nv, ns = a['n_halo'].shape
+    for n, fac in factors.items():
+        out[f'tau_{n}'] = a['tau'] * fac
+        out[f'tau_{n}_boot'] = a['tau_boot'] * fac
+        if vel and not n.startswith('datalike_'):
+            out[f'vel_sigma_{n}'] = np.full((nv, ns), sigma)
+            out[f'vel_r_own_{n}'] = np.full((nv, ns), 0.9)
+            out[f'vel_r_host_{n}'] = np.full((nv, ns), 0.7)
+    return out
+
+
+def _vel_cfg(tmp_path, data_cfg, labels, sample_variants, sources, teff=None):
+    cfg = _lensfit_cfg(tmp_path, data_cfg, labels, sample_variants, ('tau',))
+    with open(VEL_CONFIG) as f:
+        vel = yaml.safe_load(f)
+    cfg['sims']['root'] = str(tmp_path / 'tsz' / 'sims' / 'stacks_vel')
+    cfg['sims']['tau_sources'] = list(sources)
+    cfg['figures'].update({k: vel['figures'][k] for k in ('tau_ratio_variant',)})
+    cfg['figures']['tau_ratio_sims'] = ['SIM', 'OTHER']
+    cfg['figures']['teff_tau_sources'] = list(teff or ['tau'])
+    return cfg
+
+
+def test_vel_config_and_generic_specs():
+    with open(VEL_CONFIG) as f:
+        cfg = yaml.safe_load(f)
+    cfg['_config_path'] = VEL_CONFIG
+    dcfg, _ = S.data_config(cfg)
+    specs = S.tau_source_specs(cfg['sims']['tau_sources'], float(dcfg['conversion']['v_los_km_s']))
+    assert list(specs) == ['tau', 'ksz_own', 'ksz_host', 'ksz_smooth5', 'ksz_smooth10', 'ksz_smooth15',
+                           'ksz_recon_paper', 'ksz_recon_cal', 'datalike_recon_paper', 'datalike_recon_cal']
+    assert specs['ksz_host'] == {'kind': 'generic', 'array': 'tau_ksz_host', 'boot': 'tau_ksz_host_boot',
+                                 'scale': 'none', 'sigma': None, 'velocity': 'ksz_host',
+                                 'description': specs['ksz_host']['description']}
+    assert S.tau_source_arrays(specs['ksz_own']) == ['tau_ksz_own', 'tau_ksz_own_boot', 'vel_sigma_ksz_own',
+                                                     'vel_r_own_ksz_own', 'vel_r_host_ksz_own']
+    assert all(s['scale'] == 'none' for s in list(specs.values())[1:])
+    assert set(cfg['figures']['teff_tau_sources']) <= set(specs)
+    assert cfg['output']['tag'] == 'vel' and cfg['sims']['root'] == '{tsz_root}/sims/stacks_vel'
+    with open(LENSFIT_CONFIG) as f:
+        lf = yaml.safe_load(f)
+    assert cfg['lensfit'] == lf['lensfit'] and cfg['sims']['sample_variants'] == lf['sims']['sample_variants']
+    # malformed entries
+    for e, msg in (({'name': 'x'}, 'needs name and array'), ({'name': 'x', 'array': 'tau_x', 'scale': 'half'},
+                                                             'scale one of'),
+                   ({'name': 'x', 'array': 'tau_x', 'scale': 'sigma_over_vlos'}, 'sigma is given exactly'),
+                   ({'name': 'x', 'array': 'tau_x', 'sigma': 'vel_sigma_x'}, 'sigma is given exactly'),
+                   ({'name': 'x', 'array': 'tau_x', 'colour': 'red'}, 'unknown keys'),
+                   ({'name': 'tau_ksz', 'array': 'tau_x'}, 'fixed sources'), (3, 'a name or')):
+        with pytest.raises(ValueError, match=msg):
+            S.tau_source_specs(['tau', e], 300.)
+    with pytest.raises(ValueError, match='no repeats'):
+        S.tau_source_specs(['tau', {'name': 'x', 'array': 'tau_x'}, {'name': 'x', 'array': 'tau_y'}], 300.)
+    assert S.tau_source_kinds(['tau', 'tau_ksz', {'name': 'x', 'array': 'tau_x'}], 300.) == \
+        {'tau': 'direct', 'tau_ksz': 'ksz', 'x': 'generic'}
+
+
+def test_generic_source_equal_to_tau_gives_identical_rows(tmp_path):
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    names = ['sham', 'lensfit', 'lensfit_comoving']
+    a = _with_sources(_with_ksz(_sim_arrays({'full': (y_d / 1.25, tau_d / 0.8)}), names), {'same': 1.0})
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'SIM_1', a, stacks='stacks_vel')
+    res = S.run(_vel_cfg(tmp_path, data_cfg, ['SIM_1'], {'S': names},
+                         ['tau', {'name': 'same', 'array': 'tau_same', 'scale': 'none'}], teff=['tau', 'same']))
+    for table in ('comparison', 'sim_theta', 'beam', 'mass'):
+        by = {}
+        for r in res[table]:
+            by.setdefault(r['tau_source'], {})[_key(r)] = r
+        assert set(by) == {'tau', 'same'} and len(by['tau']) == len(by['same']) > 0, table
+        for k, r in by['tau'].items():
+            _same(r, by['same'][k])
+    assert all(r['tau_source_over_tau'] == pytest.approx(1., rel=1e-14) for r in res['tau_source_over_tau'])
+    assert {r['tau_source'] for r in res['tau_source_over_tau']} == {'same'}
+    for ts in ('tau', 'same'):
+        assert os.path.exists(tmp_path / 'simout' / 'figures' / f'ksz_ratio_sims_t_teff_{ts}.png')
+    assert os.path.exists(tmp_path / 'simout' / 'figures' / 'ksz_ratio_sims_t_tau_source_over_tau.png')
+    head = (tmp_path / 'simout' / 'ksz_ratio_sims_t_comparison.csv').read_text()
+    assert 'same = tau_same (resamples tau_same_boot) as stored' in head and 'Generic tau sources (same)' in head
+
+
+def test_generic_sigma_over_vlos(tmp_path):
+    """sigma_over_vlos multiplies by the central sigma / 300 km/s exactly, and a generic source on tau_ksz with
+    sigma_v_los reproduces tau_ksz_v300 row for row."""
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    names = ['sham', 'lensfit', 'lensfit_comoving']
+    a = _with_sources(_with_ksz(_sim_arrays({'full': (y_d / 1.25, tau_d / 0.8)}), names, ksz_bin=(0.9,) * 3),
+                      {'g': 0.8}, sigma=240.)
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'SIM_1', a, stacks='stacks_vel')
+    srcs = ['tau', 'tau_ksz', 'tau_ksz_v300',
+            {'name': 'g_raw', 'array': 'tau_g', 'scale': 'none', 'velocity': 'g'},
+            {'name': 'g_scaled', 'array': 'tau_g', 'scale': 'sigma_over_vlos', 'sigma': 'vel_sigma_g'},
+            {'name': 'v300_again', 'array': 'tau_ksz', 'scale': 'sigma_over_vlos', 'sigma': 'sigma_v_los'}]
+    res = S.run(_vel_cfg(tmp_path, data_cfg, ['SIM_1'], {'S': names}, srcs))
+    by = {}
+    for r in res['comparison']:
+        by.setdefault(r['tau_source'], {})[_key(r)] = r
+    f = 240. / 300.
+    for k, r in by['g_raw'].items():
+        v = by['g_scaled'][k]
+        assert r['tau_source_scale'] == 1. and v['tau_source_scale'] == pytest.approx(f, rel=1e-15)
+        assert v['A_tau'] == pytest.approx(r['A_tau'] / f, rel=1e-12)
+        assert v['ratio_of_sums_sim'] == pytest.approx(r['ratio_of_sums_sim'] / f, rel=1e-12)
+        if r['selection'] == 'full':   # proportional profiles: theta exactly 300 / sigma times
+            assert v['theta_sim'] == pytest.approx(r['theta_sim'] / f, rel=1e-10)
+        _same(by['tau_ksz_v300'][k], by['v300_again'][k])
+    rt = [r for r in res['tau_source_over_tau'] if r['tau_source'] == 'g_scaled' and r['scope'] == 'bin']
+    assert rt and all(r['tau_source_over_tau'] == pytest.approx(0.8 * f, rel=1e-12) for r in rt)
+    vs = [r for r in res['velocity_sources'] if r['tau_source'] == 'g_scaled' and r['selection'] == 'full']
+    assert vs and all(r['sigma_km_s'] == 240. and r['r_own'] == 0.9 and r['r_host'] == 0.7
+                      and r['sigma_over_v_los_data'] == pytest.approx(f) for r in vs)
+    assert not [r for r in res['velocity_sources'] if r['tau_source'] == 'v300_again']   # no vel_*_ksz arrays
+
+
+def test_generic_tables_by_hand(tmp_path):
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    names = ['sham', 'lensfit', 'lensfit_comoving']
+    nboot = 30
+    a = _with_ksz(_sim_arrays({'full': (y_d / 1.25, tau_d / 0.8)}, nboot=nboot), names)
+    a = _with_sources(a, {'ksz_own': 0.95, 'datalike_recon_paper': 0.6})
+    g = 1 + 0.05 * np.random.default_rng(9).standard_normal(nboot)
+    a['tau_ksz_own_boot'] = a['tau_ksz_own_boot'] * g[:, None]
+    _write_sim(str(tmp_path / 'tsz'), 'T', 'SIM_1', a, stacks='stacks_vel')
+    _write_lensfit(tmp_path, 'S', 'SIM_1', _producer_record())
+    srcs = ['tau', {'name': 'ksz_own', 'array': 'tau_ksz_own', 'scale': 'none'},
+            {'name': 'datalike_recon_paper', 'array': 'tau_datalike_recon_paper', 'scale': 'none'}]
+    res = S.run(_vel_cfg(tmp_path, data_cfg, ['SIM_1'], {'S': names}, srcs))
+    # tau_source / tau against a hand computation (variant lensfit, beam nobeam, selection mstar-bin1of3)
+    iv, ib, js = 1, 1, SELS.index('mstar-bin1of3')
+    tt, ttb = a['tau'][iv, ib, js], a['tau_boot'][iv, ib, js]
+    tk, tkb = a['tau_ksz_own'][iv, ib, js], a['tau_ksz_own_boot'][iv, ib, js]
+    rows = {(r['scope'], r['range'], r['R0']): r for r in res['tau_source_over_tau']
+            if r['tau_source'] == 'ksz_own' and r['variant'] == 'lensfit' and r['beam'] == 'nobeam'
+            and r['selection'] == 'mstar-bin1of3'}
+    for i, R0 in enumerate(RADII):
+        r = rows[('bin', '', f"{R0:g}")]
+        hand = tkb[:, i] / ttb[:, i]
+        assert r['tau_source_over_tau'] == pytest.approx(0.95, rel=1e-12)
+        assert r['p16'] == pytest.approx(np.percentile(hand, 16.), rel=1e-12)
+        assert r['p84'] == pytest.approx(np.percentile(hand, 84.), rel=1e-12)
+    r = rows[('range', 'outer6', '3 4 5')]
+    assert r['tau_source_over_tau'] == pytest.approx(tk.sum() / tt.sum(), rel=1e-12)
+    assert r['p84'] == pytest.approx(np.percentile(tkb.sum(1) / ttb.sum(1), 84.), rel=1e-12)
+    # the velocity table: the data-like source has no velocity arrays
+    assert {r['tau_source'] for r in res['velocity_sources']} == {'ksz_own'}
+    # the summary: one row per sample, simulation and variant; every source side by side, from the comparison table
+    sm = {r['variant']: r for r in res['source_summary']}
+    assert set(sm) == set(names) and len(res['source_summary']) == 3
+    for v, r in sm.items():
+        for ts in ('tau', 'ksz_own', 'datalike_recon_paper'):
+            c = next(x for x in res['comparison'] if x['variant'] == v and x['tau_source'] == ts and
+                     x['selection'] == 'full' and x['range'] == 'outer6' and x['map'] == 'nilc-fid')
+            assert r[f'theta_sim_{ts}'] == c['theta_sim'] and r[f'A_tau_{ts}'] == c['A_tau']
+            assert r[f'data_over_sim_{ts}'] == c['data_over_sim'] and r['A_y'] == c['A_y']
+        assert r['theta_ksz_own_over_tau'] == pytest.approx(r['theta_sim_ksz_own'] / r['theta_sim_tau'], rel=1e-14)
+        # proportional full-sample profiles: theta of a source scaled by 0.6 is 1/0.6 times the direct one
+        assert r['theta_datalike_recon_paper_over_tau'] == pytest.approx(1 / 0.6, rel=1e-10)
+    assert sm['lensfit']['calibration_fit'] == 'primary' and sm['sham']['calibration_fit'] == ''
+    assert os.path.exists(tmp_path / 'simout' / 'ksz_ratio_sims_t_source_summary.csv')
+    js = json.load(open(tmp_path / 'simout' / 'ksz_ratio_sims_t.json'))
+    assert js['sims']['T/SIM_1']['tau_names'] == ['ksz_own', 'datalike_recon_paper']
+    assert js['tau_source_specs']['ksz_own']['array'] == 'tau_ksz_own'
+
+
+def test_generic_source_missing_array(tmp_path):
+    """A file without a source's arrays skips it (noted); a source in no file stops the run; a profile without its
+    resamples is refused."""
+    data_cfg, tau_d, y_d, *_ = _build_data(tmp_path)
+    names = ['sham', 'lensfit', 'lensfit_comoving']
+    prof = {'full': (y_d / 1.25, tau_d / 0.8)}
+    root = str(tmp_path / 'tsz')
+    _write_sim(root, 'T', 'SIM_1', _with_sources(_with_ksz(_sim_arrays(prof), names), {'g': 0.9}), stacks='stacks_vel')
+    _write_sim(root, 'T', 'OTHER_2', _with_sources(_with_ksz(_sim_arrays(prof, seed=3), names), {'h': 0.9}),
+               stacks='stacks_vel')
+    srcs = ['tau', {'name': 'g', 'array': 'tau_g', 'scale': 'none'}]
+    res = S.run(_vel_cfg(tmp_path, data_cfg, ['SIM_1', 'OTHER_2'], {'S': names}, srcs))
+    assert 'simulation T/OTHER_2: no tau_g and tau_g_boot in the file: tau source g skipped for this file' in \
+        res['notes']
+    got = {(r['sim'], r['tau_source']) for r in res['comparison']}
+    assert got == {('SIM_1', 'tau'), ('SIM_1', 'g'), ('OTHER_2', 'tau')}
+    assert {r['sim'] for r in res['tau_source_over_tau']} == {'SIM_1'}
+    # the sigma of a scaled source missing from one file: skipped there too
+    srcs2 = ['tau', {'name': 'g2', 'array': 'tau_g', 'scale': 'sigma_over_vlos', 'sigma': 'vel_sigma_h'}]
+    with pytest.raises(ValueError, match=r'tau source g2 \(tau_g, tau_g_boot, vel_sigma_h\) is in none of the 2'):
+        S.run(_vel_cfg(tmp_path, data_cfg, ['SIM_1', 'OTHER_2'], {'S': names}, srcs2))
+    # a source in no file
+    with pytest.raises(ValueError, match=r'tau source nope \(tau_nope, tau_nope_boot\) is in none of the 2'):
+        S.run(_vel_cfg(tmp_path, data_cfg, ['SIM_1', 'OTHER_2'], {'S': names},
+                       ['tau', {'name': 'nope', 'array': 'tau_nope', 'scale': 'none'}]))
+    # a profile without its resamples
+    bad = _with_sources(_with_ksz(_sim_arrays(prof), names), {'g': 0.9})
+    del bad['tau_g_boot']
+    np.savez(tmp_path / 'bad.npz', **bad)
+    with pytest.raises(ValueError, match='tau_g and tau_g_boot come together'):
+        S.load_sim(str(tmp_path / 'bad.npz'), RADII, ['tau_g', 'tau_g_boot'])
+    assert 'tau_g' not in S.load_sim(str(tmp_path / 'bad.npz'), RADII)['arrays']   # read only when wanted
