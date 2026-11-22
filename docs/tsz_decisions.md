@@ -176,3 +176,17 @@ Evidence: `docs/tsz_sims_calibrated_results.md`.
 | S44 | Simulation τ in the comparison | Three carried: direct, kSZ-estimated with each halo's own true velocity, and that at the data's 300 km/s | session, as approved in the plan | The halo's own velocity includes satellites' orbital motion: the host-velocity and smoothed-velocity versions are not done |
 | S45 | h of the lensing against the simulations | Recorded, not corrected | session | 0.1% (TNG300-1), 0.65% (FLAMINGO), 4% (Illustris-1) in ΔΣ |
 
+## Independent checks of the y amplitude (2026-11-21, delegated)
+
+Evidence: `docs/tsz_amplitude_checks.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U26 | Cluster catalogue for the pipeline known answer | ACT DR5 clusters, S/N > 7 | informed (user) | SZ-selected on ACT data: another pipeline on overlapping data |
+| U27 | Pressure profile | Arnaud et al. (2010), as the catalogue itself uses | informed (user) | Taken from the paper and the cluster finder's code; printed numbers reproduced |
+| U28 | Photometric CAP cross-check ("Next" item 8) | Included | informed (user) | Stopped: the published profile numbers cannot be identified (S48) |
+| S46 | Cluster model variants | Primary: the profile at `M500cUncorr`, 5 × R500 truncation, stamp-interpolation window, relativistic factor; carried: the catalogue's own relation, `M500c`, the windows, no relativistic factor | session | The profile at a cluster's own mass equals the catalogue relation only at 3e14 M☉ |
+| S47 | Isolation in the simulation check | Both carried: no comparable halo within 10 R500c in projection through the box (as specified), and within ±10 R500c along the line of sight | session | The strict rule leaves 12–111 haloes per bin below 10^13.75 M☉ |
+| S48 | Published CAP numbers | Not chosen: the Zenodo figure files have identical columns and the file the pilot used has unknown origin | **open: the user's** | The pilot's 0.75–0.85 is withdrawn as evidence |
+| S49 | LRG bin 2 temperature | Not to be quoted: estimator dependent | informed | Plain sums 1.2–1.4, likelihood 0.36–0.42 |
+

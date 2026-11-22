@@ -4,9 +4,9 @@
 to resume from this file alone. Last update: 2026-11-21. **Phase 0, decision tests T1–T9 and T15,
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
 lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
-provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3) and that comparison with
-lensing-calibrated samples and a simulated kSZ estimator (2026-11-21) are complete and waiting for review;
-nothing is running. Several decisions
+provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3), that comparison with
+lensing-calibrated samples and a simulated kSZ estimator, and independent checks of the y amplitude on both
+sides (2026-11-21) are complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
 ## Scope
@@ -23,6 +23,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| Independent checks of the y amplitude: simulations against the halo catalogue, pipeline on clusters (2026-11-21) | `docs/tsz_amplitude_checks.md` |
 | Lensing-calibrated simulation samples, simulated kSZ estimator (2026-11-21) | `docs/tsz_sims_calibrated_results.md` |
 | tSZ/kSZ ratio against simulations (2026-11-21) | `docs/tsz_sims_results.md` |
 | Routes at one beam, 5× randoms, first tSZ/kSZ ratio (2026-11-19) | `docs/tsz_ratio_results.md` |
@@ -148,6 +149,11 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   launcher stages `lensfit`, `ksz`, `stack2`. Here: `tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims_lensfit.yaml`
   (login node, about 8 min). Tests: 313 passed on 2026-11-21.
 
+- **Independent checks of the y amplitude** (2026-11-21): `docs/tsz_amplitude_checks.md`. SimulationStacker `tsz`
+  (`1d82891`): `scripts/tsz/check_sim_y_catalogue.py`, launcher stage `ycheck`. Here (`c398a0a`):
+  `make_tsz_cluster_catalog.py`, `tsz_cluster_model.py`, `tsz_cluster_check.py`, `slurm/tsz_ycheck.sh` (stages
+  `catalog filter model check`). Tests: 339 passed on 2026-11-21.
+
 ## Running
 
 - Nothing.
@@ -228,7 +234,13 @@ session"). The other job rules stand: interactive first, one interactive slot, a
   reading only; the 2D map cache does not record the beam. Nothing changed.
 - NVSS: the raw table has 37,184 more rows than the listing used; fractions change by under 0.1%.
 - No CIGALE-specific BGS randoms; BGS field selections verified by rule only.
-- The CAP amplitude on the spectroscopic bin 1 is 0.75–0.85 of the published photometric pz1 one.
+- The CAP amplitude on the spectroscopic bin 1 is 0.75–0.85 of the published photometric pz1 one. **Withdrawn
+  (2026-11-21):** the reference file has unknown origin and the Zenodo figure files have identical columns
+  (`docs/tsz_amplitude_checks.md`, section 4); the pipeline's amplitude is instead verified on clusters (0.97–1.00).
+- **LRG bin 2's tSZ/kSZ temperature is estimator dependent** (its kSZ profile falls to zero beyond about 4′): not
+  to be quoted.
+- **Generalised least squares amplitudes over strongly correlated bins can fall outside the per-bin ratios**
+  (0.03 against a sum ratio of 0.98 on clusters, 24 K map): quote sum ratios next to them.
 
 ## Waiting on the user
 
@@ -286,6 +298,8 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61743824 | Lensing density fits, first run (superseded) | COMPLETED 0:0, about 15 min |
 | 61744580 | 18 kSZ fields | COMPLETED 0:0, 01:06:34 |
 | 61746815 | Lensing density fits (rerun) and calibrated y, τ, kSZ stacks | COMPLETED 0:0, about 36 min |
+| 61762167, 61762446 | Simulated y against the halo catalogue (the second after review fixes) | COMPLETED 0:0, 2 min each |
+| 61762339, 61762974 | Cluster known answer: catalogue, filtering, model, comparison; then model and comparison with one more variant | COMPLETED 0:0, 6 and 4 min |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -325,3 +339,4 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - `ca78349` Add the units test of the v2 filter on simulated tSZ maps
 - `765fb20` Add the simulated tSZ and tau stacks for the tSZ/kSZ ratio
 - `91c5af7` Calibrate the simulated samples on the lensing and add a simulated kSZ estimator
+- `1d82891` Add a check of the simulated Compton-y against the FLAMINGO halo catalogue and the observed Y-M relation
