@@ -192,7 +192,7 @@ Evidence: `docs/tsz_amplitude_checks.md`.
 
 ## kSZ estimator with realistic velocities; Planck dust anchoring (2026-11-21/22, delegated)
 
-Evidence: `docs/tsz_ksz_velocity_results.md` (the Planck part is in progress).
+Evidence: `docs/tsz_ksz_velocity_results.md`, `docs/tsz_planck_dust_results.md`.
 
 | # | Decision | Value | Label | Note |
 |---|---|---|---|---|
@@ -204,3 +204,9 @@ Evidence: `docs/tsz_ksz_velocity_results.md` (the Planck part is in progress).
 | S52 | Smoothed true velocity field | The galaxy's own contribution excluded | session (code review) | |
 | S53 | Mesh sizes | Rounded to even cell counts | fix after the failed probe (job 61770110) | The library's real transforms drop a cell on odd axes |
 
+| S54 | Planck maps | PR3 HFI full-mission 353, 545, 857 GHz, rotated to equatorial in harmonic space (ℓ ≤ 6143) onto the ACT geometry; 545/857 GHz converted with the published MJy/sr per K_CMB; input beams 4.94′, 4.83′, 4.64′ | session | Rotation direction, patches and sources validated against ACT f220 per map; beam alternatives change the CAP response by −2% to +5% at 5′ only |
+| S55 | Six-band model | tSZ + one modified blackbody, y and dust free per aperture, β and observer-frame T_d global; data minus `random-s1`; reference variant `six` | session | Calibration, bandpass, passband-reading, no-857 and 7–15′ variants in `fit_summary` |
+| S56 | Primary CMB in the six-band fit | **Open: the user's.** Both carried: through the covariance only (`six`) and with a free blackbody amplitude per aperture (`six_cmb`) | not chosen | The summed y differs by factors 0.46–1.13, within about 1σ marginalised; `six_cmb` has a second minimum and reaches the T_d bound for LRG bin 2 and BGS |
+| S57 | Simulations at 5′ | Same stamp, memberships and weights as ThumbStack's `diskring`; 5.0′ Gaussian without the ℓ = 8400–11400 taper; snapshots and samples of the 2026-11-21 stacks | session | The taper's beam is 1e-6 at ℓ = 8400 |
+| S58 | Numbers to quote at 5′ | Plain sums over the apertures and the R = 15′ ratio; the covariance-weighted amplitudes are not quoted | informed | The data profile is steeper in R than the simulated one |
+| S59 | CSV writer | `write_table` quotes fields with commas, quotes or line breaks | fix | `ksz_ratio/sims_lensfit/..._lensfit.csv` and `ksz_ratio/sims_vel/..._lensfit.csv` (another writer) still misparse; not rewritten |

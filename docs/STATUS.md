@@ -5,8 +5,9 @@ to resume from this file alone. Last update: 2026-11-22. **Phase 0, decision tes
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
 lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
 provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3), that comparison with
-lensing-calibrated samples and a simulated kSZ estimator, and independent checks of the y amplitude on both
-sides (2026-11-21) are complete and waiting for review; nothing is running. Several decisions
+lensing-calibrated samples and a simulated kSZ estimator, independent checks of the y amplitude on both
+sides (2026-11-21), the kSZ estimator with realistic velocities and the Planck-anchored dust test with its
+comparison with simulations at 5′ (2026-11-22) are complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
 ## Scope
@@ -23,6 +24,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| Planck-anchored dust; data against simulations at a 5′ beam (2026-11-22) | `docs/tsz_planck_dust_results.md` |
 | The kSZ estimator with realistic velocities (2026-11-22) | `docs/tsz_ksz_velocity_results.md` |
 | Independent checks of the y amplitude: simulations against the halo catalogue, pipeline on clusters (2026-11-21) | `docs/tsz_amplitude_checks.md` |
 | Lensing-calibrated simulation samples, simulated kSZ estimator (2026-11-21) | `docs/tsz_sims_calibrated_results.md` |
@@ -158,9 +160,15 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
 - **The kSZ estimator with realistic velocities** (2026-11-22): `docs/tsz_ksz_velocity_results.md`. SimulationStacker
   `tsz` (`6ecbaec`): `scripts/tsz/sim_velocities.py`, `stack_sz_sims.py --velocities`, launcher stage `vel`. Here
   (`37bc498`): `tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims_vel.yaml` (in a job: about 30 min).
-- **In progress (2026-11-22): the Planck dust test** (uncommitted in this worktree: `tsz_planck*.py`,
-  `make_tsz_planck_car.py`, `configs/tsz/planck_*`, `slurm/tsz_planck_dust.sh`, edits to `tsz_maps.py`,
-  `make_tsz_stacks_yaml.py`, `make_tsz_common_beam_maps.py`); no job has run yet.
+- **Planck-anchored dust and the comparison with simulations at 5′** (2026-11-22): `docs/tsz_planck_dust_results.md`.
+  Here: `make_tsz_planck_car.py` (`configs/tsz/planck_car.yaml`), route P in `tsz_maps.py` and
+  `make_tsz_common_beam_maps.py` (`common_beam_planck_dust.yaml`), the aperture-grid tag in the output folder
+  (`make_tsz_stacks_yaml.py`), `planck_dust_*.yaml` and `stack_planck_dust_*.yaml`, `tsz_planck.py`,
+  `tsz_planck_dust.py` (`planck_dust_fit.yaml`; login node, 7 min), `tsz_planck_dust_sims.py`
+  (`planck_dust_sims.yaml`; login node, seconds), launcher `slurm/tsz_planck_dust.sh` (stages
+  `reproject beam filter stack fit`; the filtering is about 3.6 node-hours). SimulationStacker `tsz` (`26520ec`):
+  `scripts/tsz/cap_filter.py`, `stack_sz_sims.py --cap5` and `--cap5-check`, launcher stage `cap5` (13 min).
+  Tests: 401 passed on 2026-11-22.
 
 ## Running
 
@@ -188,7 +196,14 @@ Finished since the last update:
    deficit is in y, not τ. **Next:** the kSZ estimator with the host halo's velocity and with a velocity field
    smoothed like the reconstruction (a velocity-weighted stack gives 0.70–0.83 of the direct τ with each halo's
    own velocity; how much of that applies to the data, and to the kSZ paper's simulation curves, is open); and
-   an independent test of the y amplitude (foregrounds).
+   an independent test of the y amplitude (foregrounds). **Both done (2026-11-22):** the data-like kSZ estimator
+   gives 1.02–1.13 of the direct τ (`docs/tsz_ksz_velocity_results.md`); with Planck 353–857 GHz anchoring the
+   dust, the y maps are not low by more than about 1.6 at a 5′ beam, and inside 5–15′ apertures LRG bin 1 is
+   consistent with the simulations (0.76–1.27) while the other samples stay at 0.2–0.85
+   (`docs/tsz_planck_dust_results.md`). **Next, not started:** the primary CMB in the six-band fit (S56: the two
+   versions differ by up to 1σ); the two-halo term of the simulated samples at 10–15′ against the data's
+   clustering; the kSZ (τ) in the same 5′ apertures, for a temperature at fixed aperture; the ACT maps with
+   sources (maps 8–10 of `common_beam_planck_dust.yaml`).
 4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins. **A first data-level ratio exists (2026-11-19)**, without
    beam or mass-weighting corrections; it needs Phase 2 to be interpreted, and the user's choice of the
    mean-velocity convention for sub-sample kSZ stacks (decision S34), which also affects the DES and HSC kSZ
@@ -248,7 +263,13 @@ session"). The other job rules stand: interactive first, one interactive slot, a
 - **LRG bin 2's tSZ/kSZ temperature is estimator dependent** (its kSZ profile falls to zero beyond about 4′): not
   to be quoted.
 - **Generalised least squares amplitudes over strongly correlated bins can fall outside the per-bin ratios**
-  (0.03 against a sum ratio of 0.98 on clusters, 24 K map): quote sum ratios next to them.
+  (0.03 against a sum ratio of 0.98 on clusters, 24 K map): quote sum ratios next to them. At 5′ (2026-11-22) the
+  amplitudes against simulations are 0.25–0.55 where the sums are 0.2–1.3: the profiles differ in shape.
+- **The six-band fit with a free CMB term** (`six_cmb`) has a second (β, T_d) minimum and ends at the T_d = 60 K
+  bound for LRG bin 2 and BGS; its y for LRG bin 2 depends on the bound.
+- **Two CSV tables still misparse** (unquoted JSON fields, written by `tsz_ksz_ratio.py`):
+  `$TSZ/ksz_ratio/sims_lensfit/ksz_ratio_sims_lensfit_lensfit.csv` and `.../sims_vel/ksz_ratio_sims_vel_lensfit.csv`;
+  their `.md` copies are right. Not fixed.
 
 ## Waiting on the user
 
@@ -266,6 +287,10 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - **The Appendix C dust convention (S7):** the reference script multiplies by dB/dT where the
   published equation divides; whether this affects Figure 15 / Appendix C of arXiv:2502.08850 is
   for the user.
+- **The primary CMB in the six-band fit (S56):** through the covariance only, or a free blackbody term per
+  aperture. Both carried; LRG bins 2 and 3 come out at 0.5 or 0.8 of the simulations depending on it.
+- **The mean-velocity convention for sub-sample kSZ stacks (S34)**, the lensing-fit radius convention (S41) and the
+  file holding the published CAP profile (S48): open since 2026-11-19/21.
 - **Go-ahead** for every item under "Next".
 
 ## Jobs (all interactive QOS, 1 node, account `desi`)
@@ -308,9 +333,14 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61746815 | Lensing density fits (rerun) and calibrated y, τ, kSZ stacks | COMPLETED 0:0, about 36 min |
 | 61762167, 61762446 | Simulated y against the halo catalogue (the second after review fixes) | COMPLETED 0:0, 2 min each |
 | 61762339, 61762974 | Cluster known answer: catalogue, filtering, model, comparison; then model and comparison with one more variant | COMPLETED 0:0, 6 and 4 min |
-| 61770110 | Velocity stacks, first attempt: the probe failed on an odd mesh size after 0.8 min; nothing written | COMPLETED 0:0 (stage exit 2) |
+| 61770110 | Velocity stacks, first attempt: the probe failed on an odd mesh size after 0.8 min; nothing written | FAILED 2:0 |
 | 61771397 | Velocity stacks (18), after the fix | COMPLETED 0:0, 25 min |
 | 61772564 | Comparison with all velocity-based τ sources | COMPLETED 0:0 |
+| 61784283 | Planck 353/545/857 GHz on the ACT geometry, with validation | COMPLETED 0:0, 00:08:20 |
+| 61784385 | Eight 5′ common-beam maps; CAP filtering of four maps at the data positions | COMPLETED 0:0, 01:05:11 |
+| 61784412 (regular, 4 nodes) | CAP filtering: the random positions and the other four maps | COMPLETED 0:0, 01:09:00 |
+| 61791730 | 5′ CAP stacks and the six-band fit | COMPLETED 0:0, 00:04:34 |
+| 61791771 | Simulated 5′ CAP stacks (18) and their consistency check | COMPLETED 0:0, 00:13:17 |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -344,6 +374,7 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - `3aac3e2` Add the y maps reconvolved to the single-frequency common beams and the like-for-like route comparison
 - `ac3d948` Add the tSZ/kSZ ratio in stellar-mass thirds
 - 2026-11-19, after those: the larger random set and union stacks, then the results doc with this status update (`git log`)
+- 2026-11-20/22: `4e4703a`, `9950437`, `c398a0a`, `37bc498` (simulation comparisons, cluster check, velocity sources) with their results docs; `720037a` the Planck-anchored dust test and the comparison with simulations at 5′ (`git log`)
 
 ## Commits on `tsz` (SimulationStacker)
 
@@ -352,3 +383,4 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - `91c5af7` Calibrate the simulated samples on the lensing and add a simulated kSZ estimator
 - `1d82891` Add a check of the simulated Compton-y against the FLAMINGO halo catalogue and the observed Y-M relation
 - `6ecbaec` Add velocity variants to the simulated kSZ estimator
+- `26520ec` Add 5′ CAP (diskring) stacks of the simulated y and tau maps for the Planck-anchored comparison
