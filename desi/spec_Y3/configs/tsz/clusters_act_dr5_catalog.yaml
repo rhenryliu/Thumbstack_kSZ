@@ -1,0 +1,24 @@
+# ACT DR5 SZ clusters (Hilton et al. 2021, arXiv:2009.11043; LAMBDA DR5_cluster-catalog_v1.1.fits, read-only) as a
+# ThumbStack catalogue with row-aligned selections, for the known-answer test of the tSZ amplitude ("Unit I";
+# make_tsz_cluster_catalog.py). Light: reads the FITS table only (login node or the launcher's first step):
+#   python -u make_tsz_cluster_catalog.py -p configs/tsz/clusters_act_dr5_catalog.yaml [--dry-run]
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+
+source:
+  fits: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/DR5_cluster-catalog_v1.1.fits'
+
+data:
+  cat_name: 'ACTDR5_clusters'
+  field: 'full'
+  filter_cut: 'actdr5' # only names the output leaf (full_actdr5); no cut is applied
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/clusters_act_dr5/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+
+selections: # S/N > 7 on the optimal-scale SNR is the primary sample (the user's choice); halves within it
+  - {name: 'snr-gt7', snr_column: 'SNR', snr_min: 7}
+  - {name: 'snr-gt10', snr_column: 'SNR', snr_min: 10}
+  - {name: 'snr-gt7_m500unc-lo', snr_column: 'SNR', snr_min: 7, split: {column: 'M500cUncorr', half: 'lo'}}
+  - {name: 'snr-gt7_m500unc-hi', snr_column: 'SNR', snr_min: 7, split: {column: 'M500cUncorr', half: 'hi'}}
+  - {name: 'snr-gt7_z-lo', snr_column: 'SNR', snr_min: 7, split: {column: 'redshift', half: 'lo'}}
+  - {name: 'snr-gt7_z-hi', snr_column: 'SNR', snr_min: 7, split: {column: 'redshift', half: 'hi'}}

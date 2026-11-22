@@ -1,0 +1,21 @@
+# Cluster known-answer test ("Unit I"): the predicted v2-filter (DSigma_lensing) profile of every ACT DR5 cluster
+# from the Arnaud et al. (2010) universal pressure profile (tsz_cluster_model.py; sources in its docstring). In a job
+# (about 5 min for 4,195 clusters x 8 profile variants; --rows N writes a quick look to *_rows{N}.npz):
+#   python -u tsz_cluster_model.py -p configs/tsz/cluster_model_act_dr5.yaml
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  path: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/cluster_check/model/act_dr5_model.npz'
+
+catalogue:
+  sidecar: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/clusters_act_dr5/ACTDR5_clusters/catalog_full_actdr5.txt.clusters.csv'
+
+model:
+  cosmology: {H0: 70., Om0: 0.3} # flat, Omega_Lambda = 0.7: Hilton et al. 2021 (Sec. I) and Arnaud et al. 2010 (Sec. 1)
+  masses: ['M500cUncorr', 'M500c'] # 1e14 Msun; M500cUncorr (no mass-function correction) is the user's choice
+  amplitudes: ['upp', 'hilton_eq5'] # A10 eq. 13 projected; the catalogue's own y0-M relation (H21 eq. 5) with the GNFW shape
+  truncations: [5., 100.] # pressure sphere [R500]: A10's R_b = 5 R500; 100 ~ nemo's untruncated template
+  windows: ['none', 'pixwin', 'interp', 'pixwin_interp'] # none; the 0.5' pixel window (Phase 1 convention); the mean
+    # bilinear interpolation (always present); both (if the NILC pixel values carry the pixel window)
+  beam_fwhm: 1.6 # arcmin, DR6.02 nilc/README_nilc.txt
+  f_rel_ghz: 148. # nemo's calcFRel default
+  grid: {theta_max: 12., dtheta: 0.01, ell_max: 60000., dell: 10., n_nodes: 256}

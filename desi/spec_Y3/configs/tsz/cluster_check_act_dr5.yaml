@@ -1,0 +1,55 @@
+# Cluster known-answer test ("Unit I"): measured v2-filter (DSigma_lensing) stacks at the ACT DR5 clusters against the
+# stacked Arnaud et al. (2010) prediction (tsz_cluster_check.py). In a job, after clusters_{widemask,kszmask}.yaml and
+# cluster_model_act_dr5.yaml (about 2 min):
+#   python -u tsz_cluster_check.py -p configs/tsz/cluster_check_act_dr5.yaml --nproc 32
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/cluster_check'
+  figure_copy_dir: '/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/{ym}/{md}/' # git-ignored there
+
+inputs:
+  catalogue: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/clusters_act_dr5/ACTDR5_clusters/catalog_full_actdr5.txt'
+  sidecar: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/clusters_act_dr5/ACTDR5_clusters/catalog_full_actdr5.txt.clusters.csv'
+  model: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/cluster_check/model/act_dr5_model.npz'
+  filtering_template: '{tsz_root}/spec_Y3_DSigma_lensing/{map_tag}/{mask_tag}/data/full_actdr5/ACTDR5_clusters/DSigma_lensing_filtering.npz'
+  selection_template: '{tsz_root}/selections/data/full_actdr5/ACTDR5_clusters/{sel}.npz'
+
+runs:
+  - {map_tag: 'nilc-fid', mask_tag: 'widemask'}
+  - {map_tag: 'nilc-cib_b1.6_T24.0', mask_tag: 'widemask'}
+  - {map_tag: 'nilc-fid', mask_tag: 'kszmask'} # counts: the kSZ mask removes the clusters
+
+selections: ['snr-gt7', 'snr-gt10', 'snr-gt7_m500unc-lo', 'snr-gt7_m500unc-hi', 'snr-gt7_z-lo', 'snr-gt7_z-hi']
+figure_selections: ['snr-gt7']
+min_clusters: 30
+
+# the prediction the user asked for (A10 profile at M500cUncorr), with the mean bilinear interpolation and f_rel
+primary: {mass: 'M500cUncorr', amplitude: 'upp', truncation: 5., window: 'interp', f_rel: true}
+variants: # each overrides the primary's keys
+  - {amplitude: 'hilton_eq5', truncation: 100.} # the catalogue's own relation and nemo's untruncated template
+  - {f_rel: false}
+  - {window: 'none'}
+  - {window: 'pixwin'}
+  - {window: 'pixwin_interp'} # with interp, brackets whether the NILC map carries a 0.5' pixel window
+  - {truncation: 100.}
+  - {mass: 'M500c'} # mass-function corrected
+  - {mass: 'M500c', amplitude: 'hilton_eq5', truncation: 100.}
+
+fit_ranges: {all: 0., outer: 2.875} # R0 >= value [arcmin]
+
+errors: {n_boot: 10000, seed: 20261121}
+
+centre_flags: # DR6.02 NILC: "locations of the sources subtracted in the preprocessing steps" (nilc/README_nilc.txt)
+  sub:
+    path: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published/ilc_subtracted_mask.fits'
+    threshold: 0.
+    chance: {footprint: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published/ilc_footprint_mask.fits', n: 20000, seed: 1}
+    selections: ['snr-gt7']
+  inpaint: # "Binary mask that denotes the inpainted sources" (nilc/README_nilc.txt)
+    path: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published/ilc_inpaint_mask.fits'
+    threshold: 0.
+    chance: {footprint: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published/ilc_footprint_mask.fits', n: 20000, seed: 1}
+    selections: []
+
+yc_check: {theta500_range: [2.2, 2.6], snr_min: 0.}
+amplitude_ratio_bins: [1., 2., 4., 8., 20.] # M500 [1e14 Msun]

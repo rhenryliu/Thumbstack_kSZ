@@ -1,0 +1,35 @@
+# Cluster known-answer test ("Unit I"): per-object filtering with the v2 filter (DSigma_lensing; ThumbStack's 9 radii
+# 1-6') at the ACT DR5 clusters (make_tsz_cluster_catalog.py), with the kSZ mask used so far (pilot_LRG_z1.yaml), to count the clusters it keeps.
+# make_tsz_stacks_yaml.py; in a job: desi/spec_Y3/slurm/tsz_ycheck.sh clusters. Dry run on a login node:
+#   python make_tsz_stacks_yaml.py -p configs/tsz/clusters_kszmask.yaml --dry-run
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  workdir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/thumbstack_cwd'
+
+stack:
+  filterType: 'DSigma_lensing' # the v2 filter
+  nproc: 64 # 4,195 objects: map loading dominates
+
+mask:
+  path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits'
+  tag: 'kszmask'
+
+data:
+  cat_type: 'clusters'
+  field: 'full'
+  filter_cut: 'actdr5' # names the leaf only (make_tsz_cluster_catalog.py)
+  cat_names:
+    - 'ACTDR5_clusters'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/clusters_act_dr5/'
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+  fig_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/figs/'
+
+positions:
+  type: 'data'
+
+map_defaults:
+  N:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published'
+
+maps:
+  - {route: 'N', deproj: 'none'}                    # 0 nilc-fid
