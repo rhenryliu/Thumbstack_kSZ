@@ -1,7 +1,7 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-21. **Phase 0, decision tests T1–T9 and T15,
+to resume from this file alone. Last update: 2026-11-22. **Phase 0, decision tests T1–T9 and T15,
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
 lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
 provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3), that comparison with
@@ -23,6 +23,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| The kSZ estimator with realistic velocities (2026-11-22) | `docs/tsz_ksz_velocity_results.md` |
 | Independent checks of the y amplitude: simulations against the halo catalogue, pipeline on clusters (2026-11-21) | `docs/tsz_amplitude_checks.md` |
 | Lensing-calibrated simulation samples, simulated kSZ estimator (2026-11-21) | `docs/tsz_sims_calibrated_results.md` |
 | tSZ/kSZ ratio against simulations (2026-11-21) | `docs/tsz_sims_results.md` |
@@ -153,6 +154,13 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   (`1d82891`): `scripts/tsz/check_sim_y_catalogue.py`, launcher stage `ycheck`. Here (`c398a0a`):
   `make_tsz_cluster_catalog.py`, `tsz_cluster_model.py`, `tsz_cluster_check.py`, `slurm/tsz_ycheck.sh` (stages
   `catalog filter model check`). Tests: 339 passed on 2026-11-21.
+
+- **The kSZ estimator with realistic velocities** (2026-11-22): `docs/tsz_ksz_velocity_results.md`. SimulationStacker
+  `tsz` (`6ecbaec`): `scripts/tsz/sim_velocities.py`, `stack_sz_sims.py --velocities`, launcher stage `vel`. Here
+  (`37bc498`): `tsz_ksz_ratio_sims.py -p configs/tsz/ksz_ratio_sims_vel.yaml` (in a job: about 30 min).
+- **In progress (2026-11-22): the Planck dust test** (uncommitted in this worktree: `tsz_planck*.py`,
+  `make_tsz_planck_car.py`, `configs/tsz/planck_*`, `slurm/tsz_planck_dust.sh`, edits to `tsz_maps.py`,
+  `make_tsz_stacks_yaml.py`, `make_tsz_common_beam_maps.py`); no job has run yet.
 
 ## Running
 
@@ -300,6 +308,9 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61746815 | Lensing density fits (rerun) and calibrated y, τ, kSZ stacks | COMPLETED 0:0, about 36 min |
 | 61762167, 61762446 | Simulated y against the halo catalogue (the second after review fixes) | COMPLETED 0:0, 2 min each |
 | 61762339, 61762974 | Cluster known answer: catalogue, filtering, model, comparison; then model and comparison with one more variant | COMPLETED 0:0, 6 and 4 min |
+| 61770110 | Velocity stacks, first attempt: the probe failed on an odd mesh size after 0.8 min; nothing written | COMPLETED 0:0 (stage exit 2) |
+| 61771397 | Velocity stacks (18), after the fix | COMPLETED 0:0, 25 min |
+| 61772564 | Comparison with all velocity-based τ sources | COMPLETED 0:0 |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -340,3 +351,4 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - `765fb20` Add the simulated tSZ and tau stacks for the tSZ/kSZ ratio
 - `91c5af7` Calibrate the simulated samples on the lensing and add a simulated kSZ estimator
 - `1d82891` Add a check of the simulated Compton-y against the FLAMINGO halo catalogue and the observed Y-M relation
+- `6ecbaec` Add velocity variants to the simulated kSZ estimator

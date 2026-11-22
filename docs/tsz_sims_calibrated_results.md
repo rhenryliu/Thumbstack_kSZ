@@ -4,6 +4,11 @@
 The v2 filter (`DSigma_lensing`) throughout. Every number traces to a file under "Where the numbers are".
 Interpretations are marked as such. **Provisional.***
 
+*Update, 2026-11-22 (`docs/tsz_ksz_velocity_results.md`): the τ_kSZ/τ of 0.70–0.83 below is specific to weighting by
+each galaxy's own velocity; with velocities reconstructed as the data's are and the paper's conversion, the
+simulated data-like τ is 1.02–1.13 of the direct τ, so the paper's direct gas stacks are like for like with the kSZ
+data to about 5–10%.*
+
 *Correction, 2026-11-21 (`docs/tsz_amplitude_checks.md`, section 4): the LRG bin 2 temperature ratios below depend on
 the estimator (0.36–0.42 by the covariance-weighted likelihood, 1.2–1.4 by plain sums, because its kSZ profile
 falls to zero beyond about 4′) and should not be quoted; bins 1 and 3 are stable to within about 0.1.*

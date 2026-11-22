@@ -190,3 +190,17 @@ Evidence: `docs/tsz_amplitude_checks.md`.
 | S48 | Published CAP numbers | Not chosen: the Zenodo figure files have identical columns and the file the pilot used has unknown origin | **open: the user's** | The pilot's 0.75–0.85 is withdrawn as evidence |
 | S49 | LRG bin 2 temperature | Not to be quoted: estimator dependent | informed | Plain sums 1.2–1.4, likelihood 0.36–0.42 |
 
+## kSZ estimator with realistic velocities; Planck dust anchoring (2026-11-21/22, delegated)
+
+Evidence: `docs/tsz_ksz_velocity_results.md` (the Planck part is in progress).
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U29 | Planck y map | Left out (on tape only); the six-band fit at a common beam instead | informed (user) | |
+| U30 | Apertures for the Planck dust test | Compensated apertures of 5–15′ at a 5′ common beam | informed (user) | Six radii and 200 jackknife patches: the session's choice |
+| U31 | Reconstruction settings | Looked up read-only, reported with sources; variants where sources disagree or are silent | informed (user) | The subagents may write only in the user's worktrees and scratch |
+| S50 | DESI reconstruction settings used | pyrecon iterative FFT, 3 iterations, RecSym, 15 Mpc/h, 4 Mpc/h cells; LRG b = 2.0, f = 0.834; BGS b = 1.5, f = 0.69 (DR2) | informed (DESI BAO papers) | The catalogue headers carry none; BGS f = 0.682 (DR1), b = 1.2 and 2.0, and the LRG+ELG settings run as sensitivity cases: no effect on the data-like τ |
+| S51 | Reconstruction tracers | Abundance-matched by stellar mass without the parent-mass cap, at the paper density and at the calibrated density | session (code review) | Same data-like τ to 0.01 |
+| S52 | Smoothed true velocity field | The galaxy's own contribution excluded | session (code review) | |
+| S53 | Mesh sizes | Rounded to even cell counts | fix after the failed probe (job 61770110) | The library's real transforms drop a cell on odd axes |
+
