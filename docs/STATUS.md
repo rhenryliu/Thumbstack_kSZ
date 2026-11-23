@@ -1,13 +1,14 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-22. **Phase 0, decision tests T1–T9 and T15,
+to resume from this file alone. Last update: 2026-11-23. **Phase 0, decision tests T1–T9 and T15,
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
 lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
 provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3), that comparison with
 lensing-calibrated samples and a simulated kSZ estimator, independent checks of the y amplitude on both
 sides (2026-11-21), the kSZ estimator with realistic velocities and the Planck-anchored dust test with its
-comparison with simulations at 5′ (2026-11-22) are complete and waiting for review; nothing is running. Several decisions
+comparison with simulations at 5′ (2026-11-22), and the mass-tail test of the simulated samples (2026-11-23) are
+complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
 ## Scope
@@ -24,6 +25,7 @@ the next steps listed in the Phase 1 results need the user's go-ahead.**
 
 | What | Where |
 |---|---|
+| The mass-tail test: thirds, sample variants, the data's cluster mask (2026-11-23) | `docs/tsz_mass_tail_results.md` |
 | Planck-anchored dust; data against simulations at a 5′ beam (2026-11-22) | `docs/tsz_planck_dust_results.md` |
 | The kSZ estimator with realistic velocities (2026-11-22) | `docs/tsz_ksz_velocity_results.md` |
 | Independent checks of the y amplitude: simulations against the halo catalogue, pipeline on clusters (2026-11-21) | `docs/tsz_amplitude_checks.md` |
@@ -170,6 +172,14 @@ cosmodesi DR1 venv; its full suite (271 passed) costs about an hour of login-nod
   `scripts/tsz/cap_filter.py`, `stack_sz_sims.py --cap5` and `--cap5-check`, launcher stage `cap5` (13 min).
   Tests: 401 passed on 2026-11-22.
 
+- **The mass-tail test** (2026-11-22/23): `docs/tsz_mass_tail_results.md`. SimulationStacker `tsz` (`a53d2d6`):
+  `scripts/tsz/tail_test.py` (`configs/tsz/tail_test.yaml`; modes `--fit`, `--stack`, `--summary`, `--check`,
+  `--variants` to add or refit named variants), launcher stages `tail_fit` (34 min for the 16 simulations) and
+  `tail_stack` (LRG targets 20 min, BGS 30 min). Here (`b2b48aa`): `tsz_mass_tail.py` (thirds; login node, 4 min),
+  `make_tsz_cluster_selections.py`, `tsz_cluster_cut_ksz.py`, `tsz_cluster_cut_summary.py`, launcher
+  `slurm/tsz_noclusters.sh` (stages `sel stack`, 10 min; `ksz kszoff summary`, 59 min), `tsz_mass_tail_summary.py`
+  (login node, 1 min). Tests: 423 passed on 2026-11-23.
+
 ## Running
 
 - Nothing.
@@ -203,7 +213,11 @@ Finished since the last update:
    (`docs/tsz_planck_dust_results.md`). **Next, not started:** the primary CMB in the six-band fit (S56: the two
    versions differ by up to 1σ); the two-halo term of the simulated samples at 10–15′ against the data's
    clustering; the kSZ (τ) in the same 5′ apertures, for a temperature at fixed aperture; the ACT maps with
-   sources (maps 8–10 of `common_beam_planck_dust.yaml`).
+   sources (maps 8–10 of `common_beam_planck_dust.yaml`). **Done (2026-11-23,
+   `docs/tsz_mass_tail_results.md`):** the simulated samples' host-mass tail does not absorb the y deficit (LRG bin
+   1 stays at 0.33–0.65 of the simulations over lensing-consistent samples), and the data's cluster mask, which
+   the simulations lacked, lowers their y by 3–12%. **Next, not started:** an HOD-based sample (parameters
+   proposed, U33); the cluster mask in the other comparisons (the 5′ apertures, the kSZ paper's curves).
 4. Phase 3: the tSZ/kSZ ratio, in stellar-mass bins. **A first data-level ratio exists (2026-11-19)**, without
    beam or mass-weighting corrections; it needs Phase 2 to be interpreted, and the user's choice of the
    mean-velocity convention for sub-sample kSZ stacks (decision S34), which also affects the DES and HSC kSZ
@@ -267,6 +281,12 @@ session"). The other job rules stand: interactive first, one interactive slot, a
   amplitudes against simulations are 0.25–0.55 where the sums are 0.2–1.3: the profiles differ in shape.
 - **The six-band fit with a free CMB term** (`six_cmb`) has a second (β, T_d) minimum and ends at the T_d = 60 K
   bound for LRG bin 2 and BGS; its y for LRG bin 2 depends on the bound.
+- **The data stack excludes galaxies near ACT clusters** (6′ holes in both masks at 88% of the DR5 clusters, and
+  ThumbStack's drop of objects with masked pixels inside 6.34′); every data-against-simulation comparison before
+  2026-11-23 used unmasked simulated samples. Measured effect on the simulated y: −3% to −12% (v2 filter, lensing
+  refitted); on τ under 1%.
+- **Two labelling warnings left in `tsz_mass_tail_summary.py`**: the tapered-map rows compare an effective 1.88′
+  beam with 1.6′ simulations (README only), and failed variants are not named per row.
 - **Two CSV tables still misparse** (unquoted JSON fields, written by `tsz_ksz_ratio.py`):
   `$TSZ/ksz_ratio/sims_lensfit/ksz_ratio_sims_lensfit_lensfit.csv` and `.../sims_vel/ksz_ratio_sims_vel_lensfit.csv`;
   their `.md` copies are right. Not fixed.
@@ -287,6 +307,8 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - **The Appendix C dust convention (S7):** the reference script multiplies by dB/dT where the
   published equation divides; whether this affects Figure 15 / Appendix C of arXiv:2502.08850 is
   for the user.
+- **The HOD parameters (U33):** Yuan et al. 2024 (arXiv:2306.06314) proposed for LRG bins 1–4, as published and
+  with one mass offset fitted to the lensing; none for BGS; a newer DR1/DR2 HOD (arXiv:2606.28559) was not opened.
 - **The primary CMB in the six-band fit (S56):** through the covariance only, or a free blackbody term per
   aperture. Both carried; LRG bins 2 and 3 come out at 0.5 or 0.8 of the simulations depending on it.
 - **The mean-velocity convention for sub-sample kSZ stacks (S34)**, the lensing-fit radius convention (S41) and the
@@ -341,6 +363,13 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 | 61784412 (regular, 4 nodes) | CAP filtering: the random positions and the other four maps | COMPLETED 0:0, 01:09:00 |
 | 61791730 | 5′ CAP stacks and the six-band fit | COMPLETED 0:0, 00:04:34 |
 | 61791771 | Simulated 5′ CAP stacks (18) and their consistency check | COMPLETED 0:0, 00:13:17 |
+| 61799707 | Mass-tail test: lensing fits of the sample variants (16 simulations) | COMPLETED 0:0, 00:33:32 |
+| 61800817 | Refit of the M500c-cap variants; LRG variant stacks | COMPLETED 0:0, 00:39:26 |
+| 61802662 | Cluster-removal selections and tSZ stacks | COMPLETED 0:0, 00:09:42 |
+| 61802935 | Cluster-removal kSZ (driver and offline) and summary | COMPLETED 0:0, 00:59:05 |
+| 61805143 | BGS variant stacks | COMPLETED 0:0, 00:29:39 |
+| 61806206 | Mask-variant fits and LRG stacks | COMPLETED 0:0, 00:49:24 |
+| 61861524 | BGS mask-variant stacks | COMPLETED 0:0, 00:28:06 |
 
 ## Commits on `tsz` (ThumbStack_kSZ)
 
@@ -374,7 +403,7 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - `3aac3e2` Add the y maps reconvolved to the single-frequency common beams and the like-for-like route comparison
 - `ac3d948` Add the tSZ/kSZ ratio in stellar-mass thirds
 - 2026-11-19, after those: the larger random set and union stacks, then the results doc with this status update (`git log`)
-- 2026-11-20/22: `4e4703a`, `9950437`, `c398a0a`, `37bc498` (simulation comparisons, cluster check, velocity sources) with their results docs; `720037a` the Planck-anchored dust test and the comparison with simulations at 5′ (`git log`)
+- 2026-11-20/22: `4e4703a`, `9950437`, `c398a0a`, `37bc498` (simulation comparisons, cluster check, velocity sources) with their results docs; `b2b48aa` the data side of the mass-tail test; `720037a` the Planck-anchored dust test and the comparison with simulations at 5′ (`git log`)
 
 ## Commits on `tsz` (SimulationStacker)
 
@@ -384,3 +413,4 @@ Nothing is blocked in the sense of a broken job, but these choices are the user'
 - `1d82891` Add a check of the simulated Compton-y against the FLAMINGO halo catalogue and the observed Y-M relation
 - `6ecbaec` Add velocity variants to the simulated kSZ estimator
 - `26520ec` Add 5′ CAP (diskring) stacks of the simulated y and tau maps for the Planck-anchored comparison
+- `a53d2d6` Add the mass-tail test of the simulated samples (variants, the data's cluster mask, cluster removal)

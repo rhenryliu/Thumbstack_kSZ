@@ -210,3 +210,18 @@ Evidence: `docs/tsz_ksz_velocity_results.md`, `docs/tsz_planck_dust_results.md`.
 | S57 | Simulations at 5′ | Same stamp, memberships and weights as ThumbStack's `diskring`; 5.0′ Gaussian without the ℓ = 8400–11400 taper; snapshots and samples of the 2026-11-21 stacks | session | The taper's beam is 1e-6 at ℓ = 8400 |
 | S58 | Numbers to quote at 5′ | Plain sums over the apertures and the R = 15′ ratio; the covariance-weighted amplitudes are not quoted | informed | The data profile is steeper in R than the simulated one |
 | S59 | CSV writer | `write_table` quotes fields with commas, quotes or line breaks | fix | `ksz_ratio/sims_lensfit/..._lensfit.csv` and `ksz_ratio/sims_vel/..._lensfit.csv` (another writer) still misparse; not rewritten |
+
+## The mass-tail test (2026-11-22/23, delegated)
+
+Evidence: `docs/tsz_mass_tail_results.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U32 | Mass-tail test | Thirds, signal shares, lensing-recalibrated sample variants, cluster removal on both sides; delegated, one interactive node | informed (user) | The lensing in stellar-mass thirds found in `hsc/products/spec_Y3_v2.1_dropneg/mass_bins/` |
+| U33 | HOD-based sample | Wanted as a further family; parameters to be approved first | **open: the user's** | Proposed: Yuan et al. 2024 (arXiv:2306.06314), as published and with one mass offset fitted to the lensing; no HOD for BGS; not run |
+| S60 | Sample variants | Scatter 0.2 and 0.4 dex; centrals only; satellites × 2; FoF caps 2e14 and 1e14 M☉/h; M500c caps 2e14 and 1e14 M☉/h on top of the FoF 5e14 cap | session | Satellite = not the central of its FoF group; weights enter the lensing fit and the stacks alike |
+| S61 | "Lensing-consistent" | Calibrated, Δχ² ≤ 1 against the best fit of every family the variant is in, and a simulated τ sum within the data's 1σ | session | For LRG bins 2–4 no variant passes on τ: ranges there use the lensing criteria alone |
+| S62 | Cluster removal on the data | ACT DR5 v1.1, all 4,195 clusters and fixed-S/N > 5; 5′ and 10′; any redshift and within ±0.1 of the sample's range; both mean-velocity conventions (S34 stays open) | session | kSZ driver runs for two of the eight cuts only; the offline estimator covers all and equals the driver to 1e-10 |
+| S63 | Cluster-removal thresholds in the simulations | True M500c above 2.3, 3.4, 5.4 × 10^14 M☉ | informed (DR5 masses) | 5th percentile and median of the DR5 M500cCal, and the 90% completeness mass of the S/N > 5 set |
+| S64 | The data's cluster mask in the simulations | Holes at the most massive centrals, at the comoving density of masked DR5 clusters in the sample's redshift range (half and twice carried); galaxies within 12.3′ dropped before the lensing fit | session, found during the test | Carried next to the unmasked variants; lowers the simulated y by 3–12%. Applies to every earlier data-against-simulation comparison, including the kSZ paper's |
+| S65 | Numbers to quote | Sums over R0 ≥ 2.875′ on the fiducial y map at 1.6′, FLAMINGO; TNG300-1 not used for the mask (0–4 holes) | session | |
