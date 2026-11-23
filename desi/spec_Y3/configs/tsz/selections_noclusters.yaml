@@ -1,0 +1,36 @@
+# "Far from known clusters" selections for the mass-tail test ("Unit N"; make_tsz_cluster_selections.py): an object is
+# kept if no ACT DR5 cluster of the set lies within r_excl (strict: kept if the separation > r_excl), at data and at the
+# random-s1 and random-s2 positions of the five samples. Applied at stack time (noclusters_stack_*.yaml,
+# ksz_noclusters_*.yaml, tsz_cluster_cut_ksz.py). In a job (reads up to 9 M random rows per sample), from desi/spec_Y3/:
+#   python -u make_tsz_cluster_selections.py -p configs/tsz/selections_noclusters.yaml [--dry-run]
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  summary_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_tail/clusters'
+
+clusters: # make_tsz_cluster_catalog.py (Unit I): ACT DR5 v1.1, all 4,195 rows (the release's cut, SNR >= 4)
+  sidecar: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/catalogues/clusters_act_dr5/ACTDR5_clusters/catalog_full_actdr5.txt.clusters.csv'
+
+cluster_sets: # strict lower thresholds; column null = every row
+  all: {column: null}
+  snr5: {column: 'fixed_SNR', min: 5.} # SNR at the 2.4' reference scale > 5: Hilton et al. 2021's completeness cut
+
+radii_arcmin: [5., 10.]
+dz: [0.1] # also restricted to clusters with z within the sample's range +- dz (closer to a simulation box)
+
+data:
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+
+positions: ['data', 'random-s1', 'random-s2']
+
+# the catalogue of each selection: from this filtering file's meta (the tapered fiducial y map of the more-randoms runs)
+reference_filtering: '{tsz_root}/spec_Y3_DSigma_lensing/nilc-fid-cb1.6-t8400-11400/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/DSigma_lensing_filtering.npz'
+
+samples: # z_range: min and max redshift of the catalogue (read 2026-11-22), for the dz variant and the mass table
+  LRG_z1: {cat: 'DESIY3_LRG_z1', z_range: [0.40, 0.60]}
+  LRG_z2: {cat: 'DESIY3_LRG_z2', z_range: [0.60, 0.80]}
+  LRG_z3: {cat: 'DESIY3_LRG_z3', z_range: [0.80, 0.95]}
+  LRG_z4: {cat: 'DESIY3_LRG_z4', z_range: [0.95, 1.10]}
+  BGS: {cat: 'DESIY3_BGS', z_range: [0.01, 0.50]}
+
+mass_columns: ['M500cCal', 'M500c', 'M500cUncorr']

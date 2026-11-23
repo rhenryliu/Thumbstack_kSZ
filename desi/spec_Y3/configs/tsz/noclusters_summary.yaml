@@ -1,0 +1,23 @@
+# Mass-tail test ("Unit N"), data side: tables and figure of tSZ and kSZ kept/all far from ACT DR5 clusters
+# (tsz_cluster_cut_summary.py), after make_tsz_cluster_selections.py, noclusters_stack_*.yaml and tsz_cluster_cut_ksz.py.
+#   python -u tsz_cluster_cut_summary.py -p configs/tsz/noclusters_summary.yaml
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_tail/clusters'
+  figure_copy_dir: '/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/{ym}/{md}/' # git-ignored there
+inputs:
+  selection_summary: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_tail/clusters/selection_summary.csv'
+  ksz_table: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_tail/clusters/ksz/ksz_noclusters.csv'
+stack_dir: '{tsz_root}/mass_tail/clusters/stacks/noclusters_{sample}_DSigma_lensing'
+maps: ['nilc-fid-cb1.6-t8400-11400', 'nilc-cib_b1.6_T24.0-cb1.6-t8400-11400',
+       'sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400', 'sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400',
+       'sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400'] # the first is the one in the side-by-side table
+selections: ['nocl-all-r5', 'nocl-all-dz0.1-r5', 'nocl-all-r10', 'nocl-all-dz0.1-r10',
+             'nocl-snr5-r5', 'nocl-snr5-dz0.1-r5', 'nocl-snr5-r10', 'nocl-snr5-dz0.1-r10']
+r_min: 2.875
+samples:
+  LRG_z1: {cat: DESIY3_LRG_z1}
+  LRG_z2: {cat: DESIY3_LRG_z2}
+  LRG_z3: {cat: DESIY3_LRG_z3}
+  LRG_z4: {cat: DESIY3_LRG_z4}
+  BGS: {cat: DESIY3_BGS}

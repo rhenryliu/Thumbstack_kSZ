@@ -1,0 +1,85 @@
+# tsz_mass_tail.py, step A of the mass-tail test: data over simulation of y and of tau in the stellar-mass thirds
+# (and the full samples), the temperature per third on both sides, the top/bottom ratio of ratios, and a check that
+# the thirds mean the same thing on both sides. The v2 filter (DSigma_lensing), R0 >= 2.875' (outer6). Provisional.
+#   python tsz_mass_tail.py -p configs/tsz/mass_tail_thirds.yaml [--dry-run] [--samples LRG_z1 ...]   (desi/spec_Y3/, rhliu_tSZ)
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_tail/thirds
+  figure_copy_dir: auto    # {figure_copy_root}/YYYY-MM/MM-DD of the run date (git-ignored there)
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures
+data:
+  # the data side as tsz_ksz_ratio_sims.py: tSZ and kSZ per third, covariances, conversion, the 120-fit check
+  config: configs/tsz/ksz_ratio_more_randoms.yaml   # relative to desi/spec_Y3/
+  zero_v: subset_mean        # the thirds' mean-velocity convention (each third's own mean vR removed)
+  range: outer6              # R0 >= 2.875' (a range of the data config)
+  # the random stack every third's y subtracts (profile_b = d_third - r_full): its jackknife covariance is the
+  # shared term of the top/bottom ratio
+  random_stack: '{tsz_root}/stacks/more_randoms_{sample}_DSigma_lensing/{cat}_random-s1+s2_none.npz'
+  # the lensing mass-bin statistics of the same thirds (read only; where they exist)
+  mass_stats:
+    LRG_z1: /pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_dropneg/mass_bins/mbin{b}of3/mass_stats_LRG_bin1.yaml
+    BGS: /pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1/mass_bins/mbin{b}of3/mass_stats_BGS_bin0.yaml
+  # where each catalogue's LOGMSTAR comes from (catalogue/prepare_catalogue_yaml.py: the mass_cat LOGM mapped by
+  # TARGETID, 0 where there is none)
+  mstar_source:
+    LRG: 'LOGM of /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/dr9_extended_lrg_pzbins.fits (catalogue/configs/prepare_cat_LRG_zeroV.yaml mass_cat)'
+    BGS: 'CIGALE (the BGS_CIGALE catalogues; catalogue/configs/prepare_cat_BGS_cigale.yaml)'
+sims:
+  sample_target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+  labels:
+    LRG_z1: [TNG300-1_67, Illustris-1_103, FLAMINGO_L1_m9_67, FLAMINGO_fgas-8sigma_67, FLAMINGO_Jet_fgas-4sigma_67]
+    BGS: [TNG300-1_80, Illustris-1_116, FLAMINGO_L1_m9_71, FLAMINGO_fgas-8sigma_71, FLAMINGO_Jet_fgas-4sigma_71]
+    LRG_z2: [TNG300-1_57, FLAMINGO_L1_m9_62, FLAMINGO_fgas-8sigma_62, FLAMINGO_Jet_fgas-4sigma_62]
+    LRG_z34: [TNG300-1_50, FLAMINGO_L1_m9_57, FLAMINGO_fgas-8sigma_57, FLAMINGO_Jet_fgas-4sigma_57]
+  beam: beam1.6
+  boot_n_phi: 801
+  # simulation file sets, each with the variants compared per data sample (a sample never reads another sample's
+  # calibrated variant). A set or file that is missing is skipped and listed in missing.md: further sets (e.g. the
+  # thirds calibrated on the lensing mass bins, $TSZ/sims/tail/) are added here when they exist.
+  sets:
+    - name: lensfit
+      root: '{tsz_root}/sims/stacks_lensfit'
+      file: '{root}/{target}/{sim_label}.npz'
+      # the data-like tau comes from the same stacks with the velocity estimators; its y, tau, n_halo, R_arcmin and
+      # names must equal this set's, else its tau sources are skipped for that file (listed)
+      companion: '{tsz_root}/sims/stacks_vel/{target}/{sim_label}.npz'
+      variants:
+        LRG_z1: [sham, sham_thirds_scatter0.2, sham_scatter0.2, lensfit, lensfit_comoving]
+        LRG_z2: [sham, sham_thirds_scatter0.2, sham_scatter0.2, lensfit, lensfit_comoving]
+        BGS: [sham, sham_thirds_scatter0.2, sham_scatter0.2, lensfit, lensfit_comoving]
+        LRG_z3: [sham, sham_thirds_scatter0.2, sham_scatter0.2, lensfit_LRG_z3, lensfit_comoving_LRG_z3]
+        LRG_z4: [sham, sham_thirds_scatter0.2, sham_scatter0.2, lensfit_LRG_z4, lensfit_comoving_LRG_z4]
+    - name: tail          # the thirds calibrated on the lensing mass bins (not produced yet)
+      root: '{tsz_root}/sims/tail'
+      file: '{root}/{target}/{sim_label}.npz'
+      variants: {}        # filled in when the files exist
+  # the simulation tau (tsz_ksz_ratio_sims.tau_source_specs): the direct stack, the kSZ estimator with each halo's own
+  # velocity at the data's 300 km/s, and the data-like tau (reconstructed velocities, the paper's conversion) with
+  # the reconstruction on tracers at the paper density or at the calibrated density. Which one is like for like is
+  # not settled here: all are carried (docs/tsz_ksz_velocity_results.md).
+  tau_sources:
+    - tau
+    - tau_ksz_v300
+    - {name: datalike_recon_paper, array: tau_datalike_recon_paper, scale: none,
+       description: 'what the data pipeline would report, reconstruction on tracers at the paper density'}
+    - {name: datalike_recon_cal, array: tau_datalike_recon_cal, scale: none,
+       description: 'what the data pipeline would report, reconstruction on tracers at the calibrated density'}
+  # what each variant's thirds are (docs/tsz_sims_results.md, docs/tsz_sims_calibrated_results.md)
+  variant_definitions:
+    sham: 'subhaloes abundance-matched by true stellar mass at the paper density (5e-4 LRG, 1e-3 BGS h^3 cMpc^-3, parent mass < 5e14 Msun/h); thirds by true M*'
+    sham_thirds_scatter0.2: 'the sham sample; thirds by M* with 0.2 dex lognormal scatter'
+    sham_scatter0.2: '0.2 dex scatter on M* before the abundance matching; thirds by the scattered M*'
+    lensfit: 'abundance-matched at the density fitted to the lensing v2.1 (angular annuli); thirds by true M* of that sample'
+    lensfit_comoving: 'as lensfit, the density fitted on the comoving annuli'
+    lensfit_LRG_z3: 'as lensfit, LRG bin 3 fit'
+    lensfit_LRG_z4: 'as lensfit, LRG bin 4 fit (not calibrated: empty)'
+    lensfit_comoving_LRG_z3: 'as lensfit_comoving, LRG bin 3 fit'
+    lensfit_comoving_LRG_z4: 'as lensfit_comoving, LRG bin 4 fit'
+flag: {n_sigma: 2., rel: 0.2}   # GLS amplitude against the sum ratio (tsz_planck_dust_sims.disagreement_flag)
+reproduce:
+  # the full-sample GLS amplitudes must equal the committed comparison (same functions); .6g strings compared
+  comparison_csv: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/ksz_ratio/sims_lensfit/ksz_ratio_sims_lensfit_comparison.csv
+figures:
+  map: nilc-fid
+  tau_source: tau
+  sims: [FLAMINGO_L1_m9, FLAMINGO_fgas-8sigma, FLAMINGO_Jet_fgas-4sigma, TNG300-1]   # name prefixes
+  variants: [sham, lensfit]   # 'lensfit' stands for the sample's calibrated variant (lensfit_LRG_z3 for LRG_z3)

@@ -1,0 +1,59 @@
+# Mass-tail test ("Unit N"): tSZ stacks of DESIY3_LRG_z3 far from ACT DR5 clusters, with the v2 filter
+# (DSigma_lensing), on the per-object filtering of the more-randoms runs (no refiltering): the full sample and
+# eight selections nocl-{all,snr5}[-dz0.1]-r{5,10} (make_tsz_cluster_selections.py, configs/tsz/
+# selections_noclusters.yaml), at data and at the union random-s1+s2 (each member with its own selection file),
+# data minus random, and the double differences (data - random)_kept - (data - random)_all with the joint
+# jackknife covariance of the two (cov_jk_joint). Maps: the two y maps at the tapered common beam and the night
+# tapered trio. Generated from stack_more_randoms_LRG_z3.yaml: positions reduced to data and the union (the
+# members are not stacked on their own), the sed, nulling and phase1 blocks dropped (not used here), and
+# n_boot 2,000 instead of 10,000 (the jackknife, 100 patches, is the error quoted; the bootstrap is secondary).
+#   python tsz_stack.py -p configs/tsz/noclusters_stack_LRG_z3.yaml --nproc P
+stack_tag: noclusters_LRG_z3_DSigma_lensing
+output: {root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI}
+paths: {tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI, filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz',
+  output_dir: '{tsz_root}/mass_tail/clusters/stacks/{stack_tag}', summary_dir: '{tsz_root}/mass_tail/clusters/summary/{stack_tag}',
+  selection_template: '{tsz_root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz'}
+data:
+  filterType: DSigma_lensing
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names: [DESIY3_LRG_z3]
+  positions: [data, random-s1+s2]
+  unions:
+    random-s1+s2: [random-s1, random-s2]
+  differences:
+  - [data, random-s1+s2]
+  catalogue: {data: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt',
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt', random-s2: '{tsz_root}/catalogues/random-s2/{cat_name}/catalog_{field}_{filter_cut}.txt'}
+  catalogue_columns: {ra: 0, dec: 1, z: 2, mvir: 20}
+maps:
+- {tag: nilc-fid-cb1.6-t8400-11400, route: N, unit: y}
+- {tag: nilc-cib_b1.6_T24.0-cb1.6-t8400-11400, route: N, unit: y}
+- {tag: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400, route: S, unit: uK, band: f090}
+- {tag: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400, route: S, unit: uK, band: f150}
+- {tag: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400, route: S, unit: uK, band: f220}
+selection:
+  mvir_range: [0.0, .inf]
+  z_range: [0.0, 100.0]
+  outlier: [none]
+  multi_map: [per_map]
+  drop_nonfinite: true
+  extra: [null, nocl-all-r5, nocl-all-dz0.1-r5, nocl-all-r10, nocl-all-dz0.1-r10, nocl-snr5-r5, nocl-snr5-dz0.1-r5, nocl-snr5-r10,
+    nocl-snr5-dz0.1-r10]
+  differences:
+  - [null, nocl-all-r5]
+  - [null, nocl-all-dz0.1-r5]
+  - [null, nocl-all-r10]
+  - [null, nocl-all-dz0.1-r10]
+  - [null, nocl-snr5-r5]
+  - [null, nocl-snr5-dz0.1-r5]
+  - [null, nocl-snr5-r10]
+  - [null, nocl-snr5-dz0.1-r10]
+errors:
+  n_boot: 2000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife: {enabled: true, method: kmeans, n_patch: 100, seed: 1, n_iter: 50, n_sample: 200000}

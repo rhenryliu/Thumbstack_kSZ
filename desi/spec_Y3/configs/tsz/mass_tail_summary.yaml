@@ -1,0 +1,43 @@
+# tsz_mass_tail_summary.py: the final comparison of the mass-tail test. The data's y and tau sums against the simulated
+# sample variants of SimulationStacker-tsz scripts/tsz/tail_test.py ($TSZ/sims/tail/, read only), each recalibrated on
+# the lensing: which variants still fit the lensing and the data's tau, and how low their y goes. The v2 filter
+# (DSigma_lensing), R0 >= 2.875'. Provisional.
+#   python tsz_mass_tail_summary.py -p configs/tsz/mass_tail_summary.yaml [--samples ...] [--no-figures] [--dry-run]
+#   (from desi/spec_Y3/, rhliu_tSZ; login node)
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_tail/summary
+  figure_copy_dir: auto
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures
+data:
+  config: configs/tsz/ksz_ratio_more_randoms.yaml   # loaders, covariances and conversion (relative to desi/spec_Y3/)
+  zero_v: subset_mean       # the thirds' mean-velocity convention
+  range: outer6             # R0 >= 2.875' (the tail stacks' sum_mask_R0_min must equal its r_min)
+  # the y maps: the two at the 1.6' beam (the simulations' beam) and the two tapered ones (cb1.6-t8400-11400,
+  # effective FWHM 1.88', docs/STATUS.md): all four carried, the headline on headline.map
+  maps: [nilc-fid, nilc-cib_b1.6_T24.0, nilc-fid-cb1.6-t8400-11400, nilc-cib_b1.6_T24.0-cb1.6-t8400-11400]
+  clusters_summary: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_tail/clusters/noclusters_summary.csv
+sims:
+  sample_target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+  labels:
+    LRG_z1: [FLAMINGO_L1_m9_67, FLAMINGO_fgas-8sigma_67, FLAMINGO_Jet_fgas-4sigma_67, TNG300-1_67]
+    LRG_z2: [FLAMINGO_L1_m9_62, FLAMINGO_fgas-8sigma_62, FLAMINGO_Jet_fgas-4sigma_62, TNG300-1_57]
+    LRG_z34: [FLAMINGO_L1_m9_57, FLAMINGO_fgas-8sigma_57, FLAMINGO_Jet_fgas-4sigma_57, TNG300-1_50]
+    BGS: [FLAMINGO_L1_m9_71, FLAMINGO_fgas-8sigma_71, FLAMINGO_Jet_fgas-4sigma_71, TNG300-1_80]
+  stacks: '{tsz_root}/sims/tail/stacks/{target}/{sim_label}.npz'
+  fits_csv: '{tsz_root}/sims/tail/summary/tail_fits.csv'
+  cluster_cut_csv: '{tsz_root}/sims/tail/summary/tail_cluster_cut.csv'
+  shares_csv: '{tsz_root}/sims/tail/summary/tail_shares.csv'
+  tau: tau                  # the direct tau stack (the data-like tau is not in the tail stacks)
+headline:
+  map: nilc-fid
+  also_map: nilc-fid-cb1.6-t8400-11400   # shown beside it
+  fit: lensfit              # the angular-annuli calibration (tail_fits 'primary'); lensfit_comoving in the full table
+  sims: [FLAMINGO_L1_m9, FLAMINGO_fgas-8sigma, FLAMINGO_Jet_fgas-4sigma]   # name prefixes
+  variants: [base, mask_half, mask, mask_x2, centrals, mask_centrals, cap2e14, mask_cap2e14, cap1e14, scatter0.4, sat_x2]
+  # a variant is lensing- and tau-consistent when (1) its fit (headline.fit) is calibrated (tail_fits 'calibrated'),
+  # (2) its chi2 is within 1 of the best member in EVERY family that lists it (tail_fits within_dchi2_1; base is in
+  # all families), and (3) |sum tau_data - sum tau_sim| <= the data's own error on sum tau (tau_within: data), on the
+  # headline map's sample (tau does not depend on the y map)
+  tau_within: data          # 'data' (the data error alone) or 'combined' (data and simulation in quadrature)
+thirds_samples: [LRG_z1, BGS]   # the samples with stellar-mass-bin lensing (per-third calibration)
+flag: {n_sigma: 2., rel: 0.2}
