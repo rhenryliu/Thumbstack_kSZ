@@ -197,6 +197,8 @@ on branch `tsz` in worktrees, never in this checkout:
   decision log is its `docs/tsz_decisions.md`.
 - `/global/u2/r/rhliu/projects/SimulationStacker-tsz` (SimulationStacker, branch `tsz`).
 - Outputs: `/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/`.
+- Reading summary of the whole project (results, figures, paper assessment, next steps; 2026-11-23):
+  `docs/tsz_project_summary.md` in this checkout, figures in `docs/tsz_project_summary_figs/`.
 
 `NOTES/` here is git-ignored; its `decisions.md` is only a pointer now, and `NOTES/tsz/reports/` holds
 the earlier subagent reports and paper texts.
