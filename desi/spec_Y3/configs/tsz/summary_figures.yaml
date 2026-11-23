@@ -1,0 +1,57 @@
+# tsz_summary_figures.py: four overview figures of the tSZ project (data / simulation of y and tau, the temperature,
+# the validation chain, the angular scale) for the project summary, read from existing tables only (read only).
+# The v2 filter (DSigma_lensing) unless a figure says otherwise. Provisional.
+#   python tsz_summary_figures.py -p configs/tsz/summary_figures.yaml
+#   (from desi/spec_Y3/, rhliu_tSZ; login node)
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/summary_figures
+  # a fixed folder (not 'auto'), so a rerun on another day lands in the same place
+  figure_copy_dir: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/2026-11/11-23
+  dpi: 200
+tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+tables:   # relative to tsz_root
+  headline: mass_tail/summary/headline.csv
+  headline_range: mass_tail/summary/headline_range.csv
+  mass_tail_rows: mass_tail/summary/rows.csv
+  data_ratio: ksz_ratio/ksz_ratio_more_randoms.csv
+  data_profiles: ksz_ratio/ksz_ratio_more_randoms_profiles.csv
+  sim_theta: ksz_ratio/sims_lensfit/ksz_ratio_sims_lensfit_sim_theta.csv
+  sim_profiles: ksz_ratio/sims_lensfit/ksz_ratio_sims_lensfit_sim_profiles.csv
+  cluster_check: cluster_check/cluster_check_summary.csv
+  ycheck: sims/ycheck/ycheck_map_catalogue.csv
+  tau_source: ksz_ratio/sims_vel/ksz_ratio_sims_vel_tau_source_over_tau.csv
+  dust_amplitude: planck_dust/amplitude_cap5.csv
+  dust_act_refit: planck_dust/act_refit_amplitude.csv
+  tail_stacks: sims/tail/summary/tail_stacks.csv
+  dust_per_aperture: planck_dust/sims/per_aperture.csv
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]
+maps: [nilc-fid, nilc-cib_b1.6_T24.0]   # fiducial y map and the CIB-deprojected one (beta 1.6, 24 K)
+r0_min: 2.875                            # arcmin: the six outer bins of the v2 filter
+# the simulation sample each data sample is compared with: tail/stacks target and the calibrated (lensfit) variant
+target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+lensfit_variant: {LRG_z1: lensfit, LRG_z2: lensfit, LRG_z3: lensfit_LRG_z3, BGS: lensfit}
+reference_sim: FLAMINGO_L1_m9   # the single simulation of figure C (rows 3, 5, 6) and figure D (snapshot suffix added)
+fig_a:
+  variants: [base, mask, mask_centrals, mask_cap2e14]
+  sims: [FLAMINGO_L1_m9, FLAMINGO_fgas-8sigma, FLAMINGO_Jet_fgas-4sigma]   # also the gap band of figure C
+fig_c:
+  # the y gap: range of headline.csv base y_ratio over these samples and fig_a.sims (fit lensfit, map nilc-fid)
+  gap_samples: [LRG_z1, LRG_z2, LRG_z3]
+  xlim: [0.5, 3.5]
+  tail_samples: [LRG_z1, LRG_z2, LRG_z3]
+  # samples whose variants are taken from headline_range 'consistent_variants'; the others from 'lensing_only_variants'
+  tail_consistent_samples: [LRG_z1]
+  # shown apart, in a lighter row: centrals only and the two 1e14 host caps (FoF and M500c); the variants whose
+  # name starts with 'mask' are left out of row 6 (the mask is row 5)
+  tail_extreme_variants: [centrals, cap1e14, cap_m500c_1e14]
+  mask_variants: [mask_half, mask, mask_x2]
+  # row 4a: act_refit_amplitude.csv (v2 filter, R0 >= 2.875'); BGS in grey outside the bar (its dust fit fails)
+  dust_act_case: fixed best (six-band)
+  dust_act_compare_case: free beta, T_d = 20 K
+  dust_act_samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4]
+  dust_act_light_samples: [BGS]
+  # row 4b: amplitude_cap5.csv (5' CAP, 5-15')
+  dust_cap_fits: [six, six_cmb]
+fig_d:
+  samples: [LRG_z1, LRG_z2, LRG_z3]
+  sources: [six, six_cmb, nilc-fid, nilc-cib_b1.6_T24.0]

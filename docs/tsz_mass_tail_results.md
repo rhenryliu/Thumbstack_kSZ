@@ -7,12 +7,13 @@ of it is provisional.*
 
 ## Summary
 
-The data y is 0.3–0.45 of the simulations' for lensing-calibrated samples, while the optical depth agrees. The
+The data y is 0.3–0.45 of the simulations' for lensing-calibrated samples, while the optical depth agrees for
+LRG bin 1 (0.84–1.13; for bins 3 and 4 it is 0.5–0.85 of the simulations', with errors of 0.16–0.3). The
 stacked y is weighted to massive hosts far more than lensing or τ, so a simulated sample with the right mean mass
 and too heavy a tail would over-predict y alone. Four tests:
 
-1. **The lever exists.** In the simulations half of the stacked y comes from hosts above M500c = 10^13.87 M☉ (LRG
-   bin 1; 10^13.75 and 10^13.63 for bins 2 and 3), against 10^13.30 for τ and 10^13.26 for the lensing. Variants of the
+1. **The lever exists.** In the simulations half of the stacked y comes from hosts above M500c = 10^13.87 M☉/h (LRG
+   bin 1; 10^13.75 and 10^13.63 for bins 2 and 3), against 10^13.30 for τ and 10^13.26 for the lensing (M☉/h). Variants of the
    sample that all fit the lensing equally well (χ² 4.7–7.0 for 5 degrees of freedom) and leave τ within 2% span
    a factor 0.54–1.14 in y.
 2. **It is not enough.** Data over simulation in y (FLAMINGO L1_m9 / fgas−8σ / Jet fgas−4σ):
@@ -75,7 +76,8 @@ and a simulated τ sum within the data's 1σ.
 
 ### 1. Where the simulated signal comes from
 
-Host M500c above which half of the stacked signal arises (FLAMINGO L1_m9, calibrated sample; log10 M☉):
+Host M500c above which half of the stacked signal arises (FLAMINGO L1_m9, calibrated sample; log10 of M☉/h, as the
+signal-share tables store it; h = 0.681, so add 0.17 for M☉):
 
 | Sample | y | τ | lensing | y with the mask |
 |---|---|---|---|---|
