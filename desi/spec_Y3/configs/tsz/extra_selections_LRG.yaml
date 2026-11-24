@@ -1,0 +1,32 @@
+# Percentile stellar-mass bins and dust-proxy splits of the LRG catalogues (make_tsz_extra_selections.py).
+# Run from desi/spec_Y3/. The extract stage reads ~100 GB of FITS columns with 4 processes (about 5 min): run it
+# in an interactive-QOS job, not on a login node; the select stage (about 1 min) is light:
+#   python -u make_tsz_extra_selections.py -p configs/tsz/extra_selections_LRG.yaml --stage extract   # in a job
+#   python -u make_tsz_extra_selections.py -p configs/tsz/extra_selections_LRG.yaml --stage select [--skip-existing]
+# Output: {root}/selections/data/{field}_{filter_cut}/{cat_name}/{mstar-pct*,dust-*}.npz,
+# {root}/selections/summary/extra/, {root}/external/fastspecfit_loa_v2.0_slim/
+base_config: 'configs/tsz/selections_LRG.yaml' # output.root and data (the objects of the existing selections)
+summary_dir: 'selections/summary/extra' # relative to output.root
+
+mass_pct:
+  col: 'LOGMSTAR'
+  drop_zero_mass: true # as the existing thirds: LOGMSTAR <= 0 is no mass and in no bin
+  percentiles: [0, 20, 40, 60, 80, 90, 100]
+  check_thirds: 3 # the run checks these against the existing mstar-bin{i}of3 files
+
+dust:
+  fastspecfit: # DESI DR2 FastSpecFit VAC, loa v2.0: the read-only scratch copy (checksum-verified), never the CFS original
+    files: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/fastspecfit_loa_v2.0/catalogs/fastspec-loa-main-dark-nside1-hp{hp:02d}.fits'
+    healpix: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    checksums: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/fastspecfit_loa_v2.0/catalogs/dark.sha256sum'
+    survey: 'main' # preferred entry for a duplicated TARGETID
+    program: 'dark'
+  slim_dir: 'external/fastspecfit_loa_v2.0_slim' # relative to output.root
+  z_check_tol: 0.001 # a VAC redshift further than this from the catalogue's excludes the object
+  proxies: ['w3w1', 'dn4000', 'dn4000model'] # make_tsz_extra_selections.PROXIES
+  cells: # matching: LOGMSTAR slices, then equal-count redshift slices inside each; one set per entry, its tag
+    # enters the names (dust-{proxy}[-{tag}]-q{k}of{n}); an empty tag keeps the plain names
+    - {n_mass: 10, n_z: 5, tag: ''} # deciles: a cross-check (residual 0.01-0.04 dex in mean LOGMSTAR)
+    - {n_mass: 40, n_z: 5, tag: 'm40'} # the primary set (coordinator, 2026-11-23)
+  n_groups: [2, 4]
+  prefix: 'dust-'

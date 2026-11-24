@@ -1,0 +1,12 @@
+# Percentile stellar-mass bins of the BGS (CIGALE) catalogue (make_tsz_extra_selections.py). No dust-proxy
+# splits: the BGS intermediate CSV has no TARGETID, so it cannot be matched to FastSpecFit.
+# Run from desi/spec_Y3/ on a login node:
+#   python -u make_tsz_extra_selections.py -p configs/tsz/extra_selections_BGS.yaml --stage select --only mass
+base_config: 'configs/tsz/selections_BGS.yaml'
+summary_dir: 'selections/summary/extra'
+
+mass_pct:
+  col: 'LOGMSTAR'
+  drop_zero_mass: true
+  percentiles: [0, 20, 40, 60, 80, 90, 100]
+  check_thirds: 3
