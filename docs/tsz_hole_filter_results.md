@@ -35,7 +35,7 @@ interpretations are marked "provisional reading" and are the session's, not esta
    Data over FLAMINGO L1_m9 `lensfit`: 0.140 → 0.309 → 0.306 on the fiducial map, 0.147 → 0.236 → 0.243 on the
    CIB-deprojected map, τ 0.82 → 0.87 → 0.90; but `lensfit` is not lensing-consistent for BGS, and over the
    lensing-consistent variants of three FLAMINGO runs the 1.96′ value spans 0.37–1.16 (L1_m9: 0.52–0.89).
-6. **Not done:** the central-hole CAP at 5–15′ (filtering running), the NVSS-clean selection in the simulations, the
+6. **Not done:** the central-hole CAP at 5–15′ (done since: `docs/tsz_wide_hole_results.md`), the NVSS-clean selection in the simulations, the
    hole-filter τ under other velocity zeroings. Provisional reading (section 7): for the LRGs part of the deficit sits
    inside 2′ and affects y but not τ, as a foreground at the galaxy would; a deficit of about a factor 2 remains outside
    the hole, where a point-like central source cannot reach. For BGS a negative central component on the fiducial y
@@ -835,7 +835,7 @@ and data over simulation would rise to the value set by the gas alone, the same 
 
 | Item | State | Rows to be filled |
 |---|---|---|
-| The central-hole CAP at 5–15′ (wide apertures at ACT resolution with a hole, U45) | code committed (`06e64fb`, `c80bb71`; SimulationStacker `34e8d8f`); filtering running at the time of writing (job 61912643, `tsz-wh-a1`, interactive); nothing quoted here | – |
+| The central-hole CAP at 5–15′ (wide apertures at ACT resolution with a hole, U45) | done after this document was written (2026-11-24): `docs/tsz_wide_hole_results.md` | – |
 | NVSS-clean selection in the simulations; its kSZ | not available | 5 rows each in `missing.md` (LRG 1–4, BGS) |
 | BGS hole-filter τ under other velocity zeroings | not computed (the zeroing run covers the v2 filter only) | – |
 | BGS three-band y | `L1six` fails (χ² 87/9, 92/7), `L1free` at the β grid bound; no refit | – |
