@@ -11,6 +11,54 @@ comparison with simulations at 5′ (2026-11-22), and the mass-tail test of the 
 complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
+## Follow-up work in progress (started 2026-11-23, delegated; decisions U34–U45, S66–S68)
+
+**Read this block first when resuming.** Three plans approved by the user after the advisor's comments (a negative
+CIB/dust residual is degenerate with a tSZ deficit; smoothing spreads the central CIB into every aperture):
+
+1. **Central-hole v2 filter (`DSigma_lensing_hole`)**: ΔΣ_h(R) = Σ̄(r_h < r < R) − Σ(R) averaged over the lensing
+   bins, hole at bin edge 2 (1.96′, primary) and 3 (2.59′, strict); tSZ (data, `random-s1`, `random-s2`; `nilc-fid`,
+   `nilc-cib_b1.6_T24.0`, the night tapered trio) and kSZ (hILC, data positions) for LRG bins 1–4 and BGS; the same
+   filter on the simulations; the lensing keeps the v2 filter (U38).
+2. **Mass-differential test**: data_k = α sim_k − c across six stellar-mass bins (percentiles 0–20–40–60–80–90–100),
+   joint covariances, each y map and band, τ, lensing, each simulated sample variant (HOD included, U43).
+3. **Further checks**: wide apertures at ACT resolution with a central hole (ring-ring CAP); Planck only for the
+   dust spectrum; the dust split (W3/W1, Dn4000; DR2 FastSpecFit copied to scratch); the NVSS cut inside the hole
+   stacks; the BGS figure and velocity zeroing; the summary revised in two passes.
+
+Rules for this work: delegated, commits by the orchestrator after a code-reviewer pass per unit, without waiting
+for the user; the zero-diff rule is lifted for filter types in `thumbstack.py` on `tsz` (U37, S67); one interactive
+node, allocations under 1 h 50; Opus subagents write and test the code.
+
+| Unit | State | Where |
+|---|---|---|
+| Hole-filter weights | committed `8947ed4` | `dsigma_lensing_hole.py`, `tests/test_dsigma_lensing_hole.py` |
+| Mass-differential quick fit (thirds) | committed `8d87280`; ran | `desi/spec_Y3/tsz_mass_differential.py`; `$TSZ/mass_differential/quick/` |
+| Offline kSZ for the hole filters | committed `33a4729`; production checks pass for LRG 1–4 and BGS | `desi/spec_Y3/tsz_hole_ksz.py`, `configs/tsz/hole_ksz_{LRG,BGS}.yaml`; `$TSZ/hole/ksz/` |
+| Filter type in `thumbstack.py`, driver, offline stack, configs, launcher | written, in review, smoke job running | `thumbstack.py`, `make_tsz_stacks_yaml.py`, `tsz_stack.py`, `configs/tsz/hole_*.yaml`, `more_randoms_hole_*.yaml`, `hole_stack_*.yaml`, `slurm/tsz_hole_filter.sh` (stages `smoke pilot lrg234 lrg234-s2a lrg234-s2b bgs-data bgs-s1 bgs-s2a bgs-s2b bgs-s2c`), `checks/tsz_hole_smoke_check.py` |
+| Six mass bins and dust-proxy selections | written and run, in review | `desi/spec_Y3/make_tsz_extra_selections.py`; selections `mstar-pct*`, `dust-{w3w1,dn4000,dn4000model}[-m40]-q*`; `$TSZ/selections/summary/extra/`, `$TSZ/external/fastspecfit_loa_v2.0_slim/` |
+| SimulationStacker: hole filter | committed `2a7b8f8` (SimulationStacker `tsz`) | `src/filters.py`, `src/stacker.py` |
+| SimulationStacker: HOD variant, per-halo restack with three filters, summary | being written | `scripts/tsz/hole_restack.py` (planned), outputs `$TSZ/sims/hole/` |
+| Summary revision, first pass | committed `439aa00` on `main` | `docs/tsz_project_summary.md` (main checkout) |
+| Not started | | data stacks and comparison with the hole filters; six-bin tSZ/kSZ/lensing stacks with joint covariance; the full mass-differential fit; wide apertures with a hole; Planck-only dust spectrum; BGS zeroing and the figure fix; results docs |
+
+Jobs of this work: 61892481 (xfer: FastSpecFit dark-time files copied to
+`/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/fastspecfit_loa_v2.0/catalogs/`, 96 GB, checksums OK, read-only),
+61895488 (interactive: smoke test of the hole filtering, 20,000 objects, outputs `$TSZ/hole_smoke/`).
+
+Findings so far (provisional): the mass-independent offset of LRG bin 1 is reproduced (α 0.81–0.95, c 0.95–1.15 of
+the full-sample y; `$TSZ/mass_differential/quick/`), flat with radius beyond 2.9′ on both y maps, and not caused by
+the shared random correction (4% of c); ThumbStack's bilinear stamp interpolation raises the hole filter's response
+to compact profiles (point-source leak past the 1.96′ hole about 2.2% at a 1.6′ beam, not 1.6%); the kSZ patch
+jackknife gives errors 1.1–1.3 times the production bootstrap; the velocity-shuffle mean is not null for the
+stellar-mass thirds. HOD parameters (Yuan et al. 2024) read from the paper: the arXiv and MNRAS tables differ in σ
+by about √2 in the w_p-fitted columns (MNRAS values used, arXiv ones carried).
+
+Moved to trash by this work: the unprefixed quick-fit figures (10 files in the main checkout's
+`desi/figures/2026-11/11-23/` to `~/trash/projects/repos/ThumbStack_kSZ/desi/figures/2026-11/11-23/`, 10 in
+`$TSZ/mass_differential/quick/figures/` to `/pscratch/sd/r/rhliu/trash/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_differential/quick/figures/`)
+and five fake-input `check_smoke_*.json` records from `$TSZ/hole/ksz/checks/` to the mirrored scratch trash folder.
+
 ## Scope
 
 Done: Phase 0 (`docs/tsz_pilot_results.md`); decision tests T1–T9 and T15

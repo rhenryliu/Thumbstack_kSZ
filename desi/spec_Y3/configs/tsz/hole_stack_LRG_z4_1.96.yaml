@@ -1,0 +1,152 @@
+# The central-hole v2 filter (DSigma_lensing_hole1.96: hole radius at lensing bin edge 2), DESIY3_LRG_z4: data, the union
+# random-s1+s2 and data minus it, on the five tSZ maps (nilc-fid, nilc-cib_b1.6_T24.0, the night tapered 1.6' trio),
+# from the filtering of configs/tsz/hole{,_random}_LRG.yaml and more_randoms_hole_LRG.yaml. Generated from
+# stack_more_randoms_LRG_z4.yaml: the same selections (full, radio-clean_nvss_r1.0, the stellar-mass thirds at the data end,
+# random-corrected), errors (10,000 bootstraps, 100 k-means jackknife patches) and SED keys; only the valid
+# bins (7 of 9, R0 >= 2.25') are stacked (tsz_stack.py). No point-source nulling:
+# tsz_stack.py refuses it for the central-hole v2 filter. No phase1 section (its maps are not all here).
+#   python tsz_stack.py -p configs/tsz/hole_stack_LRG_z4_1.96.yaml --nproc P
+stack_tag: hole_LRG_z4_DSigma_lensing_hole1.96
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/hole/tsz/{stack_tag}'
+  selection_template: '{tsz_root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz'
+data:
+  filterType: DSigma_lensing_hole1.96
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_LRG_z4
+  positions:
+  - data
+  - random-s1+s2
+  unions:
+    random-s1+s2:
+    - random-s1
+    - random-s2
+  differences:
+  - - data
+    - random-s1+s2
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+    random-s2: '{tsz_root}/catalogues/random-s2/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: nilc-fid
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0
+  route: N
+  unit: y
+- tag: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  multi_map:
+  - per_map
+  drop_nonfinite: true
+  extra:
+  - null
+  - radio-clean_nvss_r1.0
+  - mstar-bin0of3
+  - mstar-bin1of3
+  - mstar-bin2of3
+  positions:
+    mstar-bin0of3:
+    - data
+    mstar-bin1of3:
+    - data
+    mstar-bin2of3:
+    - data
+  differences:
+  - - null
+    - radio-clean_nvss_r1.0
+  - - null
+    - mstar-bin0of3
+  - - null
+    - mstar-bin1of3
+  - - null
+    - mstar-bin2of3
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_patch: 100
+    seed: 1
+    n_iter: 50
+    n_sample: 200000
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  coefficient_sets:
+  - nominal
+  - nilc_nominal
+  - passband
+  nominal_ghz:
+    f090: 90.0
+    f150: 150.0
+    f220: 220.0
+  nilc_nominal_ghz:
+    f090: 93.0
+    f150: 148.0
+    f220: 225.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays:
+    f090: pa5
+    f150: pa5
+    f220: pa4
+  passband_convention: rj
+  T_d_grid:
+  - 10.7
+  - 20.0
+  - 24.0
+  covariance: boot
+  hartlap: true
+  level0:
+    r_min: 3.0
+    covariance:
+    - joint
+    - independent
+    beta_grid:
+      start: 0.01
+      stop: 10.0
+      step: 0.01
+  level1:
+    r_min: 0.0
+    beta_grid:
+      start: 0.5
+      stop: 3.5
+      step: 0.01

@@ -84,8 +84,7 @@ def test_zero_hole_is_the_v2_filter():
     W0 = dl.delta_sigma_lensing_weights(half, pix, EDGES)
     W, valid = dh.delta_sigma_lensing_hole_weights(half, pix, EDGES, 0.0)
     assert valid.all() and W.shape == (9, 2 * half + 1, 2 * half + 1)
-    scale = np.abs(W0).max(axis=(1, 2))[:, None, None]
-    assert np.all(np.abs(W - W0) <= 1e-12 * scale)
+    np.testing.assert_array_equal(W, W0)
 
 
 @pytest.mark.parametrize('ih', [2, 3])

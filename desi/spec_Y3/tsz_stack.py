@@ -41,6 +41,15 @@ beam check's .npz or a Gaussian beam), x_i - (p_i / p_k) x_k for i != k (referen
 nulling.ref_bin), and the GLS-marginalised point-source amplitude; linear operations on the stack
 vector, written to *_psnull.npz next to each stack and difference.
 
+The central-hole v2 filter (data.filterType 'DSigma_lensing_hole{r_h}', e.g. 'DSigma_lensing_hole1.96';
+make_tsz_stacks_yaml.py): its bins whose inner edge is inside the hole are undefined, so load_filtering
+checks the file's hole keys against its meta and keeps only the valid bins (a tail of the grid, which
+holds the last aperture, the point-source test's). Every profile, covariance, table and difference is
+then over the valid bins only (RApArcmin their radii, RApEdgesArcmin their edges), and the outputs carry
+r_hole_arcmin, hole_edge_index and valid_bins (of the full grid). Point-source nulling is refused for
+these filters: the responses here are the v2 filter's (`DSigma_lensing`), and the hole leaves only the
+beam's tail beyond r_h, so the nulled combination would divide by a response near zero.
+
 Writes are refused outside output.root (tsz_maps.check_inside); every output path is checked
 before anything is written.
 
@@ -108,10 +117,14 @@ def load_filtering(path: str) -> Dict:
 
     Returns:
         Dict with ``filtmap`` (N, nRAp) float64, ``filtmask`` (N, nRAp), ``RApArcmin`` (nRAp,),
-        ``RApEdgesArcmin`` (nRAp + 1,) or None, ``meta`` (dict, empty if absent) and ``N``.
+        ``RApEdgesArcmin`` (nRAp + 1,) or None, ``meta`` (dict, empty if absent) and ``N``. For the
+        central-hole v2 filter (``DSigma_lensing_hole*``) the arrays are those of the valid bins only
+        (restrict_hole_bins), with ``r_hole_arcmin``, ``hole_edge_index`` and ``valid_bins`` (the
+        full grid's); these three are None for any other filter.
 
     Raises:
-        ValueError: If the shapes are inconsistent, or meta's n_obj differs from the row count.
+        ValueError: If the shapes are inconsistent, or meta's n_obj differs from the row count, or
+            the hole keys are inconsistent (restrict_hole_bins).
     """
     with np.load(path, allow_pickle=False) as f:
         out = {'filtmap': np.asarray(f['filtmap'], dtype=np.float64),
@@ -120,6 +133,7 @@ def load_filtering(path: str) -> Dict:
                'RApEdgesArcmin': np.asarray(f['RApEdgesArcmin'], dtype=np.float64)
                if 'RApEdgesArcmin' in f.files else None,
                'meta': json.loads(str(f['meta'])) if 'meta' in f.files else {}}
+        hole = {k: np.asarray(f[k]) for k in HOLE_KEYS if k in f.files}
     n, nrap = out['filtmap'].shape
     if out['filtmask'].shape != (n, nrap) or out['RApArcmin'].shape != (nrap,):
         raise ValueError(f"[tsz_stack] inconsistent shapes in {path}")
@@ -127,7 +141,57 @@ def load_filtering(path: str) -> Dict:
     if n_meta is not None and int(n_meta) != n:
         raise ValueError(f"[tsz_stack] {n} rows in {path}, meta n_obj = {n_meta}")
     out['N'] = n
+    out.update({k: None for k in HOLE_KEYS})
+    if hole or str(out['meta'].get('filterType', '')).startswith(HOLE_PREFIX):
+        restrict_hole_bins(out, hole, path)
     return out
+
+
+HOLE_PREFIX = 'DSigma_lensing_hole'
+HOLE_KEYS = ('valid_bins', 'r_hole_arcmin', 'hole_edge_index')
+_HOLE_RTOL = 1e-9   # dsigma_lensing_hole: a bin is valid when its inner edge a >= r_hole (1 - 1e-9)
+
+
+def is_hole_filter(filterType) -> bool:
+    """True for the central-hole v2 filter (``DSigma_lensing_hole*``)."""
+    return str(filterType).startswith(HOLE_PREFIX)
+
+
+def restrict_hole_bins(d: Dict, hole: Dict, path: str) -> None:
+    """Keep only the valid bins of a central-hole v2 filter (``DSigma_lensing_hole*``) file, in place.
+
+    Checks that the file has ``valid_bins``, ``r_hole_arcmin``, ``hole_edge_index`` and
+    ``RApEdgesArcmin``, that its meta records the same values and a hole filterType, that the hole
+    radius is the bin edge of that index, that the valid bins are those whose inner edge is not
+    inside the hole (a tail of the grid, so the last aperture is kept), and that every value in the
+    other bins is exactly 0. Then filtmap, filtmask and RApArcmin keep the valid bins, and
+    RApEdgesArcmin their edges.
+
+    Raises:
+        ValueError: On a missing key or any inconsistency above.
+    """
+    meta = d['meta']
+    if not is_hole_filter(meta.get('filterType', '')) or set(hole) != set(HOLE_KEYS) or d['RApEdgesArcmin'] is None:
+        raise ValueError(f"[tsz_stack] {path}: a central-hole v2 filter file needs a DSigma_lensing_hole* "
+                         f"filterType, {HOLE_KEYS} and RApEdgesArcmin")
+    valid = np.asarray(hole['valid_bins'], dtype=bool)
+    r_hole, i_edge = float(hole['r_hole_arcmin']), int(hole['hole_edge_index'])
+    edges = d['RApEdgesArcmin']
+    nrap = len(d['RApArcmin'])
+    if (meta.get('valid_bins') != [bool(v) for v in valid] or meta.get('r_hole_arcmin') != r_hole
+            or meta.get('hole_edge_index') != i_edge):
+        raise ValueError(f"[tsz_stack] {path}: the hole keys differ from the meta's")
+    if valid.shape != (nrap,) or not 0 <= i_edge < nrap or edges[i_edge] != r_hole:
+        raise ValueError(f"[tsz_stack] {path}: hole radius {r_hole} is not bin edge {i_edge} of {edges.tolist()}")
+    if not np.array_equal(valid, edges[:-1] >= r_hole * (1 - _HOLE_RTOL)) or not valid[-1] or \
+            not np.all(valid[np.argmax(valid):]):
+        raise ValueError(f"[tsz_stack] {path}: valid_bins {valid.tolist()} are not the bins outside the hole")
+    if np.any(d['filtmap'][:, ~valid] != 0.):
+        raise ValueError(f"[tsz_stack] {path}: non-zero values in the bins inside the hole")
+    i0 = int(np.argmax(valid))
+    d.update(filtmap=np.ascontiguousarray(d['filtmap'][:, valid]), filtmask=d['filtmask'][:, valid],
+             RApArcmin=d['RApArcmin'][valid], RApEdgesArcmin=edges[i0:], valid_bins=valid,
+             r_hole_arcmin=r_hole, hole_edge_index=i_edge)
 
 
 def load_maps(paths: Sequence[str], maps_cfg: Optional[Sequence[Dict]] = None,
@@ -173,11 +237,15 @@ def load_maps(paths: Sequence[str], maps_cfg: Optional[Sequence[Dict]] = None,
                              "the maps are not row aligned")
         elif not np.array_equal(d['RApArcmin'], ref['RApArcmin']):
             raise ValueError(f"[tsz_stack] radii of {path} differ from those of {paths[0]}")
+        elif d['r_hole_arcmin'] != ref['r_hole_arcmin'] or d['hole_edge_index'] != ref['hole_edge_index']:
+            raise ValueError(f"[tsz_stack] hole radius of {path} differs from that of {paths[0]}")
         filtmap.append(d['filtmap'])
         ps.append(np.asarray(d['filtmask'][:, -1], dtype=np.float64))
         metas.append(d['meta'])
-    return {'filtmap': np.stack(filtmap), 'ps': np.stack(ps), 'RApArcmin': ref['RApArcmin'],
-            'RApEdgesArcmin': ref['RApEdgesArcmin'], 'metas': metas, 'N': ref['N']}
+    out = {'filtmap': np.stack(filtmap), 'ps': np.stack(ps), 'RApArcmin': ref['RApArcmin'],
+           'RApEdgesArcmin': ref['RApEdgesArcmin'], 'metas': metas, 'N': ref['N']}
+    out.update({k: ref[k] for k in HOLE_KEYS})
+    return out
 
 
 def load_union(paths_by_member: Dict[str, Sequence[str]], maps_cfg: Optional[Sequence[Dict]] = None,
@@ -208,6 +276,8 @@ def load_union(paths_by_member: Dict[str, Sequence[str]], maps_cfg: Optional[Seq
                 (pm['RApEdgesArcmin'] is None) != (first['RApEdgesArcmin'] is None) or \
                 (pm['RApEdgesArcmin'] is not None and not np.array_equal(pm['RApEdgesArcmin'], first['RApEdgesArcmin'])):
             raise ValueError(f"[tsz_stack] union: radii of {mb} differ from those of {members[0]}")
+        if pm['r_hole_arcmin'] != first['r_hole_arcmin'] or pm['hole_edge_index'] != first['hole_edge_index']:
+            raise ValueError(f"[tsz_stack] union: hole radius of {mb} differs from that of {members[0]}")
     check_union_maps({mb: parts[mb]['metas'] for mb in members})
     check_union_disjoint({mb: parts[mb]['metas'][0] for mb in members})
     out = {'filtmap': np.concatenate([parts[mb]['filtmap'] for mb in members], axis=1),
@@ -216,6 +286,7 @@ def load_union(paths_by_member: Dict[str, Sequence[str]], maps_cfg: Optional[Seq
            'metas': first['metas'], 'N': int(sum(parts[mb]['N'] for mb in members)), 'members': members,
            'member_n': [int(parts[mb]['N']) for mb in members],
            'member_metas': {mb: parts[mb]['metas'] for mb in members}}
+    out.update({k: first[k] for k in HOLE_KEYS})
     return out
 
 
@@ -1269,7 +1340,21 @@ def _error_arrays(profile, cov_b, cov_j, n_boot, n_patch, nrap):
     return arr
 
 
-def _write_result(paths, arrays, radii, tags, meta, root):
+def hole_outputs(m: Dict) -> Tuple[Dict, Dict]:
+    """The arrays and meta keys of the central-hole v2 filter written with every output ({} for any
+    other filter): r_hole_arcmin, hole_edge_index and valid_bins (of the full grid)."""
+    if m.get('r_hole_arcmin') is None:
+        return {}, {}
+    arrays = {'r_hole_arcmin': np.float64(m['r_hole_arcmin']), 'hole_edge_index': np.int64(m['hole_edge_index']),
+              'valid_bins': np.asarray(m['valid_bins'], dtype=bool)}
+    meta = {'r_hole_arcmin': float(m['r_hole_arcmin']), 'hole_edge_index': int(m['hole_edge_index']),
+            'valid_bins': [bool(v) for v in m['valid_bins']]}
+    return arrays, meta
+
+
+def _write_result(paths, arrays, radii, tags, meta, root, hole=None):
+    if hole and hole[0]:   # the central-hole v2 filter: its radius and valid bins with every output
+        arrays, meta = dict(arrays, **hole[0]), dict(meta, **hole[1])
     nrap = len(radii)
     for k, t in enumerate(tags):
         sl = slice(k * nrap, (k + 1) * nrap)
@@ -1334,6 +1419,10 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
 
     d, sel, err = cfg['data'], cfg.get('selection', {}), cfg.get('errors', {})
     filterType = d['filterType']
+    if is_hole_filter(filterType) and cfg.get('nulling'):
+        raise ValueError(f"[tsz_stack] point-source nulling is not available for the central-hole v2 filter "
+                         f"({filterType}): the configured responses are those of the v2 filter (DSigma_lensing), "
+                         "and the hole leaves only the beam's tail beyond r_h; remove the nulling section")
     nproc = int(nproc if nproc is not None else err.get('nproc', 1))
     n_boot, seed, batch = int(err['n_boot']), int(err['seed']), int(err.get('boot_batch', 8))
     jk_cfg = err.get('jackknife') or {}
@@ -1353,6 +1442,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
     commit = _git_commit()
     jk_samples, profiles, centres, nested = {}, {}, {}, {}
     radii = edges = None
+    hole = None   # (arrays, meta) of the central-hole v2 filter, the same for every positions entry
 
     def write_nulling(nkey, profile, cov_b, cov_j):
         nonlocal responses
@@ -1389,8 +1479,12 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
             m = load_union(res['union_inputs'][key], metas_maps, filterType) if union else \
                 load_maps(res['inputs'][key], metas_maps, filterType)
             n_nonfinite = [int(np.sum(~np.isfinite(fm).all(axis=1))) for fm in m['filtmap']]
+            if hole is not None and (hole[1] != hole_outputs(m)[1] or not np.array_equal(m['RApArcmin'], radii)):
+                raise ValueError(f"[tsz_stack] hole radius or valid bins of {key} differ from those of the "
+                                 "earlier positions")
             radii, nrap = m['RApArcmin'], len(m['RApArcmin'])
             edges = m['RApEdgesArcmin']
+            hole = hole_outputs(m) if is_hole_filter(filterType) else None
             need_cat = do_jk or sel.get('mvir_range') is not None or sel.get('z_range') is not None
             if union:   # every member's catalogue (config template, else its filtering's), concatenated
                 cat_path = [res['union_catalogues'][key][mb] or m['member_metas'][mb][0].get('catalogue_file')
@@ -1516,7 +1610,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                     if union:
                         meta['union'] = {'members': m['members'], 'member_rows': m['member_n'],
                                          'member_input_meta': m['member_metas']}
-                    _write_result(res['outputs'][skey], arrays, radii, tags, meta, root)
+                    _write_result(res['outputs'][skey], arrays, radii, tags, meta, root, hole)
                     write_nulling(('outputs',) + skey, profile, cov_b, cov_j)
                     print(f"[tsz_stack] {cat_name}/{pos}/{sel_label(s)}/{lab}: counts "
                           f"{counts_all[sl].astype(int).tolist()}, bootstrap {n_boot} x {X.shape} in "
@@ -1557,7 +1651,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                                           'nested samples covary as they should; *_joint is the '
                                           'covariance of (a, b) stacked',
                             'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'}
-                    _write_result(out, arrays, radii, tags, meta, root)
+                    _write_result(out, arrays, radii, tags, meta, root, hole)
                     write_nulling(('sel_differences', c_, p_, a, bsel, l_), diff, cov_b, cov_j)
                     print(f"[tsz_stack] {cat_name}/{pos} {sel_label(bsel)} - {sel_label(a)} / {lab}: chi2 boot "
                           f"{np.round(arrays['chi2_boot'], 2).tolist()}"
@@ -1593,7 +1687,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                                'jk': 'jackknife of the difference on shared patches; the reference '
                                      'for the null (both catalogues share the map noise)'},
                 'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'}
-        _write_result(out, arrays, radii, tags, meta, root)
+        _write_result(out, arrays, radii, tags, meta, root, hole)
         write_nulling(('differences', cat_name, pa, pb, s, lab), diff, cov_b, cov_j)
         print(f"[tsz_stack] {cat_name} {pa} - {pb} / {sel_label(s)} / {lab}: chi2 boot "
               f"{np.round(arrays['chi2_boot'], 2).tolist()}"
@@ -1636,7 +1730,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                               'covariances (independent catalogues); jackknife: from the four selections\' '
                               'leave-one-patch-out samples on shared patches (the reference)',
                 'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'}
-        _write_result(out, arrays, radii, tags, meta, root)
+        _write_result(out, arrays, radii, tags, meta, root, hole)
         write_nulling(('dd_differences', cat_name, pa, pb, sa_, sb_, lab), dd, cov_b, cov_j)
         print(f"[tsz_stack] {cat_name} ({pa} - {pb}) {sel_label(sb_)} - {sel_label(sa_)} / {lab}: chi2 jk "
               f"{np.round(arrays['chi2_jk'], 2).tolist() if 'chi2_jk' in arrays else None}")
@@ -1675,7 +1769,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                               'Jackknife: joint leave-one-patch-out samples of the three stacks (the reference); '
                               'bootstrap: nested data covariance plus the random covariance in every block',
                 'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'}
-        _write_result(out, arrays, radii, tags, meta, root)
+        _write_result(out, arrays, radii, tags, meta, root, hole)
     if res['missing']:
         print(f"[tsz_stack] error: inputs missing for {res['missing']}; those stacks and their "
               "differences were not written")

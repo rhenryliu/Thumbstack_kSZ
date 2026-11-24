@@ -14,10 +14,17 @@ Config keys (configs/tsz/*.yaml):
 
 - ``output``: ``root`` (every output lies inside it), ``workdir`` (the cwd while ThumbStack runs:
   it creates ``./figures/thumbstack/{cat_name}/tests``; default ``{root}/thumbstack_cwd``).
-- ``stack``: ``filterType`` (``DSigma_lensing``, ``DSigma`` or ``diskring``), ``nproc``; optional
-  ``rApMinArcmin``, ``rApMaxArcmin``, ``nRAp`` as in make_stacks_yaml.py (all three or none: a run with
+- ``stack``: ``filterType`` (``DSigma_lensing``, ``DSigma``, ``diskring`` or ``DSigma_lensing_hole``), ``nproc``;
+  optional ``rApMinArcmin``, ``rApMaxArcmin``, ``nRAp`` as in make_stacks_yaml.py (all three or none: a run with
   them writes under ``spec_Y3_{filterType}_r{min}-{max}-n{n}/``, tsz_maps.aperture_grid_tag, so it
   cannot overwrite a run on ThumbStack's hard-coded radii).
+  The central-hole v2 filter (``DSigma_lensing_hole``) needs ``holeEdgeIndices`` (bin-edge indices of the
+  hole radii, e.g. [2, 3]; rejected for the other filters) and takes ``alsoStandard`` (smoke tests only:
+  also the v2 filter, ``DSigma_lensing``, in the same pass; refused unless ``output.root`` ends in
+  ``_smoke``, so that it can never write next to the production v2-filter outputs). All the filters are
+  computed in ONE pass over the stamps, each written as its own instance name
+  ``DSigma_lensing_hole{r_h:.2f}`` (r_h in arcmin, e.g. ``DSigma_lensing_hole1.96``) in place of
+  ``{filterType}`` in the paths below (``filter_names``).
 - ``mask``: ``path`` and ``tag``.
 - ``data``: ``cat_type``, ``field``, ``filter_cut``, ``cat_names``, ``cat_dir``, ``cat_fn``,
   ``fig_dir`` (Catalog creates ``{fig_dir}{cat_name}``; must lie inside the output root).
@@ -30,7 +37,10 @@ Output, per map and catalogue: ``{root}/spec_Y3_{filterType}[_{grid}]/{map_tag}/
 {field}_{filter_cut}[_limit{N}]/{cat_name}/{filterType}_filtering.npz`` with ``filtmap`` (N, nRAp)
 float64 in map units (map units x sr for diskring), ``filtmask`` (N, nRAp) float32 (ThumbStack's
 masked-pixel count), ``RApArcmin``, ``RApEdgesArcmin`` (DSigma_lensing), ``filtarea`` (nRAp,)
-[sr] and ``meta`` (a JSON string). Rows are the catalogue rows, in order.
+[sr] and ``meta`` (a JSON string). Rows are the catalogue rows, in order. A central-hole v2 filter
+(``DSigma_lensing_hole*``) file also has ``valid_bins`` (nRAp,) bool (the bins whose inner edge is not
+inside the hole; the others are exactly 0 and must not be used), ``r_hole_arcmin`` and
+``hole_edge_index``, also in ``meta``.
 """
 
 import argparse
@@ -62,9 +72,16 @@ from astropy.io import fits  # noqa: E402
 from universe import UnivMariana  # noqa: E402
 from mass_conversion import MassConversionKravtsov14  # noqa: E402
 from catalog import Catalog  # noqa: E402
-from thumbstack import ThumbStack  # noqa: E402
+from thumbstack import ThumbStack, holeFilterName, isDSigmaLensingFamily, isDSigmaLensingHole, parseHoleFilterName  # noqa: E402
+from dsigma_lensing import bins_from_geomean_monotonic  # noqa: E402
 
-FILTER_TYPES = ('DSigma_lensing', 'DSigma', 'diskring')
+HOLE_FILTER = 'DSigma_lensing_hole'   # the central-hole v2 filter; instance names carry the radius
+FILTER_TYPES = ('DSigma_lensing', 'DSigma', 'diskring', HOLE_FILTER)
+# ThumbStack's hard-coded grid of the DSigma_lensing family (loadAPRadii) when the config sets none
+DEFAULT_GRID = {'rApMinArcmin': 1., 'rApMaxArcmin': 6., 'nRAp': 9}
+# alsoStandard writes the v2 filter's block: only under a root whose name ends in this
+SMOKE_SUFFIX = '_smoke'
+PRODUCTION_ROOT = '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
 UNIT_LATEX = {'y': r'y', 'uK': r'$\mu$K'}
 
 
@@ -83,8 +100,8 @@ def write_npz_atomic(path: str, root: str, **arrays) -> None:
 class TszThumbStack(ThumbStack):
     """ThumbStack whose per-object filtering is stored as one ``.npz`` per filter type.
 
-    Only saveFiltering and loadFiltering differ from ThumbStack; __init__ stores two attributes
-    (the output root and the metadata to write) and calls ThumbStack.__init__. The per-object
+    Only saveFiltering and loadFiltering differ from ThumbStack; __init__ stores the output root,
+    the metadata to write and the per-filter paths, and calls ThumbStack.__init__. The per-object
     values come from the same ``analyzeObject`` pool map as in ThumbStack.saveFiltering.
 
     Args:
@@ -92,18 +109,29 @@ class TszThumbStack(ThumbStack):
             ``output_dir`` and ``name`` by keyword.
         tszOutputRoot: Every file written must lie inside this folder.
         tszMeta: Metadata stored as the JSON string ``meta`` of the ``.npz``.
+        tszFilteringPaths: Optional {filter name: .npz path}, for a pass over several filters
+            (filterTypes a list) whose files go to different folders; a name without an entry is
+            written to ``{output_dir}/{name}/{filter name}_filtering.npz``.
+        tszFilterMeta: Optional {filter name: dict} merged into that filter's meta.
     """
 
-    def __init__(self, *args, tszOutputRoot=None, tszMeta=None, **kwargs):
+    def __init__(self, *args, tszOutputRoot=None, tszMeta=None, tszFilteringPaths=None, tszFilterMeta=None,
+                 **kwargs):
         if tszOutputRoot is None:
             raise ValueError("TszThumbStack needs tszOutputRoot")
         # ThumbStack.__init__ creates {output_dir}/{name} first: check it before anything is made
         tsz_maps.check_inside(os.path.join(kwargs['output_dir'], kwargs['name'], 'x'), tszOutputRoot)
+        for path in (tszFilteringPaths or {}).values():
+            tsz_maps.check_inside(path, tszOutputRoot)
         self.tszOutputRoot = tszOutputRoot
         self.tszMeta = dict(tszMeta or {})
+        self.tszFilteringPaths = dict(tszFilteringPaths or {})
+        self.tszFilterMeta = {k: dict(v) for k, v in (tszFilterMeta or {}).items()}
         super().__init__(*args, **kwargs)
 
     def filteringPath(self, filterType):
+        if str(filterType) in self.tszFilteringPaths:
+            return self.tszFilteringPaths[str(filterType)]
         return os.path.join(self.pathFiltering, f"{filterType}_filtering.npz")
 
     def saveFiltering(self, nProc=1):
@@ -133,18 +161,40 @@ class TszThumbStack(ThumbStack):
             if np.any(area[overlap] != areaRow[None, :]) or np.any(area[~overlap] != 0.):
                 raise ValueError("filtArea differs between objects")
             meta = dict(self.tszMeta)
+            meta.update(self.tszFilterMeta.get(str(filterType), {}))
             meta.update(filterType=str(filterType), n_obj=int(nObj), nRAp=int(self.nRAp),
                         RApArcmin=[float(r) for r in self.RApArcmin],
                         n_nonfinite_rows=int(np.sum(~np.all(np.isfinite(filtMap), axis=1))),
                         n_masked_last_aperture=int(np.sum(np.abs(filtMask[:, -1]) >= 1.)),
                         nproc=int(nProc), elapsed_s=float(elapsed),
                         timestamp=datetime.datetime.utcnow().isoformat() + 'Z')
+            if len(self.filterTypes) > 1:
+                meta['filter_pass'] = [str(f) for f in self.filterTypes]
             arrays = dict(filtmap=filtMap, filtmask=filtMask.astype(np.float32),
                           RApArcmin=np.asarray(self.RApArcmin, dtype=np.float64),
-                          filtarea=areaRow, meta=np.array(json.dumps(meta)))
-            if filterType == 'DSigma_lensing':
+                          filtarea=areaRow)
+            if isDSigmaLensingFamily(filterType):
                 arrays['RApEdgesArcmin'] = np.asarray(self.RApEdgesArcmin, dtype=np.float64)
+            if isDSigmaLensingHole(filterType):
+                # the central-hole v2 filter: which bins are valid, and the hole radius (snapped to the
+                # bin edge by ThumbStack); the bins inside the hole must be exactly 0
+                valid = np.asarray(self.DSigmaLensingHoleValid[filterType], dtype=bool)
+                rHole = float(self.DSigmaLensingHoleRadius[filterType])
+                iEdge = int(self.DSigmaLensingHoleEdgeIndex[filterType])
+                want = self.tszFilterMeta.get(str(filterType), {}).get('hole_edge_index')
+                if want is not None and int(want) != iEdge:
+                    raise ValueError(f"{filterType}: ThumbStack snapped the hole to edge {iEdge}, the plan says {want}")
+                # rows with a non-finite value (0 x a NaN stamp pixel) are left to the stack's non-finite cut
+                finite = np.all(np.isfinite(filtMap), axis=1)
+                if np.any(filtMap[finite][:, ~valid] != 0.):
+                    raise ValueError(f"{filterType}: non-zero values in the bins inside the hole")
+                arrays.update(valid_bins=valid, r_hole_arcmin=np.float64(rHole), hole_edge_index=np.int64(iEdge))
+                meta.update(valid_bins=[bool(v) for v in valid], r_hole_arcmin=rHole, hole_edge_index=iEdge,
+                            RApEdgesArcmin=[float(r) for r in self.RApEdgesArcmin])
+            arrays['meta'] = np.array(json.dumps(meta))
             path = self.filteringPath(filterType)
+            tsz_maps.check_inside(path, self.tszOutputRoot)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             write_npz_atomic(path, self.tszOutputRoot, **arrays)
             print("wrote", path)
         del result
@@ -189,7 +239,7 @@ def check_config(cfg: dict, path: str = '<dict>') -> dict:
 
     Raises:
         ValueError: On a missing section, a relative output root, a workdir or fig_dir outside it,
-            or an unknown filterType.
+            an unknown filterType, or hole keys that do not apply (filter_names).
     """
     for section in ('output', 'stack', 'mask', 'data', 'maps'):
         if section not in cfg:
@@ -209,7 +259,73 @@ def check_config(cfg: dict, path: str = '<dict>') -> dict:
     if cfg['stack'].get('filterType') not in FILTER_TYPES:
         raise ValueError(f"stack.filterType must be one of {FILTER_TYPES}")
     tsz_maps.aperture_grid_tag(cfg['stack'])   # all three grid keys or none
+    filter_names(cfg)                          # the hole keys
     return cfg
+
+
+def smoke_root_ok(root: str, production_root: str = None) -> bool:
+    """Whether a root may take the v2 filter's (DSigma_lensing) block of an alsoStandard pass: its name ends in
+    '_smoke', as given and after resolving links (so a link to the production root is refused), and it does not
+    resolve into a spec_Y3_* folder of the production root, so that v2-filter output can never land in or under
+    a production output folder."""
+    real, prod = os.path.realpath(root), os.path.realpath(production_root or PRODUCTION_ROOT)
+    if not (os.path.basename(root.rstrip('/')).endswith(SMOKE_SUFFIX) and os.path.basename(real).endswith(SMOKE_SUFFIX)):
+        return False
+    rel = os.path.relpath(real, prod)
+    inside = rel != '.' and rel != '..' and not rel.startswith('..' + os.sep)
+    return not (inside and rel.split(os.sep)[0].startswith('spec_Y3_'))
+
+
+def filter_names(cfg: dict) -> list:
+    """The filters of one pass over the stamps, in order: [{'name', 'hole_edge_index', 'r_hole_arcmin'}].
+
+    For ``stack.filterType`` ``DSigma_lensing_hole`` (the central-hole v2 filter): the v2 filter
+    (``DSigma_lensing``) first if ``stack.alsoStandard``, then one ``DSigma_lensing_hole{r:.2f}`` per
+    entry of ``stack.holeEdgeIndices``, r the bin edge of that index on the run's grid (the config's
+    aperture grid, else ThumbStack's hard-coded 1-6' grid with 9 radii, DEFAULT_GRID); the name parses
+    back to the same edge (thumbstack.parseHoleFilterName). Any other filterType: itself, alone.
+
+    Raises:
+        ValueError: If holeEdgeIndices is missing, empty, repeated or out of range for the hole
+            filter, or given for another filter; if alsoStandard is not a bool, is given for another
+            filter, or the output root does not end in '_smoke' (or is the production root).
+    """
+    stack = cfg['stack']
+    ft = stack.get('filterType')
+    if ft != HOLE_FILTER:
+        for key in ('holeEdgeIndices', 'alsoStandard'):
+            if stack.get(key) is not None:
+                raise ValueError(f"stack.{key} is for filterType {HOLE_FILTER} only, not {ft}")
+        return [{'name': ft, 'hole_edge_index': None, 'r_hole_arcmin': None}]
+    idx = stack.get('holeEdgeIndices')
+    if not isinstance(idx, (list, tuple)) or not idx:
+        raise ValueError(f"filterType {HOLE_FILTER} needs stack.holeEdgeIndices, a list of bin-edge indices")
+    if any(isinstance(i, bool) or not isinstance(i, int) for i in idx) or len(set(idx)) != len(idx):
+        raise ValueError(f"stack.holeEdgeIndices must be distinct integers, got {idx}")
+    also = stack.get('alsoStandard', False)
+    if not isinstance(also, bool):
+        raise ValueError(f"stack.alsoStandard must be true or false, got {also!r}")
+    if also:
+        root = cfg['output']['root']
+        if not smoke_root_ok(root):
+            raise ValueError(f"stack.alsoStandard writes the v2 filter (DSigma_lensing) block: it needs its own output "
+                             f"root ending in '{SMOKE_SUFFIX}' (also after resolving links), outside every spec_Y3_* "
+                             f"folder of the production root {PRODUCTION_ROOT}, not {root}")
+    grid = {k: stack.get(k, DEFAULT_GRID[k]) for k in DEFAULT_GRID}
+    radii = np.linspace(float(grid['rApMinArcmin']), float(grid['rApMaxArcmin']), int(grid['nRAp']))
+    edges = bins_from_geomean_monotonic(radii, pick='geom')[0]
+    out = [{'name': 'DSigma_lensing', 'hole_edge_index': None, 'r_hole_arcmin': None}] if also else []
+    for i in idx:
+        if not 0 <= i < len(radii):
+            raise ValueError(f"stack.holeEdgeIndices: {i} is not an inner bin edge (0 to {len(radii) - 1})")
+        name = holeFilterName(edges[i])
+        r, j = parseHoleFilterName(name, edges)
+        if j != i:
+            raise ValueError(f"hole edge {i} ({edges[i]:.4f}') is named {name}, which parses to edge {j}")
+        out.append({'name': name, 'hole_edge_index': int(i), 'r_hole_arcmin': float(r)})
+    if len({f['name'] for f in out}) != len(out):
+        raise ValueError(f"filter names repeat: {[f['name'] for f in out]}")
+    return out
 
 
 def map_configs(cfg: dict) -> list:
@@ -254,13 +370,18 @@ def build_plan(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=No
     positions = tsz_maps.positions_tag(cfg['positions'])
     grid = tsz_maps.aperture_grid_tag(stack)
     randoms = {e['cat_name']: e for e in random_plan(cfg, names)}
+    fnames = filter_names(cfg)
     plan = []
     for m in maps:
-        out_dir = tsz_maps.output_dir(out['root'], stack['filterType'], m['map_tag'], cfg['mask']['tag'],
-                                      positions, field, filter_cut, limit, grid=grid)
+        out_dirs = [tsz_maps.output_dir(out['root'], f['name'], m['map_tag'], cfg['mask']['tag'],
+                                        positions, field, filter_cut, limit, grid=grid) for f in fnames]
         for name in names:
-            entry = dict(m, cat_name=name, positions=positions, out_dir=out_dir, aperture_grid=grid,
-                         output_file=tsz_maps.filtering_path(out_dir, name, stack['filterType']))
+            # one pass over the stamps per (map, catalogue); one output per filter of the pass, the
+            # first also as out_dir / output_file
+            filters = [dict(f, out_dir=d, output_file=tsz_maps.filtering_path(d, name, f['name']))
+                       for f, d in zip(fnames, out_dirs)]
+            entry = dict(m, cat_name=name, positions=positions, out_dir=out_dirs[0], aperture_grid=grid,
+                         output_file=filters[0]['output_file'], filters=filters)
             if positions == 'data':
                 entry.update(cat_dir=data['cat_dir'], catalogue_file=os.path.join(data['cat_dir'], name, cat_fn),
                              random=None)
@@ -279,8 +400,15 @@ def print_plan(cfg: dict, plan: list) -> int:
     print(f"output root: {cfg['output']['root']}")
     print(f"workdir (cwd for ThumbStack's ./figures): {cfg['output']['workdir']}")
     grid = tsz_maps.aperture_grid_tag(cfg['stack'])
+    fnames = filter_names(cfg)
     print(f"aperture grid: {'ThumbStack default radii (no grid tag)' if grid is None else grid}; "
-          f"folder spec_Y3_{cfg['stack']['filterType']}{'' if grid is None else '_' + grid}")
+          f"folder{'s' if len(fnames) > 1 else ''} "
+          + ', '.join(f"spec_Y3_{f['name']}{'' if grid is None else '_' + grid}" for f in fnames))
+    if len(fnames) > 1 or fnames[0]['hole_edge_index'] is not None:
+        print("one pass over the stamps for the filters " + ', '.join(
+            f['name'] + ('' if f['hole_edge_index'] is None else
+                         f" (hole radius {f['r_hole_arcmin']:.6f}' = bin edge {f['hole_edge_index']})")
+            for f in fnames))
     print(f"[{status(cfg['mask']['path'])}] mask {cfg['mask']['tag']}: {cfg['mask']['path']}")
     n_missing += status(cfg['mask']['path']) == 'MISSING'
     seen = set()
@@ -305,10 +433,13 @@ def print_plan(cfg: dict, plan: list) -> int:
         else:
             n_missing += s == 'MISSING'
         print(f"[{s}] catalogue {e['cat_name']}: {e['catalogue_file']}")
+    n_out = 0
     for e in plan:
-        s = 'exists, would be replaced' if os.path.isfile(e['output_file']) else 'new'
-        print(f"[{s}] output {e['map_tag']} {e['cat_name']}: {e['output_file']}")
-    print(f"{len(plan)} filtering runs, {n_missing} missing inputs")
+        for f in e['filters']:
+            s = 'exists, would be replaced' if os.path.isfile(f['output_file']) else 'new'
+            print(f"[{s}] output {e['map_tag']} {e['cat_name']} {f['name']}: {f['output_file']}")
+            n_out += 1
+    print(f"{len(plan)} filtering runs, {n_out} outputs, {n_missing} missing inputs")
     return n_missing
 
 
@@ -369,15 +500,21 @@ def file_stat(path: str) -> dict:
 
 def existing_matches(entry: dict, limit=None) -> bool:
     """True if the output exists and was written for the same map, the same catalogue file (path,
-    size and mtime, so its rows are the catalogue's rows) and the same limit."""
-    if not os.path.isfile(entry['output_file']):
+    size and mtime, so its rows are the catalogue's rows) and the same limit. For a pass over several
+    filters (entry['filters']), True only if every output of the pass exists and matches (a hole
+    output also on its hole edge), so that a pass is never left half done."""
+    outputs = entry.get('filters') or [{'output_file': entry['output_file'], 'hole_edge_index': None}]
+    if not all(os.path.isfile(f['output_file']) for f in outputs):
         return False
-    with np.load(entry['output_file']) as d:
-        meta = json.loads(str(d['meta']))
     st = file_stat(entry['catalogue_file'])
-    return (meta.get('map_path') == entry['map_path'] and meta.get('catalogue_file') == entry['catalogue_file']
-            and meta.get('catalogue_size') == st['size'] and meta.get('catalogue_mtime') == st['mtime']
-            and meta.get('limit') == limit)
+    for f in outputs:
+        with np.load(f['output_file']) as d:
+            meta = json.loads(str(d['meta']))
+        if not (meta.get('map_path') == entry['map_path'] and meta.get('catalogue_file') == entry['catalogue_file']
+                and meta.get('catalogue_size') == st['size'] and meta.get('catalogue_mtime') == st['mtime']
+                and meta.get('limit') == limit and meta.get('hole_edge_index') == f.get('hole_edge_index')):
+            return False
+    return True
 
 
 ##################################################################################
@@ -396,7 +533,8 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
     if dry_run:
         return 1 if n_missing else 0
     for e in plan:
-        tsz_maps.check_inside(e['output_file'], cfg['output']['root'])
+        for f in e['filters']:
+            tsz_maps.check_inside(f['output_file'], cfg['output']['root'])
         if not os.path.isfile(e['catalogue_file']):
             hint = ' (run make_tsz_random_catalog.py first)' if e['random'] is not None else ''
             raise FileNotFoundError(f"no catalogue {e['catalogue_file']}{hint}")
@@ -432,7 +570,8 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
     current_map_path, cmap = None, None
     for e in plan:
         if skip_existing and existing_matches(e, limit):
-            print(f"skip {e['output_file']}: exists for the same map and catalogue")
+            print(f"skip {', '.join(f['output_file'] for f in e['filters'])}: "
+                  "exist for the same map and catalogue")
             continue
         if e['map_path'] != current_map_path:
             cmap = None
@@ -469,12 +608,19 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
                     git_commit=commit, git_dirty=dirty, host=socket.gethostname())
         nu = tsz_maps.map_nu_hz(e['map_cfg'])
         t0 = time.time()
+        if stack['filterType'] == HOLE_FILTER:   # one pass, one file per filter, each in its own folder
+            pass_kw = dict(filterTypes=[f['name'] for f in e['filters']],
+                           tszFilteringPaths={f['name']: f['output_file'] for f in e['filters']},
+                           tszFilterMeta={f['name']: {'hole_edge_index': f['hole_edge_index']}
+                                          for f in e['filters'] if f['hole_edge_index'] is not None})
+        else:
+            pass_kw = dict(filterTypes=stack['filterType'])
         TszThumbStack(u, catalog, cmap, cmask, None, name=e['cat_name'], nameLong=e['cat_name'],
-                      save=True, nProc=nproc, filterTypes=stack['filterType'], doMBins=False,
+                      save=True, nProc=nproc, doMBins=False,
                       doBootstrap=False, doVShuffle=False, doOnlyFiltering=True,
                       cmbNu=nu if nu is not None else 150.e9, cmbUnitLatex=UNIT_LATEX[e['map_unit']],
                       output_dir=e['out_dir'], Obs='tsz', tszOutputRoot=out['root'], tszMeta=meta,
-                      **apRadii)
+                      **pass_kw, **apRadii)
         print(f"filtered {e['cat_name']} ({catalog.nObj} objects) on {e['map_tag']} in "
               f"{(time.time() - t0) / 60.:.2f} min")
     return 0

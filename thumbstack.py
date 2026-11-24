@@ -1,6 +1,64 @@
 from headers import *
 import gc
 from dsigma_lensing import bins_from_geomean_monotonic, delta_sigma_lensing_weights, gaussian_lensing_bin_profile
+from dsigma_lensing_hole import delta_sigma_lensing_hole_weights, gaussian_lensing_hole_bin_profile
+
+# The central-hole v2 filter (`DSigma_lensing_hole`): instance names carry the hole radius in arcmin,
+# e.g. 'DSigma_lensing_hole1.96', which must be one of the lensing bin edges (to HOLE_EDGE_TOL).
+# Hole names are supported for the per-object filtering (through the tSZ driver,
+# desi/spec_Y3/make_tsz_stacks_yaml.py: saveFiltering / loadFiltering / catalogMask) and for stacking
+# through desi/spec_Y3/tsz_stack.py only, not through ThumbStack's own stacking, covariances or plots
+# (computeStackedProfile and after), which would use the bins inside the hole.
+HOLE_PREFIX = 'DSigma_lensing_hole'
+HOLE_EDGE_TOL = 0.005   # [arcmin]
+
+def isDSigmaLensingHole(filterType):
+   '''True for a central-hole v2 filter (`DSigma_lensing_hole`) instance name.'''
+   return isinstance(filterType, (str, np.str_)) and str(filterType).startswith(HOLE_PREFIX)
+
+def isDSigmaLensingFamily(filterType):
+   '''True for the v2 filter (`DSigma_lensing`) and the central-hole v2 filter (`DSigma_lensing_hole*`).'''
+   return filterType == 'DSigma_lensing' or isDSigmaLensingHole(filterType)
+
+def holeFilterName(rHoleArcmin):
+   '''Instance name of the central-hole v2 filter (`DSigma_lensing_hole`) for a hole radius [arcmin].'''
+   return HOLE_PREFIX + f"{float(rHoleArcmin):.2f}"
+
+def parseHoleFilterName(filterType, edgesArcmin):
+   '''Hole radius of a central-hole v2 filter (`DSigma_lensing_hole`) name, snapped to a bin edge.
+
+   Args:
+      filterType: 'DSigma_lensing_hole{r}' with r the hole radius in arcmin.
+      edgesArcmin: The lensing bin edges [arcmin] of the aperture grid.
+
+   Returns:
+      (r_hole, i): the exact edge edgesArcmin[i] [arcmin] within HOLE_EDGE_TOL of r, and its index.
+
+   Raises:
+      ValueError: If the name has no radius, the radius matches no edge or several, or it is the outer
+         edge (no bin would be valid).
+   '''
+   name = str(filterType)
+   if not name.startswith(HOLE_PREFIX):
+      raise ValueError("not a central-hole v2 filter (DSigma_lensing_hole) name: "+repr(name))
+   try:
+      r = float(name[len(HOLE_PREFIX):])
+   except ValueError:
+      raise ValueError("no hole radius [arcmin] in the filter name "+repr(name))
+   if not np.isfinite(r):
+      raise ValueError("no hole radius [arcmin] in the filter name "+repr(name))
+   edges = np.asarray(edgesArcmin, dtype=float)
+   near = np.flatnonzero(np.abs(edges - r) <= HOLE_EDGE_TOL + 1e-12)
+   if len(near) == 0:
+      raise ValueError(f"{name}: hole radius {r} arcmin is not a bin edge (within {HOLE_EDGE_TOL}) of "
+                       f"{np.round(edges, 4).tolist()}")
+   if len(near) > 1:
+      raise ValueError(f"{name}: hole radius {r} arcmin is within {HOLE_EDGE_TOL} of several bin edges "
+                       f"{edges[near].tolist()}")
+   i = int(near[0])
+   if i == len(edges) - 1:
+      raise ValueError(f"{name}: the hole radius is the outer bin edge; no bin would be valid")
+   return float(edges[i]), i
 
 ##################################################################################
 ##################################################################################
@@ -45,7 +103,19 @@ class ThumbStack(object):
       self.use_median = use_median
 
       # aperture photometry filters to implement
-      if filterTypes=='diskring':
+      # A list / tuple / array of DSigma_lensing-family names, or of several names, is a pass over the
+      # stamps with several filters; a one-element sequence of any other name goes through the chain
+      # below exactly as before (where a one-element array of a name matches it, a list does not).
+      isSeq = isinstance(filterTypes, (list, tuple, np.ndarray))
+      if isSeq and (np.size(filterTypes) != 1 or all(isDSigmaLensingFamily(str(f)) for f in np.ravel(filterTypes))):
+         # several filters in one pass over the stamps: the v2 filter (`DSigma_lensing`) and the
+         # central-hole v2 filter (`DSigma_lensing_hole*`) only, which share the grid and bin edges
+         names = [str(f) for f in np.ravel(filterTypes)]
+         if len(names) == 0 or len(set(names)) != len(names) or not all(isDSigmaLensingFamily(f) for f in names):
+            raise ValueError("a list of filterTypes must be distinct DSigma_lensing / DSigma_lensing_hole* "
+                             "names, got "+repr(filterTypes))
+         self.filterTypes = np.array(names)
+      elif filterTypes=='diskring':
          self.filterTypes = np.array(['diskring'])
       elif filterTypes=='DSigma':
          self.filterTypes = np.array(['DSigma'])
@@ -61,6 +131,9 @@ class ThumbStack(object):
          self.filterTypes = np.array(['ring'])
       elif filterTypes=='all':
          self.filterTypes = np.array(['diskring', 'disk', 'ring', 'meanring', 'DSigma', 'upsilon'])
+      elif isDSigmaLensingHole(filterTypes):
+         # the central-hole v2 filter (`DSigma_lensing_hole`), e.g. 'DSigma_lensing_hole1.96'
+         self.filterTypes = np.array([filterTypes])
       else:
          raise ValueError("unknown filterTypes "+repr(filterTypes))
 
@@ -138,8 +211,10 @@ class ThumbStack(object):
       
       # pass the parsed array, so the filter names are matched exactly, not as substrings
       self.loadAPRadii(self.filterTypes, rApMinArcmin=rApMinArcmin, rApMaxArcmin=rApMaxArcmin, nRAp=nRAp)
-      if 'DSigma_lensing' in self.filterTypes:
+      if any(isDSigmaLensingFamily(f) for f in self.filterTypes):
          self.loadDSigmaLensingWeights()
+      if any(isDSigmaLensingHole(f) for f in self.filterTypes):
+         self.loadDSigmaLensingHoleWeights()
       self.loadMMaxBins() # B.H. not using this
       print("loaded mmax")
 
@@ -212,7 +287,8 @@ class ThumbStack(object):
       Args:
          filterTypes: Array of filter names (self.filterTypes); matched exactly.
          rApMinArcmin (float, optional): Smallest radius [arcmin]; overrides the
-            hardcoded evenly spaced grid (diskring, DSigma, DSigma_lensing, upsilon).
+            hardcoded evenly spaced grid (diskring, DSigma, DSigma_lensing,
+            DSigma_lensing_hole*, upsilon).
             None keeps it.
          rApMaxArcmin (float, optional): Largest radius [arcmin]; as above.
          nRAp (int, optional): Number of radii; as above.
@@ -261,7 +337,9 @@ class ThumbStack(object):
          """
          self.RApArcminBins = np.linspace(self.rApMinArcmin, self.rApMaxArcmin, self.nRAp+1)
          self.RApArcmin = 0.5*(self.RApArcminBins[1:]+self.RApArcminBins[:-1])
-      elif 'DSigma' in filterTypes or 'DSigma_lensing' in filterTypes:
+      elif 'DSigma' in filterTypes or 'DSigma_lensing' in filterTypes \
+            or any(isDSigmaLensingHole(f) for f in filterTypes):
+         # the central-hole v2 filter (`DSigma_lensing_hole*`) shares the grid of the v2 filter
          self.nRAp = 9
          self.rApMinArcmin = 1.  #0.1   #1.  # 1.
          self.rApMaxArcmin = 6.  #6.  #6.  # 4.
@@ -303,6 +381,36 @@ class ThumbStack(object):
       self.DSigmaLensingWeights = delta_sigma_lensing_weights((shape[0] - 1) // 2, self.resCutoutArcmin,
                                                               self.RApEdgesArcmin)
       print("- DSigma_lensing bin edges [arcmin]:", self.RApEdgesArcmin)
+
+   def loadDSigmaLensingHoleWeights(self):
+      '''Pixel weights of the central-hole v2 filter (`DSigma_lensing_hole`) on the cutout grid.
+
+      For each 'DSigma_lensing_hole{r}' in filterTypes, the hole radius is snapped to the bin edge
+      within HOLE_EDGE_TOL of r (parseHoleFilterName), and the weights replace the mean inside R of
+      the v2 filter (`DSigma_lensing`) by the mean over r_h < r < R (dsigma_lensing_hole.py). Needs
+      RApEdgesArcmin (loadDSigmaLensingWeights). Sets, keyed by the filter name:
+      DSigmaLensingHoleRadius [arcmin], DSigmaLensingHoleEdgeIndex, DSigmaLensingHoleValid (nRAp,)
+      bool (bins whose inner edge is not inside the hole) and DSigmaLensingHoleWeights (nRAp, ny, nx)
+      [arcmin^-2], zero for the bins that are not valid.
+      '''
+      shape = self.cutoutGeometry().shape
+      if shape[0] != shape[1] or shape[0] % 2 != 1:
+         raise ValueError("DSigma_lensing_hole needs a square cutout with a central pixel, got "+str(shape))
+      self.DSigmaLensingHoleRadius, self.DSigmaLensingHoleEdgeIndex = {}, {}
+      self.DSigmaLensingHoleValid, self.DSigmaLensingHoleWeights = {}, {}
+      for filterType in self.filterTypes:
+         if not isDSigmaLensingHole(filterType):
+            continue
+         rHole, iEdge = parseHoleFilterName(filterType, self.RApEdgesArcmin)
+         if iEdge in self.DSigmaLensingHoleEdgeIndex.values():
+            raise ValueError(f"{filterType}: another name of this pass snaps to the same bin edge {iEdge}")
+         W, valid = delta_sigma_lensing_hole_weights((shape[0] - 1) // 2, self.resCutoutArcmin,
+                                                     self.RApEdgesArcmin, rHole)
+         self.DSigmaLensingHoleRadius[filterType] = rHole
+         self.DSigmaLensingHoleEdgeIndex[filterType] = iEdge
+         self.DSigmaLensingHoleValid[filterType] = valid
+         self.DSigmaLensingHoleWeights[filterType] = W
+         print("- "+str(filterType)+": hole radius [arcmin]", rHole, "(edge", iEdge, "); valid bins", valid)
 
    def cutoutGeometry(self, test=False):
       '''Create enmap for the cutouts to be extracted.
@@ -615,6 +723,8 @@ class ThumbStack(object):
       aperture [arcmin^-2] (loadDSigmaLensingWeights), r0 and r1 the bin edges [rad], and
       filtMap is the lensing-bin mean of DeltaSigma in map units, like 'DSigma'; diskArea is
       then the area within the inner edge r0, not within the aperture radius.
+      The central-hole v2 filter (`DSigma_lensing_hole*`) is applied the same way, with its own
+      weights and the same r0, r1, so filtMask and diskArea are those of the v2 filter.
       """
       # coordinates of the square map in radians
       # zero is at the center of the map
@@ -656,9 +766,11 @@ class ThumbStack(object):
          filterW = inDisk / np.sum(pixArea * inDisk) - inRing / np.sum(pixArea * inRing)
          # The following line makes the filter compensated, uncomment and use if signal is too noisy.
          # filterW -= filterW.mean()  # ensure ∫K dA = 0 numerically
-      elif filterType=='DSigma_lensing':
+      elif isDSigmaLensingFamily(filterType):
+         # the v2 filter (`DSigma_lensing`), or the central-hole v2 filter (`DSigma_lensing_hole*`)
+         # with its own weights (loadDSigmaLensingHoleWeights; zero for the bins inside the hole)
          if weights is None:
-            raise ValueError("DSigma_lensing needs the pixel weights (loadDSigmaLensingWeights)")
+            raise ValueError(str(filterType)+" needs the pixel weights (loadDSigmaLensingWeights)")
          # weights per arcmin^2 -> per sr, so that sum(pixArea * filterW * stampMap) is the
          # pixel-weighted lensing-bin mean in map units; compensated by construction
          filterW = weights / (np.pi / 180. / 60.)**2
@@ -755,9 +867,24 @@ class ThumbStack(object):
          dDeg = dArcmin / 60.
          # extract postage stamp around it
          opos, stampMap, stampMask, stampHit = self.extractStamp(ra, dec, test=test)
-         
-         for iFilterType in range(len(self.filterTypes)):
-            filterType = self.filterTypes[iFilterType]
+
+         # Several DSigma_lensing-family filters in one pass (the v2 filter, `DSigma_lensing`, and the
+         # central-hole v2 filter, `DSigma_lensing_hole*`): they share r0, r1, so the masked-pixel
+         # count and the disk area of the reference filter (DSigma_lensing if requested, through the
+         # unchanged aperturePhotometryFilter) are reused, and the others only contract their weights
+         # with the stamp, with aperturePhotometryFilter's own expressions. A single filter name never
+         # takes this path.
+         familyPass = (len(self.filterTypes) > 1 and all(isDSigmaLensingFamily(f) for f in self.filterTypes)
+                       and not isinstance(stampMap, list) and not test)
+         if familyPass:
+            refType = 'DSigma_lensing' if 'DSigma_lensing' in self.filterTypes else self.filterTypes[0]
+            passOrder = [refType] + [f for f in self.filterTypes if f != refType]
+            pixArea = opos[1,:,:].area() / len(opos[1,:,:].flatten())   # as in aperturePhotometryFilter
+            stampArr = np.asarray(stampMap)
+         else:
+            passOrder = self.filterTypes
+
+         for filterType in passOrder:
 
             # loop over the radii for the AP filter
             for iRAp in range(self.nRAp):
@@ -777,8 +904,9 @@ class ThumbStack(object):
                   r0 = self.RApArcmin[iRAp] / 60. * np.pi/180.
                   # outer ring radius in rad
                   r1 = r0 + dr / 60. * np.pi/180.
-               elif filterType == "DSigma_lensing":
+               elif isDSigmaLensingFamily(filterType):
                   # lensing bin [a, b] around RApArcmin[iRAp]; b bounds the point-source mask
+                  # (the central-hole v2 filter too: masked pixels inside the hole still count)
                   r0 = self.RApEdgesArcmin[iRAp] / 60. * np.pi/180.
                   r1 = self.RApEdgesArcmin[iRAp+1] / 60. * np.pi/180.
                elif filterType == 'upsilon':
@@ -800,8 +928,23 @@ class ThumbStack(object):
                   r1 = 0.25 / 60. * np.pi/180. # 0.5 arcmin
                   filtMap[filterType][iRAp], filtMask[filterType][iRAp], filtHitNoiseStdDev[filterType][iRAp], filtArea[filterType][iRAp] = self.aperturePhotometryFilter(opos, stampMap[iRAp], stampMask, stampHit, r0, r1, filterType=filterType, test=test)
                else:
-                  weights = self.DSigmaLensingWeights[iRAp] if filterType == 'DSigma_lensing' else None
-                  filtMap[filterType][iRAp], filtMask[filterType][iRAp], filtHitNoiseStdDev[filterType][iRAp], filtArea[filterType][iRAp] = self.aperturePhotometryFilter(opos, stampMap, stampMask, stampHit, r0, r1, filterType=filterType, test=test, weights=weights)
+                  if filterType == 'DSigma_lensing':
+                     weights = self.DSigmaLensingWeights[iRAp]
+                  elif isDSigmaLensingHole(filterType):
+                     weights = self.DSigmaLensingHoleWeights[filterType][iRAp]
+                  else:
+                     weights = None
+                  if familyPass and filterType != refType:
+                     # the reference's mask count and area (same r0, r1); aperturePhotometryFilter's
+                     # filtMap and noise expressions for this filter's weights
+                     filterW = weights / (np.pi / 180. / 60.)**2
+                     filtMap[filterType][iRAp] = np.sum(pixArea * filterW * stampArr)
+                     if self.cmbHit is not None:
+                        filtHitNoiseStdDev[filterType][iRAp] = np.sqrt(np.sum((pixArea * filterW)**2 / (1.e-16 + stampHit)))
+                     filtMask[filterType][iRAp] = filtMask[refType][iRAp]
+                     filtArea[filterType][iRAp] = filtArea[refType][iRAp]
+                  else:
+                     filtMap[filterType][iRAp], filtMask[filterType][iRAp], filtHitNoiseStdDev[filterType][iRAp], filtArea[filterType][iRAp] = self.aperturePhotometryFilter(opos, stampMap, stampMask, stampHit, r0, r1, filterType=filterType, test=test, weights=weights)
 
       if test:
          print(" plot the measured profile")
@@ -2580,6 +2723,13 @@ class ThumbStack(object):
          # integrated flux [muK sr] * result is in map units, like filtMap (not between 0 and 1)
          arcmin = np.pi / 180. / 60.
          result = gaussian_lensing_bin_profile(self.RApEdgesArcmin, self.RApArcmin, sigma_cluster) \
+                  / (np.pi * (self.RApArcmin * arcmin)**2)
+      elif isDSigmaLensingHole(filterType):
+         # the central-hole v2 filter (`DSigma_lensing_hole*`), same convention as DSigma_lensing;
+         # NaN for the bins inside the hole
+         arcmin = np.pi / 180. / 60.
+         result = gaussian_lensing_hole_bin_profile(self.RApEdgesArcmin, self.RApArcmin, sigma_cluster,
+                                                    self.DSigmaLensingHoleRadius[filterType]) \
                   / (np.pi * (self.RApArcmin * arcmin)**2)
       return result
 
