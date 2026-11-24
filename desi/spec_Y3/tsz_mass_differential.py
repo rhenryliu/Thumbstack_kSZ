@@ -39,6 +39,9 @@ config's check: list) are compared before anything is written, and a mismatch st
         [--check] [--samples ...] [--no-figures] [--out-dir DIR]
     (rhliu_tSZ; login node, seconds)
 
+A config with `mode: full` (configs/tsz/mass_differential_full.yaml) runs the full version instead: joint covariances
+across the mass bins, three filters, six mass bins, every y map, band, tau and lensing (tsz_mass_differential_full.py).
+
 Provisional.
 """
 import argparse
@@ -1111,6 +1114,15 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, check_only: bool = F
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    # a config with 'mode: full' runs the full version (tsz_mass_differential_full.py, its own options)
+    pp = argparse.ArgumentParser(add_help=False)
+    pp.add_argument('-p', '--config')
+    pre, _ = pp.parse_known_args(argv)
+    if pre.config and os.path.isfile(pre.config):
+        with open(pre.config) as f:
+            if (yaml.safe_load(f) or {}).get('mode', 'quick') == 'full':
+                import tsz_mass_differential_full as F
+                return F.main(argv)
     p = argparse.ArgumentParser(description='Mass-differential test, step 1: offset against scale across the '
                                             'stellar-mass thirds')
     p.add_argument('-p', '--config', required=True)

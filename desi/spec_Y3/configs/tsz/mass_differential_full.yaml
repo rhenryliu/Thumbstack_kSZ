@@ -1,0 +1,105 @@
+# The full mass-differential test (tsz_mass_differential_full.py, the `full` mode of tsz_mass_differential.py):
+# data_k = alpha sim_k - c (M1) against M0 and a multiplicative trend (M2) across the stellar-mass thirds and the six
+# bins (percentiles 0-20-40-60-80-90-100), with the joint covariance across the mass bins (jackknife; bootstrap as a
+# second column set) plus the simulations' bootstrap covariance through the effective variance; the v2 filter
+# (`DSigma_lensing`) and the central-hole v2 filter (`DSigma_lensing_hole`, 1.96' and 2.59'); y on each map, the
+# three-band y, each band, the bands jointly with the tSZ/dust decomposition of the offsets, tau, lensing v2.1.
+# Reads only; missing inputs are listed. Provisional.
+#   python desi/spec_Y3/tsz_mass_differential.py -p desi/spec_Y3/configs/tsz/mass_differential_full.yaml --nproc 4
+#   (rhliu_tSZ; from the repository root)
+mode: full
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_differential/full
+  figure_copy_dir: auto        # {figure_copy_root}/YYYY-MM/MM-DD of the run date (git-ignored in the main checkout)
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures
+  figure_prefix: mass_differential_full_
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+# sed (passbands, constants, six-band fits), sims (summary_dir, sample_target, tail_pairs), lensing flags, mass_tail,
+# data.ymaps / data.bands / data.r_min and the beam caveat are those of the hole comparison (read, not changed)
+hole_compare_config: configs/tsz/hole_compare.yaml
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]
+# stack_config: the tsz_stack.py config of the joint groups (relative to desi/spec_Y3/); sim: the filter's name in the
+# simulation summary
+filters:
+  - {name: DSigma_lensing, label: v2, sim: v2, stack_config: 'configs/tsz/massdiff_stack_{sample}_v2.yaml'}
+  - {name: DSigma_lensing_hole1.96, label: hole1.96, sim: hole2, stack_config: 'configs/tsz/massdiff_stack_{sample}_hole1.96.yaml'}
+  - {name: DSigma_lensing_hole2.59, label: hole2.59, sim: hole3, stack_config: 'configs/tsz/massdiff_stack_{sample}_hole2.59.yaml'}
+binnings:
+  thirds:
+    group: mstar_thirds
+    selections: [mstar-bin0of3, mstar-bin1of3, mstar-bin2of3]
+    sim_groups: [mstar-bin0of3, mstar-bin1of3, mstar-bin2of3]
+  six:
+    group: mstar_pct
+    selections: [mstar-pct0-20, mstar-pct20-40, mstar-pct40-60, mstar-pct60-80, mstar-pct80-90, mstar-pct90-100]
+    sim_groups: [pct0-20, pct20-40, pct40-60, pct60-80, pct80-90, pct90-100]
+r_min: 2.875                   # sums over R0 >= r_min (the six outer bins, valid for all three filters)
+ksz:
+  file: '{tsz_root}/massdiff/ksz/{sample}/{filter}/ksz_hole.npz'   # tsz_hole_ksz.py with configs/tsz/massdiff_ksz_*.yaml
+  conventions: [catalogue_mean, subset_mean]
+lensing:
+  # lensing v2.1 (DESIxHSC-Lensing e9db4cc), HSC combined source bin 0; tables: {k} 0..K-1, {sel} the selection name,
+  # {mlabel} mbin{k}of3 for the thirds
+  lens_cat: {LRG_z1: LRG_bin1, LRG_z2: LRG_bin2, LRG_z3: LRG_bin3, LRG_z4: LRG_bin4, BGS: BGS_bin0}
+  # versions in order of preference: the first whose tables all exist is the tracer 'lensing' (and per bin), every
+  # further existing one 'lensing[<label>]' (sums). The thirds of the tSZ/kSZ stacks are of LOGMSTAR > 0 objects:
+  # dropneg is that population (LRG bin 1 only on 2026-11-23); all_mass puts the LOGMSTAR <= 0 objects in the lowest
+  # third (orchestrator's decision, 2026-11-23: dropneg primary where it exists, all_mass carried and flagged)
+  tables:
+    thirds:
+      - {label: dropneg, population: 'LOGMSTAR > 0 only (the population of the tSZ/kSZ thirds)',
+         path: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_dropneg/mass_bins/{mlabel}/dsigma_tomo_noboost_hscy3_bin0_{lcat}.fits'}
+      - {label: all_mass, population: 'lowest third includes LOGMSTAR <= 0 objects (not the population of the tSZ/kSZ thirds)',
+         path: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1/mass_bins/{mlabel}/dsigma_tomo_noboost_hscy3_bin0_{lcat}.fits'}
+    six:
+      - {label: rows, population: 'rows of the unbinned tables at the tSZ six-bin edges (header MP_* recorded)',
+         path: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_masspct_rows/mass_bins/{sel}/dsigma_tomo_noboost_hscy3_bin0_{lcat}.fits'}
+  joint_cov:                   # the joint jackknife covariance across the mass bins (mass bin, then radial bin; no Hartlap)
+    six: /pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_masspct_rows/joint_cov/jkcov_{lcat}.fits
+  full: /pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1/dsigma_tomo_noboost_hscy3_bin0_{lcat}.fits
+  n_jk: 100                    # jackknife fields (Hartlap) where the joint file does not give JK_NFLD
+  R_arcmin: [1.0, 1.625, 2.25, 2.875, 3.5, 4.125, 4.75, 5.375, 6.0]   # the 9 rows: the v2 filter's 1-6' grid
+  units_note: >-
+    Units, as the existing lensing calibration (SimulationStacker scripts/tsz/fit_sham_density_lensing.py,
+    read_lensing and msun_pc2_per_raw; decisions S41, S45): the data's `ds` (lens magnification removed, ds = ds_nolm -
+    ds_lm) is comoving Msun/pc^2 with no h (dsigma precompute with comoving true, Planck18), the simulated Delta Sigma
+    of the summary is comoving Msun/pc^2 with no h (stack [Msun/h per arcmin^2] x h / (1e6 s^2)); both comoving, so no
+    (1 + z)^2 and no conversion enters: the nine rows are compared with the simulation's nine angular bins by index
+    (the primary, angular convention of the lensfit variants). Known differences, not corrected: the data's radial bins
+    are comoving at the redshift MP_ZRP (the parent sample's for the six-bin rows tables) while the simulation's are
+    angular at the placed redshift; h of the data (Planck18) against the simulation's own (0.65% for FLAMINGO, S45).
+    Checked end to end in `lensing_conversion`.
+  conversion_check:            # the existing lensing fit's thirds amplitude reproduced (checks.csv)
+    samples: [LRG_z1]
+    sims: [FLAMINGO_L1_m9_67, FLAMINGO_fgas-8sigma_67, FLAMINGO_Jet_fgas-4sigma_67, TNG300-1_67]
+    json: '{tsz_root}/sims/lensfit/{sample}/{sim}.json'
+    variant: lensfit
+sims: all                      # or a list of name prefixes
+variants: all                  # or a list of short variant names
+models:
+  gamma_max: 10.
+cond_max: 1.0e+5               # a data covariance with a larger condition number is not inverted (fit refused)
+radial:
+  ranges: [[2.875, 4.125], [4.75, 6.0]]   # two radial ranges of three bins each (always fitted)
+verdicts:                      # summary verdict columns; criteria printed in the README
+  cov: jk
+  snr_detect: 3.0
+  snr_null: 2.0
+  dchi2_spectrum: 4.0
+  pte_zero_none: 0.05
+  dchi2_model: 4.0
+  nsigma_maps: 2.0
+  nsigma_centrals: 2.0
+  centrals_pairs: {centrals: lensfit, mask_centrals: mask_lensfit}
+quick_check:                   # the full mode against the quick fit (LRG bin 1, thirds, v2 filter, diagonal errors)
+  quick_dir: '{tsz_root}/mass_differential/quick'
+  sample: LRG_z1
+  sum_rtol: 1.0e-5             # the quick tables hold 6 significant figures
+  machinery_tol: 1.0e-3
+  fit_tol: {alpha: 0.01, alpha_err: 0.01, c_over_full: 0.01, c_over_full_err: 0.01, chi2: 0.02}
+figures:
+  sim_family: FLAMINGO_L1_m9
+  variants: [lensfit, centrals, hod_fit]
+  binnings: [six, thirds]
+  tracers: ['y:nilc-fid', 'L1six', 'lensing']
