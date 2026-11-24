@@ -60,6 +60,87 @@ def parseHoleFilterName(filterType, edgesArcmin):
       raise ValueError(f"{name}: the hole radius is the outer bin edge; no bin would be valid")
    return float(edges[i]), i
 
+# The central-hole CAP (`diskring_hole`): the CAP (`diskring`) with a central hole, i.e. the ring-ring filter of the
+# older tSZ analysis (ThumbStack_new/src/thumbstack.py, filterType 'ringring2'): weight 1 on the inner annulus
+# r_h < r <= R, minus the outer ring R < r <= sqrt(2 R^2 - r_h^2) (the same area in the continuum) rescaled to the
+# annulus's pixel count, so that the weights sum to zero exactly. Instance names carry the hole radius in arcmin,
+# e.g. 'diskring_hole1.96'; the radius must be one of the lensing bin edges of the v2 filter's grid (1-6', 9 radii;
+# DISKRING_HOLE_REF_GRID), within HOLE_EDGE_TOL, the same hole radii as the central-hole v2 filter
+# (`DSigma_lensing_hole`), and smaller than the smallest aperture radius. Supported for the per-object filtering
+# (the tSZ driver, desi/spec_Y3/make_tsz_stacks_yaml.py) and the offline stacks (desi/spec_Y3/tsz_stack.py).
+DISKRING_HOLE_PREFIX = 'diskring_hole'
+DISKRING_HOLE_REF_GRID = (1., 6., 9)   # rApMinArcmin, rApMaxArcmin, nRAp of the lensing grid the radii come from
+
+def isDiskringHole(filterType):
+   '''True for a central-hole CAP (`diskring_hole`) instance name.'''
+   return isinstance(filterType, (str, np.str_)) and str(filterType).startswith(DISKRING_HOLE_PREFIX)
+
+def isDiskringFamily(filterType):
+   '''True for the CAP (`diskring`) and the central-hole CAP (`diskring_hole*`).'''
+   return (isinstance(filterType, (str, np.str_)) and str(filterType) == 'diskring') or isDiskringHole(filterType)
+
+def diskringHoleFilterName(rHoleArcmin):
+   '''Instance name of the central-hole CAP (`diskring_hole`) for a hole radius [arcmin].'''
+   return DISKRING_HOLE_PREFIX + f"{float(rHoleArcmin):.2f}"
+
+def diskringHoleReferenceEdges():
+   '''Lensing bin edges [arcmin] of the v2 filter's grid (DISKRING_HOLE_REF_GRID), the allowed hole radii of the
+   central-hole CAP (`diskring_hole`): the edges whose geometric means are the radii, as loadDSigmaLensingWeights.'''
+   rmin, rmax, n = DISKRING_HOLE_REF_GRID
+   return bins_from_geomean_monotonic(np.linspace(rmin, rmax, n), pick='geom')[0]
+
+def parseDiskringHoleFilterName(filterType, rApMinArcmin=None):
+   '''Hole radius of a central-hole CAP (`diskring_hole`) name, snapped to a lensing bin edge.
+
+   Args:
+      filterType: 'diskring_hole{r}' with r the hole radius in arcmin.
+      rApMinArcmin (float, optional): The smallest aperture radius [arcmin] of the run; the hole must be smaller.
+
+   Returns:
+      (r_hole, i): the exact edge diskringHoleReferenceEdges()[i] [arcmin] within HOLE_EDGE_TOL of r, and its index.
+
+   Raises:
+      ValueError: If the name has no radius, the radius matches no edge or several, or it is not smaller than
+         rApMinArcmin.
+   '''
+   name = str(filterType)
+   if not name.startswith(DISKRING_HOLE_PREFIX):
+      raise ValueError("not a central-hole CAP (diskring_hole) name: "+repr(name))
+   try:
+      r = float(name[len(DISKRING_HOLE_PREFIX):])
+   except ValueError:
+      raise ValueError("no hole radius [arcmin] in the filter name "+repr(name))
+   if not np.isfinite(r):
+      raise ValueError("no hole radius [arcmin] in the filter name "+repr(name))
+   edges = diskringHoleReferenceEdges()
+   near = np.flatnonzero(np.abs(edges - r) <= HOLE_EDGE_TOL + 1e-12)
+   if len(near) != 1:
+      raise ValueError(f"{name}: hole radius {r} arcmin is not exactly one lensing bin edge (within {HOLE_EDGE_TOL}) "
+                       f"of {np.round(edges, 4).tolist()} (the v2 filter's grid {DISKRING_HOLE_REF_GRID})")
+   i = int(near[0])
+   rHole = float(edges[i])
+   if rApMinArcmin is not None and not rHole < float(rApMinArcmin):
+      raise ValueError(f"{name}: hole radius {rHole} arcmin is not smaller than the smallest aperture radius "
+                       f"{rApMinArcmin} arcmin")
+   return rHole, i
+
+def diskringHoleFilterW(radius, rHole, r0, r1):
+   '''Weights of the central-hole CAP (`diskring_hole`) on a stamp, as aperturePhotometryFilter applies them.
+
+   Args:
+      radius: Distance of each pixel from the centre [rad].
+      rHole, r0, r1: Hole radius, aperture radius R and outer radius sqrt(2 R^2 - r_h^2) of the ring [rad].
+
+   Returns:
+      (filterW, nAnnulus): the dimensionless weights, 1 on r_h < r <= R and -(annulus pixels)/(ring pixels) on
+      R < r <= r1 (they sum to zero), and the number of annulus pixels.
+   '''
+   inAnnulus = 1.*(radius>rHole)*(radius<=r0)
+   inRing = 1.*(radius>r0)*(radius<=r1)
+   # normalize the ring so that the filter integrates exactly to zero
+   inRing *= np.sum(inAnnulus) / np.sum(inRing)
+   return inAnnulus - inRing, np.sum(inAnnulus)
+
 ##################################################################################
 ##################################################################################
 
@@ -107,13 +188,16 @@ class ThumbStack(object):
       # stamps with several filters; a one-element sequence of any other name goes through the chain
       # below exactly as before (where a one-element array of a name matches it, a list does not).
       isSeq = isinstance(filterTypes, (list, tuple, np.ndarray))
-      if isSeq and (np.size(filterTypes) != 1 or all(isDSigmaLensingFamily(str(f)) for f in np.ravel(filterTypes))):
-         # several filters in one pass over the stamps: the v2 filter (`DSigma_lensing`) and the
-         # central-hole v2 filter (`DSigma_lensing_hole*`) only, which share the grid and bin edges
+      if isSeq and (np.size(filterTypes) != 1 or all(isDSigmaLensingFamily(str(f)) for f in np.ravel(filterTypes))
+                    or all(isDiskringHole(str(f)) for f in np.ravel(filterTypes))):
+         # several filters in one pass over the stamps, all of one family: the v2 filter (`DSigma_lensing`) and the
+         # central-hole v2 filter (`DSigma_lensing_hole*`), which share the grid and bin edges; or the CAP
+         # (`diskring`) and the central-hole CAP (`diskring_hole*`), which share the grid and the stamp
          names = [str(f) for f in np.ravel(filterTypes)]
-         if len(names) == 0 or len(set(names)) != len(names) or not all(isDSigmaLensingFamily(f) for f in names):
+         if len(names) == 0 or len(set(names)) != len(names) or not (
+               all(isDSigmaLensingFamily(f) for f in names) or all(isDiskringFamily(f) for f in names)):
             raise ValueError("a list of filterTypes must be distinct DSigma_lensing / DSigma_lensing_hole* "
-                             "names, got "+repr(filterTypes))
+                             "names, or distinct diskring / diskring_hole* names, got "+repr(filterTypes))
          self.filterTypes = np.array(names)
       elif filterTypes=='diskring':
          self.filterTypes = np.array(['diskring'])
@@ -133,6 +217,9 @@ class ThumbStack(object):
          self.filterTypes = np.array(['diskring', 'disk', 'ring', 'meanring', 'DSigma', 'upsilon'])
       elif isDSigmaLensingHole(filterTypes):
          # the central-hole v2 filter (`DSigma_lensing_hole`), e.g. 'DSigma_lensing_hole1.96'
+         self.filterTypes = np.array([filterTypes])
+      elif isDiskringHole(filterTypes):
+         # the central-hole CAP (`diskring_hole`), e.g. 'diskring_hole1.96'
          self.filterTypes = np.array([filterTypes])
       else:
          raise ValueError("unknown filterTypes "+repr(filterTypes))
@@ -215,6 +302,8 @@ class ThumbStack(object):
          self.loadDSigmaLensingWeights()
       if any(isDSigmaLensingHole(f) for f in self.filterTypes):
          self.loadDSigmaLensingHoleWeights()
+      if any(isDiskringHole(f) for f in self.filterTypes):
+         self.loadDiskringHoleWeights()
       self.loadMMaxBins() # B.H. not using this
       print("loaded mmax")
 
@@ -287,7 +376,7 @@ class ThumbStack(object):
       Args:
          filterTypes: Array of filter names (self.filterTypes); matched exactly.
          rApMinArcmin (float, optional): Smallest radius [arcmin]; overrides the
-            hardcoded evenly spaced grid (diskring, DSigma, DSigma_lensing,
+            hardcoded evenly spaced grid (diskring, diskring_hole*, DSigma, DSigma_lensing,
             DSigma_lensing_hole*, upsilon).
             None keeps it.
          rApMaxArcmin (float, optional): Largest radius [arcmin]; as above.
@@ -298,7 +387,8 @@ class ThumbStack(object):
             spaced grid (e.g. meanring).
       '''
 
-      if 'diskring' in filterTypes:
+      if 'diskring' in filterTypes or any(isDiskringHole(f) for f in filterTypes):
+         # the central-hole CAP (`diskring_hole*`) shares the grid of the CAP (`diskring`)
          # radii to use for AP filter: comoving Mpc/h
          #self.nRAp = 26 # 9
 
@@ -411,6 +501,46 @@ class ThumbStack(object):
          self.DSigmaLensingHoleValid[filterType] = valid
          self.DSigmaLensingHoleWeights[filterType] = W
          print("- "+str(filterType)+": hole radius [arcmin]", rHole, "(edge", iEdge, "); valid bins", valid)
+
+   def loadDiskringHoleWeights(self):
+      '''Pixel weights of the central-hole CAP (`diskring_hole`) on the cutout grid, for the one-pass fast path.
+
+      For each 'diskring_hole{r}' in filterTypes, the hole radius is snapped to the lensing bin edge within
+      HOLE_EDGE_TOL of r (parseDiskringHoleFilterName; it must be smaller than the smallest aperture radius).
+      The weights are those aperturePhotometryFilter applies (diskringHoleFilterW) on the radius map of the
+      cutout geometry, which every stamp shares (extractStamp's opos is cutoutGeometry().posmap()), so the fast
+      path in analyzeObject gives exactly what aperturePhotometryFilter gives on the same stamp. Sets, keyed by
+      the filter name: DiskringHoleRadius [arcmin], DiskringHoleEdgeIndex (of diskringHoleReferenceEdges()),
+      DiskringHoleWeights (nRAp, ny, nx) dimensionless and DiskringHoleArea (nRAp,) [sr], the inner annulus.
+      '''
+      opos = self.cutoutGeometry().posmap()
+      # as in aperturePhotometryFilter
+      dec = opos[0,:,:]
+      ra = opos[1,:,:]
+      radius = np.sqrt(ra**2 + dec**2)
+      pixArea = ra.area() / len(ra.flatten())
+      self.DiskringHoleRadius, self.DiskringHoleEdgeIndex = {}, {}
+      self.DiskringHoleWeights, self.DiskringHoleArea = {}, {}
+      for filterType in self.filterTypes:
+         if not isDiskringHole(filterType):
+            continue
+         rHole, iEdge = parseDiskringHoleFilterName(filterType, rApMinArcmin=np.min(self.RApArcmin))
+         if iEdge in self.DiskringHoleEdgeIndex.values():
+            raise ValueError(f"{filterType}: another name of this pass snaps to the same lensing bin edge {iEdge}")
+         rH = rHole / 60. * np.pi/180.
+         W = np.zeros((self.nRAp,) + radius.shape)
+         area = np.zeros(self.nRAp)
+         for iRAp in range(self.nRAp):
+            # as analyzeObject: aperture radius R and the outer radius of the equal-area ring [rad]
+            r0 = self.RApArcmin[iRAp] / 60. * np.pi/180.
+            r1 = np.sqrt(2. * r0**2 - rH**2)
+            W[iRAp], nAnnulus = diskringHoleFilterW(radius, rH, r0, r1)
+            area[iRAp] = nAnnulus * pixArea
+         self.DiskringHoleRadius[filterType] = rHole
+         self.DiskringHoleEdgeIndex[filterType] = iEdge
+         self.DiskringHoleWeights[filterType] = W
+         self.DiskringHoleArea[filterType] = area
+         print("- "+str(filterType)+": hole radius [arcmin]", rHole, "(lensing bin edge", iEdge, ")")
 
    def cutoutGeometry(self, test=False):
       '''Create enmap for the cutouts to be extracted.
@@ -704,7 +834,7 @@ class ThumbStack(object):
       return a, 1./norm
 
    def aperturePhotometryFilter(self, opos, stampMap, stampMask, stampHit, r0, r1, filterType='diskring',  test=False,
-                                weights=None):
+                                weights=None, rHole=None):
       """Apply an AP filter (disk minus ring) to a stamp map:
       AP = int d^2theta * Filter * map.
       Unit is [map unit * sr]
@@ -725,6 +855,10 @@ class ThumbStack(object):
       then the area within the inner edge r0, not within the aperture radius.
       The central-hole v2 filter (`DSigma_lensing_hole*`) is applied the same way, with its own
       weights and the same r0, r1, so filtMask and diskArea are those of the v2 filter.
+      For the central-hole CAP (`diskring_hole*`), rHole is the hole radius [rad], r0 the aperture radius R
+      and r1 = sqrt(2 R^2 - rHole^2) the outer radius of its ring (analyzeObject): weight 1 on the annulus
+      rHole < r <= r0, minus the ring r0 < r <= r1 rescaled to the annulus's pixel count (diskringHoleFilterW);
+      filtMask counts the masked pixels within r1 and diskArea is the annulus area.
       """
       # coordinates of the square map in radians
       # zero is at the center of the map
@@ -774,6 +908,13 @@ class ThumbStack(object):
          # weights per arcmin^2 -> per sr, so that sum(pixArea * filterW * stampMap) is the
          # pixel-weighted lensing-bin mean in map units; compensated by construction
          filterW = weights / (np.pi / 180. / 60.)**2
+      elif isDiskringHole(filterType):
+         # the central-hole CAP (`diskring_hole*`): annulus rHole < r <= r0 minus the ring r0 < r <= r1 of the same
+         # pixel weight; the "disk" area is the annulus's
+         if rHole is None:
+            raise ValueError(str(filterType)+" needs the hole radius rHole [rad]")
+         filterW, nAnnulus = diskringHoleFilterW(radius, rHole, r0, r1)
+         diskArea = nAnnulus * pixArea
       elif filterType=='upsilon':
          # TODO: Not done!
          filterW = inDisk / (r0**2) - inRing / (r1**2 - r0**2)
@@ -883,6 +1024,19 @@ class ThumbStack(object):
             stampArr = np.asarray(stampMap)
          else:
             passOrder = self.filterTypes
+         # Several diskring-family filters in one pass (the CAP, `diskring`, and the central-hole CAP,
+         # `diskring_hole*`): the CAP goes through the unchanged aperturePhotometryFilter; the hole members contract
+         # their precomputed weights (loadDiskringHoleWeights, the same as aperturePhotometryFilter's on this
+         # stamp) with the stamp, take their annulus area, and take the CAP's filtMask (masked pixels within
+         # sqrt(2) R, counted here whether or not the CAP is in the pass), so that every member of the pass keeps
+         # the same objects; their own ring reaches only sqrt(2 R^2 - r_h^2) < sqrt(2) R. A single filter name
+         # never takes this path.
+         diskringPass = (len(self.filterTypes) > 1 and all(isDiskringFamily(f) for f in self.filterTypes)
+                         and not isinstance(stampMap, list) and not test)
+         if diskringPass:
+            pixArea = opos[1,:,:].area() / len(opos[1,:,:].flatten())   # as in aperturePhotometryFilter
+            stampArr = np.asarray(stampMap)
+            radius = np.sqrt(opos[1,:,:]**2 + opos[0,:,:]**2)          # as in aperturePhotometryFilter
 
          for filterType in passOrder:
 
@@ -916,6 +1070,12 @@ class ThumbStack(object):
                   r0 = self.RApArcmin[iRAp] / 60. * np.pi/180.
                   # outer ring radius in rad
                   r1 = r0 + dr / 60. * np.pi/180.
+               elif isDiskringHole(filterType):
+                  # the central-hole CAP (`diskring_hole*`): aperture radius R in rad, hole radius r_h in rad, and
+                  # the outer ring R < r <= sqrt(2 R^2 - r_h^2), of the inner annulus's area
+                  r0 = self.RApArcmin[iRAp] / 60. * np.pi/180.
+                  rH = self.DiskringHoleRadius[filterType] / 60. * np.pi/180.
+                  r1 = np.sqrt(2. * r0**2 - rH**2)
                else:
                   # Disk radius in rad
                   r0 = self.RApArcmin[iRAp] / 60. * np.pi/180.
@@ -943,6 +1103,19 @@ class ThumbStack(object):
                         filtHitNoiseStdDev[filterType][iRAp] = np.sqrt(np.sum((pixArea * filterW)**2 / (1.e-16 + stampHit)))
                      filtMask[filterType][iRAp] = filtMask[refType][iRAp]
                      filtArea[filterType][iRAp] = filtArea[refType][iRAp]
+                  elif diskringPass and isDiskringHole(filterType):
+                     # the central-hole CAP in a diskring-family pass: aperturePhotometryFilter's filtMap and noise
+                     # expressions with the precomputed weights, the annulus area, and the CAP's filtMask
+                     filterW = self.DiskringHoleWeights[filterType][iRAp]
+                     filtMap[filterType][iRAp] = np.sum(pixArea * filterW * stampArr)
+                     if self.cmbHit is not None:
+                        filtHitNoiseStdDev[filterType][iRAp] = np.sqrt(np.sum((pixArea * filterW)**2 / (1.e-16 + stampHit)))
+                     rCap = r0 * np.sqrt(2.)   # the CAP's r1, as in the branch above for 'diskring'
+                     filtMask[filterType][iRAp] = np.sum((radius<=rCap) * (1-stampMask))
+                     filtArea[filterType][iRAp] = self.DiskringHoleArea[filterType][iRAp]
+                  elif isDiskringHole(filterType):
+                     # the central-hole CAP alone: its own ring (filtMask within sqrt(2 R^2 - r_h^2))
+                     filtMap[filterType][iRAp], filtMask[filterType][iRAp], filtHitNoiseStdDev[filterType][iRAp], filtArea[filterType][iRAp] = self.aperturePhotometryFilter(opos, stampMap, stampMask, stampHit, r0, r1, filterType=filterType, test=test, rHole=rH)
                   else:
                      filtMap[filterType][iRAp], filtMask[filterType][iRAp], filtHitNoiseStdDev[filterType][iRAp], filtArea[filterType][iRAp] = self.aperturePhotometryFilter(opos, stampMap, stampMask, stampHit, r0, r1, filterType=filterType, test=test, weights=weights)
 
@@ -2731,6 +2904,15 @@ class ThumbStack(object):
          result = gaussian_lensing_hole_bin_profile(self.RApEdgesArcmin, self.RApArcmin, sigma_cluster,
                                                     self.DSigmaLensingHoleRadius[filterType]) \
                   / (np.pi * (self.RApArcmin * arcmin)**2)
+      elif isDiskringHole(filterType):
+         # the central-hole CAP (`diskring_hole*`), same normalisation as diskring (fraction of a unit flux):
+         # flux in the annulus r_h < r <= R minus flux in the ring R < r <= sqrt(2 R^2 - r_h^2),
+         # [exp(-h) - exp(-a)] - [exp(-a) - exp(-(2a - h))] = exp(-h) (1 - exp(h - a))^2,
+         # with h = r_h^2 / (2 sigma^2), a = R^2 / (2 sigma^2); diskring's (1 - exp(-a))^2 at r_h = 0. The pixelised
+         # response runs a few per cent below this at ~2' holes (3.5-5.3% on a 0.5' map): not a precise forward model
+         h = 0.5 * self.DiskringHoleRadius[filterType]**2 / sigma_cluster**2
+         a = 0.5 * self.RApArcmin**2 / sigma_cluster**2
+         result = np.exp(-h) * (1. - np.exp(h - a))**2
       return result
 
 

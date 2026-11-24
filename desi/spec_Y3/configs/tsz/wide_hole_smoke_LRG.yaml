@@ -1,0 +1,44 @@
+# Smoke test of the central-hole CAP (diskring_hole) with the CAP (diskring) in one pass, DESIY3_LRG_z1 data positions,
+# the first 20,000 rows (run with --limit 20000; outputs under ..._limit20000/), on nilc-fid and the production kSZ hILC
+# map, under its own root $TSZ/wide_hole_smoke, never next to the production outputs. Generated from wide_hole_LRG.yaml.
+#   python make_tsz_stacks_yaml.py -p configs/tsz/wide_hole_smoke_LRG.yaml --limit 20000 --dry-run
+# Launcher: slurm/tsz_wide_hole_filter.sh smoke.
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/wide_hole_smoke' # its own root: never next to the production outputs
+  workdir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/wide_hole_smoke/thumbstack_cwd' # cwd while ThumbStack runs (./figures)
+
+stack:
+  filterType: 'diskring_hole' # the central-hole CAP, with the CAP (alsoStandard) in the same pass
+  holeEdgeIndices: [2, 3] # lensing bin edges 2 (1.96', primary) and 3 (2.59', strict) of the v2 filter's 1-6', 9-radius grid
+  alsoStandard: true # also the CAP (diskring) on the same grid: a new product at these native-resolution map tags
+  rApMinArcmin: 5.
+  rApMaxArcmin: 15.
+  nRAp: 6 # R = 5, 7, ..., 15'; the stamp is ceil(2 sqrt(2) 15') = 43' wide (173 x 173 pixels of 0.25')
+  nproc: 64 # default pool size; --nproc overrides
+
+mask:
+  path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits' # the kSZ mask
+  tag: 'kszmask'
+
+data:
+  cat_type: 'LRG'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask' # the kSZ objects
+  cat_names:
+    - 'DESIY3_LRG_z1'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/' # as LRG_dsigma_lensing_full_zeroV.yaml
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+  fig_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/wide_hole_smoke/figs/' # Catalog creates {fig_dir}{cat_name}
+
+positions:
+  type: 'data'
+
+map_defaults:
+  N:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published'
+  S:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published'
+
+maps: # indices 0-1 for --map-index
+  - {route: 'N', deproj: 'none'} # 0 nilc-fid
+  - {path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/hilc_fullRes_TT_17000.fits', tag: 'hilc-fullres-tt-17000', unit: 'uK'} # 1 the production kSZ hILC map (make_stacks_yaml.py; no BUNIT in its header), data only

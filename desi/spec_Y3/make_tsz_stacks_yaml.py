@@ -25,6 +25,20 @@ Config keys (configs/tsz/*.yaml):
   computed in ONE pass over the stamps, each written as its own instance name
   ``DSigma_lensing_hole{r_h:.2f}`` (r_h in arcmin, e.g. ``DSigma_lensing_hole1.96``) in place of
   ``{filterType}`` in the paths below (``filter_names``).
+  The central-hole CAP (``diskring_hole``: the CAP, ``diskring``, with a central hole, i.e. the ring-ring filter
+  r_h < r <= R minus R < r <= sqrt(2 R^2 - r_h^2)) needs ``holeEdgeIndices`` too, but they index the lensing bin
+  edges of the v2 filter's 1-6' grid with 9 radii (thumbstack.diskringHoleReferenceEdges), whatever the run's
+  aperture grid (e.g. [2, 3]: 1.96' and 2.59', the hole radii of the central-hole v2 filter); each hole must be
+  smaller than the smallest aperture radius. ``alsoStandard`` adds the CAP (``diskring``) on the same grid to the
+  pass (first); it is allowed in the production root, because a diskring output is refused when its file exists
+  and was not written by the same pass (see below). Each filter is written as its own instance name
+  ``diskring`` / ``diskring_hole{r_h:.2f}``. In a pass with several filters every hole file's ``filtmask`` is the
+  CAP's (masked pixels within sqrt(2) R), so all the filters of the pass keep the same objects; a hole filter
+  alone counts the masked pixels within its own ring, sqrt(2 R^2 - r_h^2) (meta ``filtmask_radius``).
+  Overwrite rule for a diskring_hole pass: an output that exists is replaced only if its meta records the same
+  pass (``filter_pass``), map, catalogue file (size, mtime), limit and aperture grid, i.e. it is this
+  workflow's own earlier product (a rerun after a half-written pass); otherwise the run (and the dry run's
+  status) refuses before anything is computed.
 - ``mask``: ``path`` and ``tag``.
 - ``data``: ``cat_type``, ``field``, ``filter_cut``, ``cat_names``, ``cat_dir``, ``cat_fn``,
   ``fig_dir`` (Catalog creates ``{fig_dir}{cat_name}``; must lie inside the output root).
@@ -40,7 +54,9 @@ masked-pixel count), ``RApArcmin``, ``RApEdgesArcmin`` (DSigma_lensing), ``filta
 [sr] and ``meta`` (a JSON string). Rows are the catalogue rows, in order. A central-hole v2 filter
 (``DSigma_lensing_hole*``) file also has ``valid_bins`` (nRAp,) bool (the bins whose inner edge is not
 inside the hole; the others are exactly 0 and must not be used), ``r_hole_arcmin`` and
-``hole_edge_index``, also in ``meta``.
+``hole_edge_index``, also in ``meta``. A central-hole CAP (``diskring_hole*``) file has ``r_hole_arcmin`` and
+``hole_lensing_edge_index`` (the index in thumbstack.diskringHoleReferenceEdges()), also in ``meta`` with
+``filtmask_radius``; every bin is valid and ``filtarea`` is the inner annulus's area.
 """
 
 import argparse
@@ -73,10 +89,14 @@ from universe import UnivMariana  # noqa: E402
 from mass_conversion import MassConversionKravtsov14  # noqa: E402
 from catalog import Catalog  # noqa: E402
 from thumbstack import ThumbStack, holeFilterName, isDSigmaLensingFamily, isDSigmaLensingHole, parseHoleFilterName  # noqa: E402
+from thumbstack import (diskringHoleFilterName, diskringHoleReferenceEdges, isDiskringFamily, isDiskringHole,  # noqa: E402
+                        parseDiskringHoleFilterName)
 from dsigma_lensing import bins_from_geomean_monotonic  # noqa: E402
 
 HOLE_FILTER = 'DSigma_lensing_hole'   # the central-hole v2 filter; instance names carry the radius
-FILTER_TYPES = ('DSigma_lensing', 'DSigma', 'diskring', HOLE_FILTER)
+CAP_HOLE_FILTER = 'diskring_hole'     # the central-hole CAP; instance names carry the radius
+FILTER_TYPES = ('DSigma_lensing', 'DSigma', 'diskring', HOLE_FILTER, CAP_HOLE_FILTER)
+PASS_FILTERS = (HOLE_FILTER, CAP_HOLE_FILTER)   # filterTypes written as one or several instance names per pass
 # ThumbStack's hard-coded grid of the DSigma_lensing family (loadAPRadii) when the config sets none
 DEFAULT_GRID = {'rApMinArcmin': 1., 'rApMaxArcmin': 6., 'nRAp': 9}
 # alsoStandard writes the v2 filter's block: only under a root whose name ends in this
@@ -191,6 +211,24 @@ class TszThumbStack(ThumbStack):
                 arrays.update(valid_bins=valid, r_hole_arcmin=np.float64(rHole), hole_edge_index=np.int64(iEdge))
                 meta.update(valid_bins=[bool(v) for v in valid], r_hole_arcmin=rHole, hole_edge_index=iEdge,
                             RApEdgesArcmin=[float(r) for r in self.RApEdgesArcmin])
+            if isDiskringFamily(filterType) and any(isDiskringHole(f) for f in self.filterTypes):
+                # a pass with the central-hole CAP: which radius bounds filtmask (analyzeObject)
+                familyPass = len(self.filterTypes) > 1
+                meta['filtmask_radius'] = ('sqrt(2) R (the CAP, diskring)' if familyPass or not isDiskringHole(filterType)
+                                           else 'sqrt(2 R^2 - r_h^2) (own ring)')
+            if isDiskringHole(filterType):
+                # the central-hole CAP: the hole radius (snapped to a lensing bin edge by ThumbStack); all bins valid
+                rHole = float(self.DiskringHoleRadius[filterType])
+                iEdge = int(self.DiskringHoleEdgeIndex[filterType])
+                fm = self.tszFilterMeta.get(str(filterType), {})
+                if fm.get('hole_lensing_edge_index') is not None and int(fm['hole_lensing_edge_index']) != iEdge:
+                    raise ValueError(f"{filterType}: ThumbStack snapped the hole to lensing edge {iEdge}, the plan says "
+                                     f"{fm['hole_lensing_edge_index']}")
+                if fm.get('r_hole_arcmin') is not None and float(fm['r_hole_arcmin']) != rHole:
+                    raise ValueError(f"{filterType}: hole radius {rHole}, the plan says {fm['r_hole_arcmin']}")
+                arrays.update(r_hole_arcmin=np.float64(rHole), hole_lensing_edge_index=np.int64(iEdge))
+                meta.update(r_hole_arcmin=rHole, hole_lensing_edge_index=iEdge,
+                            hole_reference_edges_arcmin=[float(r) for r in diskringHoleReferenceEdges()])
             arrays['meta'] = np.array(json.dumps(meta))
             path = self.filteringPath(filterType)
             tsz_maps.check_inside(path, self.tszOutputRoot)
@@ -292,10 +330,12 @@ def filter_names(cfg: dict) -> list:
     """
     stack = cfg['stack']
     ft = stack.get('filterType')
+    if ft == CAP_HOLE_FILTER:
+        return cap_hole_filter_names(cfg)
     if ft != HOLE_FILTER:
         for key in ('holeEdgeIndices', 'alsoStandard'):
             if stack.get(key) is not None:
-                raise ValueError(f"stack.{key} is for filterType {HOLE_FILTER} only, not {ft}")
+                raise ValueError(f"stack.{key} is for filterType {HOLE_FILTER} or {CAP_HOLE_FILTER} only, not {ft}")
         return [{'name': ft, 'hole_edge_index': None, 'r_hole_arcmin': None}]
     idx = stack.get('holeEdgeIndices')
     if not isinstance(idx, (list, tuple)) or not idx:
@@ -325,6 +365,96 @@ def filter_names(cfg: dict) -> list:
         out.append({'name': name, 'hole_edge_index': int(i), 'r_hole_arcmin': float(r)})
     if len({f['name'] for f in out}) != len(out):
         raise ValueError(f"filter names repeat: {[f['name'] for f in out]}")
+    return out
+
+
+def cap_hole_filter_names(cfg: dict) -> list:
+    """The filters of a central-hole CAP (``diskring_hole``) pass, in order (filter_names).
+
+    The CAP (``diskring``) first if ``stack.alsoStandard``, then one ``diskring_hole{r:.2f}`` per entry of
+    ``stack.holeEdgeIndices``, r the lensing bin edge of that index on the v2 filter's 1-6' grid with 9 radii
+    (thumbstack.diskringHoleReferenceEdges), whatever the run's aperture grid; the name parses back to the same edge
+    and the radius must be smaller than the run's smallest aperture radius (thumbstack.parseDiskringHoleFilterName).
+    Entries: {'name', 'hole_edge_index' (None), 'r_hole_arcmin', 'hole_lensing_edge_index'}.
+
+    Raises:
+        ValueError: If holeEdgeIndices is missing, empty, repeated, not an edge of the lensing grid, or a radius is
+            not inside the smallest aperture; if alsoStandard is not a bool.
+    """
+    stack = cfg['stack']
+    idx = stack.get('holeEdgeIndices')
+    if not isinstance(idx, (list, tuple)) or not idx:
+        raise ValueError(f"filterType {CAP_HOLE_FILTER} needs stack.holeEdgeIndices, a list of lensing bin-edge indices")
+    if any(isinstance(i, bool) or not isinstance(i, int) for i in idx) or len(set(idx)) != len(idx):
+        raise ValueError(f"stack.holeEdgeIndices must be distinct integers, got {idx}")
+    also = stack.get('alsoStandard', False)
+    if not isinstance(also, bool):
+        raise ValueError(f"stack.alsoStandard must be true or false, got {also!r}")
+    rmin = float(stack['rApMinArcmin']) if stack.get('rApMinArcmin') is not None else 1.   # ThumbStack's diskring grid
+    edges = diskringHoleReferenceEdges()
+    out = [{'name': 'diskring', 'hole_edge_index': None, 'r_hole_arcmin': None, 'hole_lensing_edge_index': None}] \
+        if also else []
+    for i in idx:
+        if not 0 <= i < len(edges):
+            raise ValueError(f"stack.holeEdgeIndices: {i} is not a lensing bin edge (0 to {len(edges) - 1})")
+        name = diskringHoleFilterName(edges[i])
+        r, j = parseDiskringHoleFilterName(name, rApMinArcmin=rmin)
+        if j != i:
+            raise ValueError(f"lensing edge {i} ({edges[i]:.4f}') is named {name}, which parses to edge {j}")
+        out.append({'name': name, 'hole_edge_index': None, 'r_hole_arcmin': float(r), 'hole_lensing_edge_index': int(i)})
+    if len({f['name'] for f in out}) != len(out):
+        raise ValueError(f"filter names repeat: {[f['name'] for f in out]}")
+    return out
+
+
+def input_stats(map_path: str, mask_path: str) -> dict:
+    """Map and mask identity recorded with a central-hole CAP pass: map size and mtime, mask path, size and mtime
+    (None for a file that does not exist)."""
+    ms = file_stat(map_path) if os.path.isfile(map_path) else {'size': None, 'mtime': None}
+    ks = file_stat(mask_path) if mask_path and os.path.isfile(mask_path) else {'size': None, 'mtime': None}
+    return dict(map_size=ms['size'], map_mtime=ms['mtime'], mask_path=mask_path, mask_size=ks['size'],
+                mask_mtime=ks['mtime'])
+
+
+def overwrite_refusals(entry: dict, limit=None, mask_path=None) -> list:
+    """For a central-hole CAP (``diskring_hole``) pass: the outputs that exist but were not written by the same
+    pass, as [(path, reason)]; for a plain CAP (``diskring``) run: its output if a central-hole CAP pass wrote it;
+    [] for any other filter.
+
+    An existing output may be replaced only if its meta records the same pass (``filter_pass``, or the one name of a
+    single-filter pass), map (path, size, mtime), mask (path, size, mtime), catalogue file (path, size, mtime), limit
+    and aperture grid: this workflow's own earlier product. Anything else (e.g. a CAP file of another workflow on the
+    same map tag, or a regenerated map at the same path) is refused. A plain CAP run never replaces a pass's file.
+    """
+    if not any(isDiskringHole(f['name']) for f in entry.get('filters') or []):
+        out = []
+        for f in entry.get('filters') or []:   # a plain CAP run: never over a central-hole CAP pass's file
+            if f['name'] == 'diskring' and os.path.isfile(f['output_file']):
+                with np.load(f['output_file']) as d:
+                    meta = json.loads(str(d['meta']))
+                if any(isDiskringHole(n) for n in meta.get('filter_pass', [])):
+                    out.append((f['output_file'], f"written by the central-hole CAP pass {meta['filter_pass']}"))
+        return out
+    names = [f['name'] for f in entry['filters']]
+    st = file_stat(entry['catalogue_file']) if os.path.isfile(entry['catalogue_file']) else None
+    out = []
+    for f in entry['filters']:
+        if not os.path.isfile(f['output_file']):
+            continue
+        try:
+            with np.load(f['output_file']) as d:
+                meta = json.loads(str(d['meta']))
+        except Exception as exc:   # noqa: BLE001
+            out.append((f['output_file'], f"unreadable ({exc})"))
+            continue
+        want = dict(filter_pass=names, map_path=entry['map_path'], catalogue_file=entry['catalogue_file'],
+                    catalogue_size=None if st is None else st['size'], catalogue_mtime=None if st is None else st['mtime'],
+                    limit=limit, aperture_grid=entry['aperture_grid'], filterType=f['name'],
+                    **input_stats(entry['map_path'], mask_path))
+        got = dict(meta, filter_pass=meta.get('filter_pass', [meta.get('filterType')]))
+        diff = [k for k, v in want.items() if got.get(k) != v]
+        if diff:
+            out.append((f['output_file'], 'written by another run: ' + ', '.join(f"{k} {got.get(k)!r}" for k in diff)))
     return out
 
 
@@ -392,8 +522,9 @@ def build_plan(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=No
     return plan
 
 
-def print_plan(cfg: dict, plan: list) -> int:
-    """Print every input and output path with EXISTS/MISSING; returns the number missing."""
+def print_plan(cfg: dict, plan: list, limit=None) -> int:
+    """Print every input and output path with EXISTS/MISSING; returns the number missing (plus, for a central-hole
+    CAP pass, the outputs refused by overwrite_refusals for this limit)."""
     def status(path):
         return 'EXISTS' if os.path.isfile(path) else 'MISSING'
     n_missing = 0
@@ -404,11 +535,18 @@ def print_plan(cfg: dict, plan: list) -> int:
     print(f"aperture grid: {'ThumbStack default radii (no grid tag)' if grid is None else grid}; "
           f"folder{'s' if len(fnames) > 1 else ''} "
           + ', '.join(f"spec_Y3_{f['name']}{'' if grid is None else '_' + grid}" for f in fnames))
-    if len(fnames) > 1 or fnames[0]['hole_edge_index'] is not None:
-        print("one pass over the stamps for the filters " + ', '.join(
-            f['name'] + ('' if f['hole_edge_index'] is None else
-                         f" (hole radius {f['r_hole_arcmin']:.6f}' = bin edge {f['hole_edge_index']})")
-            for f in fnames))
+    if len(fnames) > 1 or fnames[0]['hole_edge_index'] is not None or fnames[0].get('hole_lensing_edge_index') is not None:
+        def describe(f):
+            if f['hole_edge_index'] is not None:
+                return f" (hole radius {f['r_hole_arcmin']:.6f}' = bin edge {f['hole_edge_index']})"
+            if f.get('hole_lensing_edge_index') is not None:
+                return (f" (hole radius {f['r_hole_arcmin']:.6f}' = lensing bin edge {f['hole_lensing_edge_index']} of "
+                        "the v2 filter's 1-6' grid)")
+            return ''
+        print("one pass over the stamps for the filters " + ', '.join(f['name'] + describe(f) for f in fnames))
+        if any(f.get('hole_lensing_edge_index') is not None for f in fnames):
+            print("filtmask of the hole files: " + ("the CAP's (masked pixels within sqrt(2) R)" if len(fnames) > 1
+                                                    else "the hole's own ring (within sqrt(2 R^2 - r_h^2))"))
     print(f"[{status(cfg['mask']['path'])}] mask {cfg['mask']['tag']}: {cfg['mask']['path']}")
     n_missing += status(cfg['mask']['path']) == 'MISSING'
     seen = set()
@@ -433,14 +571,22 @@ def print_plan(cfg: dict, plan: list) -> int:
         else:
             n_missing += s == 'MISSING'
         print(f"[{s}] catalogue {e['cat_name']}: {e['catalogue_file']}")
-    n_out = 0
+    n_out = n_refused = 0
     for e in plan:
+        refused = dict(overwrite_refusals(e, limit, cfg['mask']['path']))
+        cap_hole_pass = any(isDiskringHole(g['name']) for g in e['filters'])
         for f in e['filters']:
             s = 'exists, would be replaced' if os.path.isfile(f['output_file']) else 'new'
+            if f['output_file'] in refused:
+                s = f"exists, REFUSED: {refused[f['output_file']]}"
+                n_refused += 1
+            elif s != 'new' and cap_hole_pass:
+                s = 'exists, same pass (replaced unless --skip-existing skips the whole pass)'
             print(f"[{s}] output {e['map_tag']} {e['cat_name']} {f['name']}: {f['output_file']}")
             n_out += 1
-    print(f"{len(plan)} filtering runs, {n_out} outputs, {n_missing} missing inputs")
-    return n_missing
+    print(f"{len(plan)} filtering runs, {n_out} outputs, {n_missing} missing inputs"
+          + (f", {n_refused} outputs REFUSED (exist from another run)" if n_refused else ''))
+    return n_missing + n_refused
 
 
 ##################################################################################
@@ -498,11 +644,12 @@ def file_stat(path: str) -> dict:
     return {'size': int(st.st_size), 'mtime': float(st.st_mtime)}
 
 
-def existing_matches(entry: dict, limit=None) -> bool:
+def existing_matches(entry: dict, limit=None, mask_path=None) -> bool:
     """True if the output exists and was written for the same map, the same catalogue file (path,
     size and mtime, so its rows are the catalogue's rows) and the same limit. For a pass over several
     filters (entry['filters']), True only if every output of the pass exists and matches (a hole
-    output also on its hole edge), so that a pass is never left half done."""
+    output also on its hole edge), so that a pass is never left half done. A central-hole CAP pass must also match
+    the map's size and mtime and the mask (path, size, mtime; input_stats)."""
     outputs = entry.get('filters') or [{'output_file': entry['output_file'], 'hole_edge_index': None}]
     if not all(os.path.isfile(f['output_file']) for f in outputs):
         return False
@@ -513,6 +660,12 @@ def existing_matches(entry: dict, limit=None) -> bool:
         if not (meta.get('map_path') == entry['map_path'] and meta.get('catalogue_file') == entry['catalogue_file']
                 and meta.get('catalogue_size') == st['size'] and meta.get('catalogue_mtime') == st['mtime']
                 and meta.get('limit') == limit and meta.get('hole_edge_index') == f.get('hole_edge_index')):
+            return False
+        if f.get('hole_lensing_edge_index') is not None and not (
+                meta.get('hole_lensing_edge_index') == f['hole_lensing_edge_index']
+                and meta.get('r_hole_arcmin') == f['r_hole_arcmin']
+                and meta.get('filter_pass', [meta.get('filterType')]) == [g['name'] for g in outputs]
+                and all(meta.get(k) == v for k, v in input_stats(entry['map_path'], mask_path).items())):
             return False
     return True
 
@@ -529,7 +682,7 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
         inputs.
     """
     plan = build_plan(cfg, map_index=map_index, map_tag=map_tag, cat_names=cat_names, limit=limit)
-    n_missing = print_plan(cfg, plan)
+    n_missing = print_plan(cfg, plan, limit)
     if dry_run:
         return 1 if n_missing else 0
     for e in plan:
@@ -540,6 +693,10 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
             raise FileNotFoundError(f"no catalogue {e['catalogue_file']}{hint}")
         if not os.path.isfile(e['map_path']):
             raise FileNotFoundError(f"no map {e['map_path']}")
+        refused = overwrite_refusals(e, limit, cfg['mask']['path'])
+        if refused and not (skip_existing and existing_matches(e, limit, cfg['mask']['path'])):
+            raise ValueError("refusing to overwrite outputs written by another run: "
+                             + '; '.join(f"{p} ({why})" for p, why in refused))
 
     # BUNIT of every map against its configured unit, before the slow reads
     bunits = {}
@@ -569,7 +726,7 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
 
     current_map_path, cmap = None, None
     for e in plan:
-        if skip_existing and existing_matches(e, limit):
+        if skip_existing and existing_matches(e, limit, cfg['mask']['path']):
             print(f"skip {', '.join(f['output_file'] for f in e['filters'])}: "
                   "exist for the same map and catalogue")
             continue
@@ -606,6 +763,10 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
                     limit=limit, random=random_meta, config_path=config_path, config=cfg,
                     aperture_grid=e['aperture_grid'],
                     git_commit=commit, git_dirty=dirty, host=socket.gethostname())
+        if any(isDiskringHole(f['name']) for f in e['filters']):
+            # a central-hole CAP pass also records the map's size and mtime and the mask's (existing_matches,
+            # overwrite_refusals); the other filters' meta is unchanged
+            meta.update(input_stats(e['map_path'], cfg['mask']['path']))
         nu = tsz_maps.map_nu_hz(e['map_cfg'])
         t0 = time.time()
         if stack['filterType'] == HOLE_FILTER:   # one pass, one file per filter, each in its own folder
@@ -613,6 +774,13 @@ def run(cfg: dict, map_index=None, map_tag=None, cat_names=None, limit=None, npr
                            tszFilteringPaths={f['name']: f['output_file'] for f in e['filters']},
                            tszFilterMeta={f['name']: {'hole_edge_index': f['hole_edge_index']}
                                           for f in e['filters'] if f['hole_edge_index'] is not None})
+        elif stack['filterType'] == CAP_HOLE_FILTER:   # the same for the central-hole CAP (and the CAP)
+            names = [f['name'] for f in e['filters']]
+            pass_kw = dict(filterTypes=names if len(names) > 1 else names[0],
+                           tszFilteringPaths={f['name']: f['output_file'] for f in e['filters']},
+                           tszFilterMeta={f['name']: {'hole_lensing_edge_index': f['hole_lensing_edge_index'],
+                                                      'r_hole_arcmin': f['r_hole_arcmin']}
+                                          for f in e['filters'] if f.get('hole_lensing_edge_index') is not None})
         else:
             pass_kw = dict(filterTypes=stack['filterType'])
         TszThumbStack(u, catalog, cmap, cmask, None, name=e['cat_name'], nameLong=e['cat_name'],

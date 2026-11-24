@@ -1,0 +1,56 @@
+# Wide apertures at ACT resolution with a central hole, BGS (DESIY3_BGS), data positions: per-object filtering
+# with the CAP (diskring: disk r <= R minus the ring R < r <= sqrt(2) R) and the central-hole CAP (diskring_hole: annulus
+# r_h < r <= R minus the ring R < r <= sqrt(2 R^2 - r_h^2) of the same area, the ring-ring filter of the older tSZ
+# analysis) in ONE pass over the stamps (make_tsz_stacks_yaml.py), on the aperture grid of the Planck-anchored dust test,
+# R = 5, 7, ..., 15' (planck_dust_BGS.yaml), but on the native-resolution maps of
+# hole_BGS.yaml (map entries copied verbatim) instead of the 5' common beam. Hole
+# radii: the lensing bin edges 2 and 3 of the v2 filter's 1-6' grid (1.96' and 2.59', those of the central-hole v2
+# filter). Outputs: spec_Y3_diskring_r5-15-n6/, spec_Y3_diskring_hole1.96_r5-15-n6/, spec_Y3_diskring_hole2.59_r5-15-n6/
+# under the native map tags (new folders: the 5' runs are under the -cb5- tags). In the pass the hole files carry the
+# CAP's filtmask (masked pixels within sqrt(2) R), so the three filters keep the same objects. Same catalogues, mask
+# and random set as planck_dust_*.yaml / hole_*.yaml, so the rows line up with those files.
+#   python make_tsz_stacks_yaml.py -p configs/tsz/wide_hole_BGS.yaml --dry-run
+# Launcher: slurm/tsz_wide_hole_filter.sh.
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  workdir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/wide_hole/thumbstack_cwd' # cwd while ThumbStack runs (./figures)
+
+stack:
+  filterType: 'diskring_hole' # the central-hole CAP, with the CAP (alsoStandard) in the same pass
+  holeEdgeIndices: [2, 3] # lensing bin edges 2 (1.96', primary) and 3 (2.59', strict) of the v2 filter's 1-6', 9-radius grid
+  alsoStandard: true # also the CAP (diskring) on the same grid: a new product at these native-resolution map tags
+  rApMinArcmin: 5.
+  rApMaxArcmin: 15.
+  nRAp: 6 # R = 5, 7, ..., 15'; the stamp is ceil(2 sqrt(2) 15') = 43' wide (173 x 173 pixels of 0.25')
+  nproc: 64 # default pool size; --nproc overrides
+
+mask:
+  path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits' # the kSZ mask
+  tag: 'kszmask'
+
+data:
+  cat_type: 'BGS'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask' # the kSZ objects
+  cat_names:
+    - 'DESIY3_BGS'
+  cat_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/' # as BGS_dsigma_lensing_full_cigale.yaml
+  cat_fn: 'catalog_{field}_{filter_cut}.txt'
+  fig_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/wide_hole/figs/' # Catalog creates {fig_dir}{cat_name}
+
+positions:
+  type: 'data'
+
+map_defaults:
+  N:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/nilc/published'
+  S:
+    root: '/global/cfs/cdirs/cmb/data/act_dr6/dr6.02/maps/published'
+
+maps: # indices 0-5 for --map-index
+  - {route: 'N', deproj: 'none'} # 0 nilc-fid
+  - {route: 'N', deproj: 'cib', beta: 1.6, T: 24.0} # 1 nilc-cib_b1.6_T24.0
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f090', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 2 night trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f150', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 3 night trio, tapered 1.6' Gaussian
+  - {route: 'S', data: 'act-planck', time: 'night', freq: 'f220', sources: 'map_srcfree', granularity: 'coadd', common_beam: {target: 'gauss', fwhm: 1.6, root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/maps/common_beam'}} # 4 night trio, tapered 1.6' Gaussian
+  - {path: '/pscratch/sd/b/boryanah/ACTxDESI/ACT/hilc_fullRes_TT_17000.fits', tag: 'hilc-fullres-tt-17000', unit: 'uK'} # 5 the production kSZ hILC map (make_stacks_yaml.py; no BUNIT in its header), data only
