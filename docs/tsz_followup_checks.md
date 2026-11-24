@@ -6,12 +6,18 @@ problems. Five cheap checks follow, one section each. Every number below is read
 table (`$TSZ` = `/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI`). All results are provisional;
 interpretations are marked "provisional reading" and are the session's, not established.*
 
+*2026-11-24: section 4 rewritten with the full kSZ-zeroing run for BGS and LRG bins 2–4 (10,000 resamples, 200 shuffles;
+log `/pscratch/sd/r/rhliu/logs/tsz_ksz_zeroing_full_20261124-024419.log`); the BGS preview numbers are kept only as a
+consistency check (4.2). Sections 1–3 and 5 are unchanged.*
+
 ## Summary
 
 1. **y-map family:** on the moment-deprojected NILC maps LRG bin 1 is 0.36–0.39 of FLAMINGO L1_m9 (0.24 at β = 1.2), as on the fiducial (0.38) and CIB-deprojected (0.41) maps.
 2. **Planck-only dust spectrum:** it moves the ACT-resolution y of LRG bins 1–2 by under 7%, of LRG 3–4 and BGS by 17–23%; inner and outer β agree within 1σ (LRG 1–3).
 3. **Dust split (LRG):** the Dn4000 y difference is mostly halo mass (lensing +26% ± 8%, LRG 1); `nilc-fid` − `nilc-cib` tracks W3/W1 at 7–9σ (−0.10 of y_fid, LRG 1) and vanishes under the central-hole v2 filter (`DSigma_lensing_hole`).
-4. **kSZ zeroing:** LRG bin 1 unchanged (0.999 ± 0.019); BGS preview +10% (1.102 ± 0.029) from N × mean v × mean T; BGS and LRG 2–4 full runs pending.
+4. **kSZ zeroing (full run 2026-11-24):** zeroing per cap × 0.1 redshift slice raises the BGS kSZ by 10.2% ± 2.8% (3.7σ;
+   0.91 of the change is the predicted N × mean v × mean T term) and moves no LRG full sample by more than 1.4σ (LRG 1
+   0.999 ± 0.019); the BGS thirds' shuffle-mean null fails under the catalogue-mean convention and passes per cap × slice.
 5. **BGS figure:** θτ is now drawn only for usable fits; BGS has no usable temperature on the fiducial map except its highest stellar-mass third.
 
 ## Conventions used throughout
@@ -460,52 +466,181 @@ Velocity-shuffle mean (outer six, μK) and its expectation N v̄ T̄: full sampl
 but equals its expectation (PTE 0.86). Source: same file (`shuffle_mean_outer6_uK`, `shuffle_mean_outer6_pred_uK`,
 `shuffle_null_pte`, `shuffle_mean_vs_pred_pte`).
 
-### 4.2 BGS (preview: 400 resamples, 200 shuffles)
+### 4.2 BGS (full run, 2026-11-24: 10,000 resamples, 200 shuffles)
 
-| Set | `catalogue` [μK] | `cap` | `cap_dz0.1` | `cap_dz0.05` | `stacked` | `stacked_cap_dz0.1` |
-|---|---|---|---|---|---|---|
-| full | 0.177 ± 0.041 | 0.990 ± 0.011 | 1.102 ± 0.029 | 1.076 ± 0.036 | 0.997 ± 0.001 | 1.105 ± 0.029 |
-| M* third 0 | 0.088 ± 0.071 | 0.958 ± 0.040 | 1.231 ± 0.108 | 1.232 ± 0.131 | 1.021 ± 0.022 | 1.212 ± 0.106 |
-| M* third 1 | 0.148 ± 0.066 | 0.995 ± 0.025 | 1.023 ± 0.060 | 1.003 ± 0.075 | 0.977 ± 0.006 | 1.010 ± 0.060 |
-| M* third 2 | 0.292 ± 0.068 | 0.995 ± 0.011 | 1.098 ± 0.024 | 1.063 ± 0.031 | 1.058 ± 0.008 | 1.108 ± 0.025 |
+kSZ summed over the six outer bins under the production convention (`catalogue`), and each scheme over it, with the error
+of the ratio and, in brackets, the significance of the difference, both from the same resamples:
 
-Source: `$TSZ/ksz_zeroing/preview/nboot400_nshuffle200/BGS/summary.csv` (same columns). The slices of the 2026-11-20
-scratch check (from z = 0; `cap_dz0.1_origin0`) give 1.096 ± 0.035 for the full sample. **These are preview numbers
-(400 resamples, code at `f6b83f9` with uncommitted changes, per the file's metadata), not the production run.**
+| Set | `catalogue` [μK] | `cap` | `cap_dz0.1` | `cap_dz0.05` | `stacked` | `stacked_cap_dz0.1` | `subset_mean` | `subset_cap_dz0.1` | `cap_dz0.1_origin0` |
+|---|---|---|---|---|---|---|---|---|---|
+| full | 0.177 ± 0.038 | 0.990 ± 0.011 (−0.9σ) | 1.102 ± 0.028 (3.7σ) | 1.076 ± 0.034 (2.2σ) | 0.997 ± 0.001 (−6.1σ) | 1.105 ± 0.028 (3.8σ) | – | – | 1.096 ± 0.032 (3.0σ) |
+| M* third 0 | 0.088 ± 0.067 | 0.958 ± 0.041 (−1.0σ) | 1.231 ± 0.106 (2.2σ) | 1.232 ± 0.130 (1.8σ) | 1.021 ± 0.021 (1.0σ) | 1.212 ± 0.104 (2.0σ) | 1.018 ± 0.018 (1.0σ) | 1.207 ± 0.104 (2.0σ) | 1.171 ± 0.128 (1.3σ) |
+| M* third 1 | 0.148 ± 0.066 | 0.995 ± 0.024 (−0.2σ) | 1.023 ± 0.059 (0.4σ) | 1.003 ± 0.074 (0.0σ) | 0.977 ± 0.007 (−3.5σ) | 1.010 ± 0.059 (0.2σ) | 0.982 ± 0.005 (−3.5σ) | 1.014 ± 0.059 (0.2σ) | 1.055 ± 0.069 (0.8σ) |
+| M* third 2 | 0.292 ± 0.067 | 0.995 ± 0.011 (−0.5σ) | 1.098 ± 0.024 (4.0σ) | 1.063 ± 0.030 (2.1σ) | 1.058 ± 0.007 (8.4σ) | 1.108 ± 0.026 (4.1σ) | 1.059 ± 0.007 (8.4σ) | 1.102 ± 0.026 (4.0σ) | 1.087 ± 0.025 (3.5σ) |
 
-Velocity-shuffle null (PTE against zero, all bins), `catalogue` → `cap_dz0.1`: third 0, 2.5e-39 → 0.51; third 1, 1e-8 →
-0.16; third 2, 4.1e-36 → 0.066; full 0.23 → 0.82. Under `catalogue` the shuffle means agree with N v̄ T̄ (PTE 0.55,
-0.21, 0.15 for the thirds). Source: same file.
+Source: `$TSZ/ksz_zeroing/BGS/summary.csv` (`ksz_sum_outer6_uK`, `ksz_sum_outer6_err_boot_uK`,
+`ratio_outer6_vs_catalogue`, `ratio_outer6_vs_catalogue_err`, `diff_outer6_vs_catalogue_signif`). For a selection,
+`catalogue` is the catalogue-mean convention (`catalogue_mean`) and `subset_mean` the production mass-bin convention.
+`cap_dz0.1` slices start at z = 0.01 (`definition`), `cap_dz0.1_origin0` at z = 0 as the 2026-11-20 scratch check.
+
+Against the production mass-bin convention (`subset_mean`) instead (same file, `ratio_outer6_vs_subset_mean`): the
+catalogue-mean scheme gives 0.983 ± 0.017 (−1.0σ), 1.019 ± 0.005 (+3.5σ), 0.945 ± 0.007 (−8.4σ) for thirds 0, 1, 2, and
+`cap_dz0.1` gives 1.209 ± 0.102 (2.0σ), 1.042 ± 0.060 (0.7σ), 1.037 ± 0.022 (1.7σ).
+
+**Consistency with the preview** (400 resamples, `$TSZ/ksz_zeroing/preview/nboot400_nshuffle200/BGS/summary.csv`,
+2026-11-23 17:24): the full run reproduces the preview's `cap_dz0.1` ratio for the full sample (1.102 ± 0.028 against
+1.102 ± 0.029) and for the thirds (1.231, 1.023, 1.098 in both), and `cap_dz0.1_origin0` gives 1.096 ± 0.032 against the
+scratch check's 1.096 ± 0.035. The kSZ sums are identical (same objects, weights and means); only the errors change with
+the number of resamples. The preview is superseded.
 
 **Mechanism.** Write each scheme's change as p_k − p_catalogue = leak + norm, with leak = norm₀ (1/c) Σ_g δ_g N_g T̄_g
 (δ_g the group's mean velocity minus the catalogue mean, N_g and T̄_g over its stacked objects) and norm the change of
-normalisation; an identity checked to 1e-13 (`identity_max_rel`). For BGS `cap_dz0.1` the predicted leak is 0.0166 μK of
-the measured change of 0.0182 μK (0.91; the highest third 0.92). For LRG 1 `cap_dz0.1` the two terms are of opposite
-sign and comparable (−0.0008 and +0.0006 μK), so "the change is the leakage" holds for BGS only. Source:
-`$TSZ/ksz_zeroing/preview/nboot400_nshuffle200/BGS/leakage.csv`, `$TSZ/ksz_zeroing/LRG_z1/leakage.csv`. The BGS catalogue
-mean velocity is 28.8 km/s (cap means 14.7 and 42.1 km/s), and the stacked objects' mean velocity per cap × 0.1 slice
-ranges from −60.6 to +65.1 km/s, against mean filtered temperatures of 0.09–0.62 μK at R0 = 1′ (`diagnostics.csv` and
-the file's metadata).
+normalisation; an identity checked to 1.2e-13 or better (`identity_max_rel`). For the BGS full sample under `cap_dz0.1` the
+predicted leak is 0.0166 μK of the measured change of 0.0182 ± 0.0049 μK (0.91; norm 0.0016 μK); for the thirds 0.95,
+0.62 and 0.92 (third 1's change, 0.0034 ± 0.0088 μK, is not significant). For LRG 1 `cap_dz0.1` the two terms are of
+opposite sign and comparable (leak −0.0008, norm +0.0006 μK); for LRG 2–4 the norm term is small (leak over measured
+change 1.13, 1.14, 1.02) but the changes themselves are within 1.4σ. Source: `$TSZ/ksz_zeroing/{BGS,LRG_z1,LRG_z2,LRG_z3,LRG_z4}/leakage.csv`
+(`diff_outer6_measured_uK`, `leak_outer6_pred_uK`, `norm_outer6_uK`, `leak_over_measured`). The BGS catalogue mean
+velocity is 28.76 km/s (cap means 14.67 and 42.08 km/s), and the stacked objects' mean velocity relative to it, per cap ×
+0.1 slice, ranges from −60.6 to +65.1 km/s, against mean filtered temperatures of 0.094–0.618 μK at R0 = 1′; the
+outer-six sums of the mean filtered temperature per slice run from −0.81 to +0.33 μK (`BGS/diagnostics.csv`, set `full`;
+`ksz_zeroing.npz` metadata `mu_cat_km_s`, `checks.cap_means_catalogue_km_s`).
+
+### 4.3 LRG bins 2–4 (full run, 2026-11-24)
+
+Same columns as 4.2 (`cap` equals `catalogue` exactly for the LRG catalogues, which were zeroed per cap: amplitude ratio
+1 within 1e-14, `A_vs_production_prodcov_all9`; not shown). † the reference sum is negative, so the ratio's direction is
+reversed and the significance (sign of the difference) is the quantity to read.
+
+LRG bin 2:
+
+| Set | `catalogue` [μK] | `cap_dz0.1` | `cap_dz0.05` | `stacked` | `stacked_cap_dz0.1` | `subset_mean` | `subset_cap_dz0.1` |
+|---|---|---|---|---|---|---|---|
+| full | 0.084 ± 0.060 | 0.967 ± 0.069 (−0.5σ) | 1.003 ± 0.079 (0.0σ) | 1.034 ± 0.003 (9.7σ) | 1.001 ± 0.067 (0.0σ) | – | – |
+| M* third 0 | 0.216 ± 0.103 | 1.046 ± 0.046 (1.0σ) | 1.063 ± 0.054 (1.2σ) | 1.007 ± 0.003 (2.2σ) | 1.049 ± 0.050 (1.0σ) | 1.003 ± 0.002 (2.3σ) | 1.046 ± 0.050 (0.9σ) |
+| M* third 1 † | −0.109 ± 0.105 | 1.129 ± 0.094 (−1.4σ) | 1.061 ± 0.106 (−0.6σ) | 0.996 ± 0.001 (5.2σ) | 1.116 ± 0.088 (−1.3σ) | 1.016 ± 0.003 (−5.2σ) | 1.137 ± 0.092 (−1.5σ) |
+| M* third 2 | 0.138 ± 0.102 | 0.971 ± 0.075 (−0.4σ) | 0.954 ± 0.084 (−0.5σ) | 1.049 ± 0.005 (9.4σ) | 1.027 ± 0.067 (0.4σ) | 0.999 ± 0.000 (−9.4σ) | 0.977 ± 0.071 (−0.3σ) |
+
+LRG bin 3:
+
+| Set | `catalogue` [μK] | `cap_dz0.1` | `cap_dz0.05` | `stacked` | `stacked_cap_dz0.1` | `subset_mean` | `subset_cap_dz0.1` |
+|---|---|---|---|---|---|---|---|
+| full | 0.234 ± 0.067 | 0.999 ± 0.005 (−0.2σ) | 0.997 ± 0.011 (−0.3σ) | 1.025 ± 0.003 (7.6σ) | 1.022 ± 0.006 (3.6σ) | – | – |
+| M* third 0 | 0.224 ± 0.116 | 0.980 ± 0.010 (−2.0σ) | 0.965 ± 0.021 (−1.7σ) | 1.014 ± 0.009 (1.6σ) | 0.992 ± 0.014 (−0.6σ) | 1.005 ± 0.003 (1.6σ) | 0.982 ± 0.011 (−1.6σ) |
+| M* third 1 | 0.225 ± 0.116 | 1.026 ± 0.010 (2.6σ) | 1.030 ± 0.021 (1.4σ) | 1.023 ± 0.005 (5.2σ) | 1.046 ± 0.011 (4.3σ) | 0.994 ± 0.001 (−5.2σ) | 1.019 ± 0.010 (1.8σ) |
+| M* third 2 | 0.269 ± 0.116 | 0.995 ± 0.008 (−0.6σ) | 0.998 ± 0.017 (−0.1σ) | 1.018 ± 0.003 (6.9σ) | 1.013 ± 0.009 (1.4σ) | 0.985 ± 0.002 (−6.9σ) | 0.982 ± 0.008 (−2.2σ) |
+
+LRG bin 4:
+
+| Set | `catalogue` [μK] | `cap_dz0.1` | `cap_dz0.05` | `stacked` | `stacked_cap_dz0.1` | `subset_mean` | `subset_cap_dz0.1` |
+|---|---|---|---|---|---|---|---|
+| full | 0.179 ± 0.103 | 0.981 ± 0.014 (−1.4σ) | 0.957 ± 0.034 (−1.3σ) | 0.998 ± 0.000 (−6.7σ) | 0.975 ± 0.018 (−1.4σ) | – | – |
+| M* third 0 † | −0.101 ± 0.182 | 1.053 ± 0.043 (−1.3σ) | 1.093 ± 0.104 (−0.9σ) | 0.964 ± 0.011 (3.1σ) | 1.055 ± 0.065 (−0.8σ) | 0.956 ± 0.014 (3.1σ) | 1.026 ± 0.054 (−0.5σ) |
+| M* third 1 | 0.426 ± 0.181 | 0.989 ± 0.010 (−1.1σ) | 0.973 ± 0.024 (−1.1σ) | 0.999 ± 0.000 (−2.3σ) | 0.986 ± 0.012 (−1.2σ) | 0.999 ± 0.000 (−2.3σ) | 0.990 ± 0.009 (−1.2σ) |
+| M* third 2 | 0.292 ± 0.180 | 0.998 ± 0.014 (−0.2σ) | 1.004 ± 0.036 (0.1σ) | 0.967 ± 0.005 (−6.2σ) | 0.970 ± 0.019 (−1.5σ) | 0.968 ± 0.005 (−6.2σ) | 0.964 ± 0.015 (−2.4σ) |
+
+Source: `$TSZ/ksz_zeroing/{LRG_z2,LRG_z3,LRG_z4}/summary.csv` (columns as in 4.2). The LRG 2 full-sample kSZ is 1.4σ
+(0.084 ± 0.060 μK), so its ratios carry errors of 7–8%.
+
+- Zeroing per cap × slice (`cap_dz0.1`) moves no LRG full sample beyond 1.4σ (0.967 ± 0.069, 0.999 ± 0.005,
+  0.981 ± 0.014 for LRG 2–4) and no LRG third beyond 2.6σ (LRG 3 third 1, 1.026 ± 0.010).
+- Zeroing over the stacked objects (`stacked`) gives small, resolved shifts of the outer-six sum: +3.4% (9.7σ),
+  +2.5% (7.6σ), −0.25% (−6.7σ) for LRG 2–4 (LRG 1 +1.9%, 7.1σ). In the LRG thirds with a positive sum the production
+  mass-bin convention (`subset_mean`) and the catalogue-mean one differ by at most 3.2% (LRG 4 highest third,
+  0.968 ± 0.005, −6.2σ; LRG 3 highest third 0.985 ± 0.002, −6.9σ).
+
+### 4.4 Against production, the shuffle-mean null, and recomputed group means
+
+**Amplitude against the production stack** (full samples; one amplitude fitted over all nine bins with the production
+covariance, its error that of the difference from the same resamples; `catalogue` = 1 exactly is the self-check):
+
+| Sample | `cap` | `cap_dz0.1` | `cap_dz0.05` | `stacked` | `stacked_cap_dz0.1` |
+|---|---|---|---|---|---|
+| LRG 1 | 1.000 (identical) | 0.987 ± 0.0077 | 0.986 ± 0.0089 | 1.000 ± 0.001 | 0.989 ± 0.0069 |
+| LRG 2 | 1.000 (identical) | 1.014 ± 0.0091 | 1.010 ± 0.01 | 1.000 ± 0.00044 | 1.013 ± 0.0088 |
+| LRG 3 | 1.000 (identical) | 1.000 ± 0.0019 | 1.003 ± 0.005 | 1.002 ± 0.0013 | 1.002 ± 0.0023 |
+| LRG 4 | 1.000 (identical) | 0.998 ± 0.0039 | 0.990 ± 0.011 | 1.000 ± 0.00011 | 0.999 ± 0.0053 |
+| BGS | 1.017 ± 0.0064 | 1.084 ± 0.016 | 1.064 ± 0.02 | 1.008 ± 0.00029 | 1.084 ± 0.016 |
+
+Source: `$TSZ/ksz_zeroing/{sample}/summary.csv` (set `full`; `A_vs_production_prodcov_all9`,
+`A_vs_production_prodcov_all9_diff_err`); BGS `cap_dz0.1_origin0` 1.089 ± 0.018. The production files are reproduced to
+3e-14 or better (`checks.production_full_max_rel` in each `ksz_zeroing.npz`). Over all nine bins the BGS change under
+`cap_dz0.1` is +8.4% ± 1.6% (5.3σ, computed here as 0.084/0.016), against +10.2% ± 2.8% in the outer six; for the LRG bins the all-nine and outer-six
+numbers differ (e.g. LRG 2 `stacked`: 1.000 over all nine, 1.034 over the outer six): the `stacked` shifts do not show
+in the nine-bin amplitude.
+
+**Velocity-shuffle mean** (outer six, μK) under `catalogue`, its exact expectation N v̄ T̄, and the PTE of the shuffle
+mean against zero (all bins) under four schemes; last column the stacked objects' mean velocity residual under
+`catalogue`:
+
+| Sample | Set | shuffle mean [μK] | N v̄ T̄ [μK] | PTE mean vs N v̄ T̄ | null PTE `catalogue` | `cap_dz0.1` | `stacked_cap_dz0.1` | `subset_mean` | v̄ residual [km/s] |
+|---|---|---|---|---|---|---|---|---|---|
+| LRG 1 | full | +0.0016 ± 0.0051 | −0.0055 | 0.77 | 0.12 | 0.076 | 0.73 | – | −2.32 |
+| LRG 1 | M* third 0 | −0.0003 ± 0.0089 | −0.0002 | 0.86 | 7.2e-05 | 0.00075 | 0.85 | 0.00078 | −2.96 |
+| LRG 1 | M* third 1 | −0.0113 ± 0.0087 | −0.0035 | 0.28 | 0.11 | 0.2 | 0.3 | 0.17 | −2.5 |
+| LRG 1 | M* third 2 | −0.0123 ± 0.0095 | −0.0090 | 0.81 | 0.22 | 0.032 | 0.76 | 0.041 | −1.58 |
+| BGS | full | +0.0011 ± 0.0025 | +0.0005 | 0.66 | 0.23 | 0.82 | 0.81 | – | 0.627 |
+| BGS | M* third 0 | −0.0053 ± 0.0049 | −0.0018 | 0.55 | 2.5e-39 | 0.51 | 0.49 | 0.089 | 7.01 |
+| BGS | M* third 1 | +0.0123 ± 0.0048 | +0.0034 | 0.21 | 1e-08 | 0.16 | 0.24 | 0.073 | 3.79 |
+| BGS | M* third 2 | −0.0212 ± 0.0043 | −0.0167 | 0.15 | 4.1e-36 | 0.066 | 0.22 | 0.16 | −8.96 |
+| LRG 2 | full | +0.0036 ± 0.0043 | −0.0028 | 0.17 | 0.097 | 0.079 | 0.15 | – | −1.04 |
+| LRG 2 | M* third 0 | +0.0109 ± 0.0073 | −0.0015 | 0.38 | 0.046 | 0.061 | 0.43 | 0.17 | −1.42 |
+| LRG 2 | M* third 1 | +0.0069 ± 0.0075 | −0.0004 | 0.41 | 0.41 | 0.26 | 0.28 | 0.33 | −0.16 |
+| LRG 2 | M* third 2 | −0.0158 ± 0.0070 | −0.0068 | 0.79 | 0.37 | 0.38 | 0.77 | 0.35 | −1.5 |
+| LRG 3 | full | −0.0108 ± 0.0046 | −0.0057 | 0.13 | 0.0017 | 0.0021 | 0.14 | – | −2.43 |
+| LRG 3 | M* third 0 | −0.0046 ± 0.0085 | −0.0031 | 0.42 | 0.015 | 0.013 | 0.43 | 0.085 | −3.71 |
+| LRG 3 | M* third 1 | −0.0031 ± 0.0081 | −0.0053 | 0.77 | 0.31 | 0.31 | 0.75 | 0.19 | −1.91 |
+| LRG 3 | M* third 2 | +0.0028 ± 0.0083 | −0.0049 | 0.97 | 1 | 1 | 0.97 | 0.98 | −1.35 |
+| LRG 4 | full | −0.0015 ± 0.0068 | +0.0004 | 0.21 | 0.24 | 0.24 | 0.22 | – | 0.129 |
+| LRG 4 | M* third 0 | −0.0104 ± 0.0135 | −0.0036 | 0.39 | 0.41 | 0.42 | 0.38 | 0.37 | −1.3 |
+| LRG 4 | M* third 1 | +0.0123 ± 0.0133 | +0.0003 | 0.54 | 0.52 | 0.54 | 0.57 | 0.55 | 0.158 |
+| LRG 4 | M* third 2 | +0.0263 ± 0.0127 | +0.0096 | 0.15 | 0.055 | 0.056 | 0.16 | 0.15 | 1.81 |
+
+Source: `$TSZ/ksz_zeroing/{sample}/summary.csv` (`shuffle_mean_outer6_uK`, `shuffle_mean_outer6_err_uK`,
+`shuffle_mean_outer6_pred_uK`, `shuffle_mean_vs_pred_pte`, `shuffle_null_pte`, `mean_vR_residual_stacked_km_s`). The
+`stacked*` schemes pass the null by construction.
+
+- The BGS thirds fail the null under `catalogue` (PTE 2.5e-39, 1e-08, 4.1e-36) with stacked-object mean velocities of
+  +7.0, +3.8 and −9.0 km/s; the measured shuffle means agree with N v̄ T̄ (PTE 0.55, 0.21, 0.15). The null passes under
+  the production mass-bin convention (`subset_mean`: 0.089, 0.073, 0.16) and under `cap_dz0.1` (0.51, 0.16, 0.066). The
+  BGS full sample passes under every scheme (0.23 under `catalogue`).
+- Among the LRG bins only LRG 3's full sample (PTE 0.0017) and lowest third (0.015), LRG 1's lowest third (7.2e-05) and
+  LRG 2's lowest third (0.046) fail the null under `catalogue`; each shuffle mean agrees with its N v̄ T̄ (PTE ≥ 0.13).
+
+**Recomputed group means** (`recompute.csv`: the group means of `stacked_cap_dz0.1` recomputed inside each resample):
+the errors of the sums change by under 0.1% in every sample; the errors of the differences from `catalogue` change by
+under 0.7% for BGS, but by up to +29% for LRG 4 (highest third: 0.0056 to 0.0072 μK, significance 1.54 to 1.20), +23%
+for LRG 3 (third 1: 4.35σ to 3.55σ) and +13% for the LRG 3 full sample (3.56σ to 3.17σ). The fixed-means bootstrap
+therefore overstates the significance of the small LRG `stacked_cap_dz0.1` differences; the BGS ones stand.
+
+### 4.5 What it can and cannot show; the BGS production catalogues
 
 **What it can and cannot show.** A significant difference between two schemes says the choice matters given a non-zero
 mean temperature; it does not say which is right. Only zeroing over the stacked objects of each group sets v̄ = 0 for
 the objects actually stacked and so removes the N v̄ T̄ term exactly; for those schemes the shuffle-mean null passes by
-construction and is no longer an independent test (README).
+construction and is no longer an independent test (`$TSZ/ksz_zeroing/README.md`). Ratios to a negative sum (LRG 2
+third 1, LRG 4 third 0) are not informative, and those to a sum below 2σ (the LRG 2 and LRG 4 full samples, most LRG 2–4
+thirds, BGS third 0) are noisy in their reference; the significance of the difference, from the same resamples, is the
+quantity to read.
 
-**Provisional reading.** BGS's kSZ amplitude is about 10% low under the production convention, from the redshift
-dependence of the mean velocity; LRG bin 1 is unaffected at the 2% level by catalogue-row zeroing.
+**What the run implies for the BGS production catalogues** (stated, not recommended; the convention and any rezeroing are
+the user's decision, S80): the BGS production velocities are zeroed once over the whole catalogue (mean 28.76 km/s), not
+per cap or redshift slice. Under that convention the BGS full-sample kSZ (0.177 ± 0.038 μK, outer six) is 10.2% ± 2.8%
+below its value with per-cap × 0.1-slice zeroing (3.7σ; 8.4% ± 1.6% over all nine bins), and 0.91 of the difference is
+the predicted N v̄ T̄ term of the slices' mean velocities (−60.6 to +65.1 km/s) times their mean filtered temperatures. Per
+cap alone changes nothing (0.990 ± 0.011). The production mass-bin convention (`subset_mean`) already passes the BGS
+thirds' shuffle null; the catalogue-mean convention does not. Every BGS kSZ or τ number computed from the production
+catalogues (the mass-differential τ rows, the tSZ/kSZ ratios) carries this choice; the LRG ones are not affected beyond
+their errors.
 
-### 4.3 Pending (full run queued)
+**Provisional reading** (the session's). BGS's kSZ amplitude is about 10% lower under the production convention than
+with per-cap × redshift-slice zeroing, from the redshift dependence of the mean velocity; the LRG bins are unaffected by
+catalogue-row zeroing at the 1.4σ level (full samples), and the stacked-object schemes move them by at most 3.4% of the
+outer-six sum.
 
-| Sample | Rows to be filled | State |
-|---|---|---|
-| BGS | the full sample × 9 schemes, and three M* thirds and six M* percentile bins × 11 schemes (the `subset_*` schemes apply to selections only; `cap_dz0.1_origin0` added for BGS), at 10,000 resamples; `leakage`, `recompute`, `diagnostics`, figures | pending (full run queued); the preview above is to be replaced |
-| LRG 2 | the full sample × 8 schemes; thirds and six percentile bins × 10 schemes | pending (full run queued) |
-| LRG 3 | same | pending (full run queued) |
-| LRG 4 | same | pending (full run queued) |
-
-Figures (LRG 1 only): `$TSZ/ksz_zeroing/figures/ksz_zeroing_LRG_z1_{profiles,sums,shuffle}.png`. The BGS preview has no
-figures.
+Figures: `$TSZ/ksz_zeroing/figures/ksz_zeroing_{LRG_z1,LRG_z2,LRG_z3,LRG_z4,BGS}_{profiles,sums,shuffle}.png` (LRG 1
+from 2026-11-23, the others from the 2026-11-24 run; not copied to the main checkout). The six stellar-mass percentile
+bins are in the same `summary.csv` files (sets `mstar-pct*`) and are not tabulated here.
 
 ---
 
@@ -560,12 +695,15 @@ residual dominates.
 | 1 | `$TSZ/ymap_family/` (`ymap_family.csv` 17:36, `headline.csv`, `sims.csv`, `reproduce.csv`, `inputs.json`, `README.md`, `figures/`) |
 | 2 | `$TSZ/planck_dust_spectrum_only/` (`act_refit_spectra.csv`, `spectrum_split.csv`, `beta_gradient/beta_gradient_summary.csv` 17:51; `fit_summary`, `amplitude_cap5`, `README.md`, `figures/`) |
 | 3 | `$TSZ/dust_split/` (`differences`, `retained`, `lensing_groups`, `p_fit`, `mass_vs_leakage`, `leakage`, `y_over_tau`, `missing.md`, `run.json`: 22:20, rewritten shortly before this document was written; `format_check_nboot300/` is a format check, not results); `$TSZ/selections/summary/extra/` (16:52) |
-| 4 | `$TSZ/ksz_zeroing/LRG_z1/` (17:53; code `0b5499a` with uncommitted changes, per `ksz_zeroing.npz` metadata), `$TSZ/ksz_zeroing/preview/nboot400_nshuffle200/BGS/` (17:24; `f6b83f9`, uncommitted changes) |
+| 4 | `$TSZ/ksz_zeroing/LRG_z1/` (17:53; code `0b5499a` with uncommitted changes, per `ksz_zeroing.npz` metadata); `$TSZ/ksz_zeroing/{BGS,LRG_z2,LRG_z3,LRG_z4}/` (2026-11-24 02:52–02:59; code `674a886` with uncommitted changes, per each `ksz_zeroing.npz`): `summary`, `leakage`, `recompute`, `diagnostics`, `group_means`, `profiles` (`.csv`, `.md`), `ksz_zeroing.npz`; `$TSZ/ksz_zeroing/README.md` (2026-11-24 02:59), `figures/`; superseded preview `$TSZ/ksz_zeroing/preview/nboot400_nshuffle200/BGS/` (17:24; `f6b83f9`, uncommitted changes) |
 | 5 | `$TSZ/ksz_ratio/ksz_ratio_more_randoms.csv` (2026-11-19), `$TSZ/ksz_ratio/figures/*_fitguard3.*` (17:46) |
 
 ## Not done / pending
 
-- kSZ zeroing: the full run for BGS (10,000 resamples) and LRG bins 2–4 (section 4.3), queued.
+- kSZ zeroing: the full run for BGS and LRG bins 2–4 is done (2026-11-24, section 4). Open: the convention, and whether
+  the BGS production catalogues are rezeroed per cap × redshift slice (the user's decision, S80); the six percentile
+  bins are computed but not written up; the run's code was `674a886` with uncommitted changes (the committed state that
+  matches it is not recorded).
 - Dust split: BGS (no TARGETID in its catalogues); the lensing of the model-Dn4000 quartiles (products missing,
   `$TSZ/dust_split/missing.md`); a check of the LRG 2 W3/W1 lensing difference (outer six against all nine bins).
 - y-map family: the stellar-mass thirds on the moment-deprojected maps (no stacks).
@@ -598,7 +736,12 @@ python desi/spec_Y3/tsz_hole_ksz.py -p desi/spec_Y3/configs/tsz/massdiff_ksz_LRG
 python desi/spec_Y3/tsz_dust_split.py -p desi/spec_Y3/configs/tsz/dust_split.yaml [--samples LRG_z1 ...]
 # 4. kSZ zeroing (LRG_z1 on a login node, 161 s at nproc 4; BGS and LRG 2-4 in a job)
 python -u desi/spec_Y3/tsz_ksz_zeroing.py -p desi/spec_Y3/configs/tsz/ksz_zeroing.yaml --samples LRG_z1 --nproc 4
+python -u desi/spec_Y3/tsz_ksz_zeroing.py -p desi/spec_Y3/configs/tsz/ksz_zeroing.yaml --samples BGS LRG_z2 LRG_z3 LRG_z4 --nproc 60
 ```
+
+The BGS and LRG 2–4 zeroing run (2026-11-24, inside job 61910804 after the BGS filtering, launched from `desi/spec_Y3/`)
+took 15 min 8 s of wall time (log `/pscratch/sd/r/rhliu/logs/tsz_ksz_zeroing_full_20261124-024419.log`); per sample 419 s
+(BGS), 135 s, 103 s and 35 s (LRG 2–4) (`timing_s` in each `ksz_zeroing.npz`).
 
 The lensing in the dust-proxy groups is a DESIxHSC-Lensing product (`dust_split.yaml`, `lensing:` section; that repo at
 `7a9afdf` per the config comment); its run commands are not recorded here.
