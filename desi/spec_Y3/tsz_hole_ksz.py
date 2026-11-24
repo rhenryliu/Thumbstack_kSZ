@@ -100,6 +100,18 @@ config, git state), {sample}/{filter}/{profiles,summary}.{csv,md} (tsz_pilot_sum
     python desi/spec_Y3/tsz_hole_ksz.py -p desi/spec_Y3/configs/tsz/hole_ksz_LRG.yaml [--nproc P] [--samples ...]
     python desi/spec_Y3/tsz_hole_ksz.py -p ... --check production [--samples LRG_z1 LRG_z2 ...] [--check-n-boot 300]
     python desi/spec_Y3/tsz_hole_ksz.py -p ... --check smoke --smoke-root PATH [--samples LRG_z1]
+
+The CAP family (config ``standard: diskring``; default ``DSigma_lensing``, everything above): the standard filter is
+the CAP (`diskring`) and the other filters are central-hole CAPs (`diskring_hole<r_h>`, e.g. on the 5-15' grid of
+configs/tsz/wide_hole_ksz_*.yaml). Every filter, the CAP included, comes from the driver's .npz files of one pass
+over the stamps (make_tsz_stacks_yaml.py, filterType diskring_hole with alsoStandard): there is no production kSZ
+stack at these apertures, so the production guard does not apply, and the config must say so with
+``production_guard: false`` (refused otherwise, and refused with the v2 filter); 'production' sources and the check
+modes are refused. Each file's meta must name its filter (filterType); a hole file must carry r_hole_arcmin and
+hole_lensing_edge_index (no valid_bins: every bin is valid) with the name's radius to 0.005'. The point-source flags
+of every filter must equal the CAP's on every row (in the pass they share the CAP's filtmask). ``outer_r_min`` /
+``outer_n_bins`` then select the bins of the *_outer6 sums (all six for R = 5-15'). The outputs carry
+hole_lensing_edge_index in addition. Without the key nothing changes.
 """
 
 import os
@@ -140,11 +152,32 @@ SMOKE_TOL = 1e-12
 SUMS_TOL = 1e-10                     # sums route against the direct estimator (W1)
 HOLE_NAME_TOL = 0.005                # radius in the filter name against r_hole_arcmin [arcmin]
 HOLE_NAME = re.compile(r'^' + STANDARD + r'_hole([0-9]+(?:\.[0-9]+)?)$')
+CAP = 'diskring'                     # the CAP: the standard filter of the CAP family (config standard)
+CAP_HOLE_NAME = re.compile(r'^' + CAP + r'_hole([0-9]+(?:\.[0-9]+)?)$')   # the central-hole CAP
 _SHARED: Dict = {}
 
 
 ##################################################################################
 # Inputs
+
+def standard_of(cfg: Dict) -> str:
+    """The standard filter of the config: ``DSigma_lensing`` (the v2 filter, default) or ``diskring`` (the CAP).
+
+    Raises:
+        ValueError: If ``standard`` is neither; if it is the CAP and the config does not set ``production_guard:
+            false`` (the production guard does not apply: there is no production kSZ stack at these apertures); if
+            ``production_guard`` is set for the v2 filter (its guard always runs).
+    """
+    std = cfg.get('standard', STANDARD)
+    if std not in (STANDARD, CAP):
+        raise ValueError(f"standard must be {STANDARD} or {CAP}, got {std!r}")
+    if std == CAP and cfg.get('production_guard', True) is not False:
+        raise ValueError(f"standard {CAP}: the production guard does not apply (no production kSZ stack of the CAP "
+                         "at these apertures); say so with production_guard: false")
+    if std == STANDARD and 'production_guard' in cfg:
+        raise ValueError(f"production_guard is for standard {CAP} only; the {STANDARD} guard always runs")
+    return std
+
 
 def load_filtering(path: str) -> Dict:
     """One per-object filtering ``.npz`` of make_tsz_stacks_yaml.py, with the hole keys when present.
@@ -174,7 +207,11 @@ def load_filtering(path: str) -> Dict:
                'hole_edge_index': int(f['hole_edge_index']) if 'hole_edge_index' in f.files else None,
                'meta': json.loads(str(f['meta'])) if 'meta' in f.files else {}, 'path': os.path.realpath(path),
                'hole_keys': all(k in f.files for k in ('RApEdgesArcmin', 'valid_bins', 'r_hole_arcmin',
-                                                       'hole_edge_index'))}
+                                                       'hole_edge_index')),
+               'hole_lensing_edge_index': int(f['hole_lensing_edge_index']) if 'hole_lensing_edge_index' in f.files
+               else None,
+               'cap_hole_keys': all(k in f.files for k in ('r_hole_arcmin', 'hole_lensing_edge_index'))
+               and not any(k in f.files for k in ('valid_bins', 'hole_edge_index'))}
     n, nrap = fm.shape
     if out['filtmask'].shape != (n, nrap) or out['radii'].shape != (nrap,) or out['valid'].shape != (nrap,):
         raise ValueError(f"inconsistent shapes in {path}")
@@ -615,6 +652,9 @@ def load_inputs(cfg: Dict, spec: Dict, source: str = 'npz', tsz_root: Optional[s
     files. All filters must have the catalogue's rows; the point-source flags of each filter are compared with the
     v2 filter's on every row, and more than ``ps_flag_max_differing_rows`` (default 0) differing rows raise.
     """
+    std = standard_of(cfg)
+    if std != STANDARD and source == 'production':
+        raise ValueError(f"standard {std}: no production text files (source 'production' is for {STANDARD})")
     filters, recs = {}, {}
     n_cat = None
     if source == 'production':
@@ -622,12 +662,16 @@ def load_inputs(cfg: Dict, spec: Dict, source: str = 'npz', tsz_root: Optional[s
     else:
         names = list(cfg['filters'])
     srcs = cfg.get('filter_sources') or {}
+    if std == CAP:   # the names first, before any file is read
+        for name in names:
+            if name != CAP and not CAP_HOLE_NAME.match(name):
+                raise ValueError(f"{name}: not {CAP} nor {CAP}_hole<radius>")
     for name in names:
         src = 'production' if source == 'production' else srcs.get(name, 'npz')
         if src not in ('production', 'npz'):
             raise ValueError(f"{name}: unknown filter source {src!r}")
         if src == 'production':
-            if name != STANDARD:
+            if name != STANDARD or std != STANDARD:
                 raise ValueError(f"{name}: only {STANDARD} has production text files")
             f = production_filter(cfg, spec, limit=limit)
         else:
@@ -642,7 +686,29 @@ def load_inputs(cfg: Dict, spec: Dict, source: str = 'npz', tsz_root: Optional[s
                 if key in f['meta'] and f['meta'][key] != cfg['filtering'][key]:
                     raise ValueError(f"{name}: {f['path']} has {key} {f['meta'][key]}, not "
                                      f"{cfg['filtering'][key]}")
-        if name != STANDARD:
+        if std == CAP:
+            if f['meta'].get('filterType') != name:
+                raise ValueError(f"{name}: {f['path']} meta filterType is {f['meta'].get('filterType')!r}")
+            if name != CAP:
+                mh = CAP_HOLE_NAME.match(name)
+                if not mh:
+                    raise ValueError(f"{name}: not {CAP} nor {CAP}_hole<radius>")
+                if not f['cap_hole_keys']:
+                    raise ValueError(f"{name}: {f['path']} lacks the central-hole CAP keys (r_hole_arcmin, "
+                                     "hole_lensing_edge_index) or has the central-hole v2 filter's")
+                if abs(float(mh.group(1)) - f['r_hole']) > HOLE_NAME_TOL:
+                    raise ValueError(f"{name}: r_hole_arcmin {f['r_hole']:.6g} differs from the name's radius by more "
+                                     f"than {HOLE_NAME_TOL}'")
+                if not np.all(f['valid']) or not f['r_hole'] < float(np.min(f['radii'])):
+                    raise ValueError(f"{name}: a central-hole CAP has every bin valid and r_hole < the smallest R")
+                import tsz_stack
+                edges, ie = tsz_stack.cap_hole_reference_edges(), f['hole_lensing_edge_index']
+                if not (0 <= ie < len(edges) and np.isclose(edges[ie], f['r_hole'], rtol=1e-9, atol=0.)):
+                    raise ValueError(f"{name}: r_hole_arcmin {f['r_hole']} is not lensing bin edge {ie} of "
+                                     f"{np.round(edges, 6).tolist()}")
+            elif f['hole_keys'] or f['cap_hole_keys']:
+                raise ValueError(f"{name}: {f['path']} carries hole keys")
+        elif name != STANDARD:
             mh = HOLE_NAME.match(name)
             if not mh:
                 raise ValueError(f"{name}: not {STANDARD} nor {STANDARD}_hole<radius>")
@@ -659,13 +725,13 @@ def load_inputs(cfg: Dict, spec: Dict, source: str = 'npz', tsz_root: Optional[s
         elif len(f['filtmap']) != n_cat:
             raise ValueError(f"{name}: {len(f['filtmap'])} rows, other filters {n_cat}")
         filters[name], recs[name] = f, rec
-    if STANDARD in filters:
-        ps0 = np.abs(filters[STANDARD]['filtmask'][:, -1]) < 1.
+    if std in filters:
+        ps0 = np.abs(filters[std]['filtmask'][:, -1]) < 1.
         for name, f in filters.items():
             d = int(np.sum((np.abs(f['filtmask'][:, -1]) < 1.) ^ ps0))
             recs[name]['ps_flag_rows_differing_from_standard'] = d
             if d > int(cfg.get('ps_flag_max_differing_rows', 0)):
-                raise ValueError(f"{name}: point-source flags differ from {STANDARD}'s on {d} rows (allowed "
+                raise ValueError(f"{name}: point-source flags differ from {std}'s on {d} rows (allowed "
                                  f"{int(cfg.get('ps_flag_max_differing_rows', 0))}): the rows may not be aligned")
     return filters, recs
 
@@ -686,14 +752,15 @@ def run_sample(cfg: Dict, sample: str, spec: Dict, source: str = 'npz', n_boot: 
         A result dict (sets, bootstrap/jackknife/shuffle profiles, per-filter arrays, rows of the tables).
     """
     t0 = time.time()
+    std = standard_of(cfg)
     n_boot = int(cfg.get('n_boot', 10000) if n_boot is None else n_boot)
     vR_all = J.read_velocities(spec['catalogue'])
     filters, recs = load_inputs(cfg, spec, source, tsz_root, limit)
     n_rows = len(next(iter(filters.values()))['filtmap'])
     if limit is None and n_rows != len(vR_all):
         raise ValueError(f"{sample}: {len(vR_all)} catalogue rows, {n_rows} per-object rows")
-    if STANDARD not in filters:
-        raise ValueError(f"{sample}: {STANDARD} must be among the filters (the guard and the row alignment need it)")
+    if std not in filters:
+        raise ValueError(f"{sample}: {std} must be among the filters (the guard and the row alignment need it)")
     lax = bool(cfg.get('allow_missing_catalogue_meta', False))
     for name, f in filters.items():
         if recs[name]['source'] == 'npz':
@@ -721,7 +788,11 @@ def run_sample(cfg: Dict, sample: str, spec: Dict, source: str = 'npz', n_boot: 
 
     # guard: the v2 filter's full sample, with its own catalogMask, reproduces production
     checks = {}
-    if STANDARD in filters and guard and limit is None:
+    if std != STANDARD:
+        checks['production_guard'] = (f'not applicable: the standard filter {std} comes from the driver .npz '
+                                      '(no production kSZ stack at these apertures; production_guard: false)')
+        print(f"[hole-ksz] {sample}: production guard not applicable ({std} from the driver .npz)", flush=True)
+    elif STANDARD in filters and guard and limit is None:
         prod = np.loadtxt(os.path.join(production_dir(cfg, spec), f'{STANDARD}_ksz_uniformweight_measured.txt'))
         f = filters[STANDARD]
         if not np.allclose(prod[:, 0], f['radii'], rtol=1e-12, atol=0):
@@ -791,8 +862,8 @@ def run_sample(cfg: Dict, sample: str, spec: Dict, source: str = 'npz', n_boot: 
            'tau_per_uK': factor, 'checks': checks, 'mu_cat': mu_cat,
            'timing_s': {'total': time.time() - t0, 'bootstrap': t_boot},
            'overlap': {(fn, sel): (int(np.sum(sets[(fn, sel, 'catalogue_mean')]['mask']
-                                              & ~sets[(STANDARD, sel, 'catalogue_mean')]['mask'])),
-                                   int(np.sum(sets[(STANDARD, sel, 'catalogue_mean')]['mask']
+                                              & ~sets[(std, sel, 'catalogue_mean')]['mask'])),
+                                   int(np.sum(sets[(std, sel, 'catalogue_mean')]['mask']
                                               & ~sets[(fn, sel, 'catalogue_mean')]['mask'])))
                        for fn in filters for sel in sels}}
     res['arrays'], res['rows'], res['summary'] = assemble(cfg, res, spec)
@@ -851,6 +922,8 @@ def assemble(cfg: Dict, res: Dict, spec: Dict) -> Tuple[Dict, List[Dict], List[D
              'mean_vR_removed_km_s': np.array([res['per'][k]['mu'] for k in keys])}
         if f['edges'] is not None:
             a['RApEdgesArcmin'] = f['edges']
+        if f.get('hole_lensing_edge_index') is not None:   # the central-hole CAP
+            a['hole_lensing_edge_index'] = np.array(f['hole_lensing_edge_index'])
         if cfg.get('save_samples', True):
             a['boot_samples_uK'] = boot
         # the joint covariance per convention across (selection, bin): the full sample, then each selection
@@ -954,9 +1027,10 @@ def write_outputs(cfg: Dict, res: Dict, spec: Dict) -> None:
     root = cfg['output']['root']
     out_dir = output_dir(cfg)
     commit, dirty = git_state()
+    std = standard_of(cfg)
     meta = {'sample': res['sample'], 'spec': spec, 'config': cfg, 'inputs': res['recs'],
             'catalogue': file_info(spec['catalogue']), 'selections': res['sel_info'],
-            'production_dir': production_dir(cfg, spec), 'checks': res['checks'],
+            'production_dir': production_dir(cfg, spec) if std == STANDARD else None, 'checks': res['checks'],
             'common_mask': bool(cfg.get('common_mask', False)), 'n_boot': res['n_boot'], 'seed': cfg['seed'], 'n_patch': res['n_patch'], 'n_vshuffle': res['n_shuffle'],
             'vshuffle_seed0': cfg.get('vshuffle_seed0', 0), 'n_union': res['n_union'],
             'mean_vR_catalogue_km_s': res['mu_cat'], 'constants': dict(cfg['conversion'], r_V=spec['r_V']),
@@ -964,6 +1038,11 @@ def write_outputs(cfg: Dict, res: Dict, spec: Dict) -> None:
             'script': {'path': os.path.abspath(__file__), 'sha256': sha256(os.path.abspath(__file__))},
             'timing_s': res['timing_s'], 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z',
             'what': WHAT}
+    note_x = NOTE
+    if std != STANDARD:   # the CAP family: its own standard and outer bins
+        r_min = float(cfg.get('outer_r_min', 2.875))
+        meta.update(standard=std, what=WHAT.replace(NOTE, '') + cap_note(r_min))
+        note_x = cap_note(r_min)
     for fn, a in res['arrays'].items():
         d = os.path.join(out_dir, res['sample'], fn)
         tsz_stack.save_npz_atomic(os.path.join(d, 'ksz_hole.npz'), root,
@@ -972,12 +1051,12 @@ def write_outputs(cfg: Dict, res: Dict, spec: Dict) -> None:
                 f"(tsz_hole_ksz.py, {datetime.date.today().isoformat()}): valid bins only; errors from {res['n_boot']} "
                 f"joint bootstrap resamples (and a {res['n_patch']}-patch jackknife); {res['n_shuffle']} velocity shuffles "
                 "(ThumbStack's vshuffle). Conventions (decision S34, open): catalogue_mean = the whole catalogue's mean "
-                "vR removed; subset_mean = the selection's own. tau = T_kSZ / (r_V T_CMB v_los / c). " + NOTE)
+                "vR removed; subset_mean = the selection's own. tau = T_kSZ / (r_V T_CMB v_los / c). " + note_x)
         write_table([r for r in res['rows'] if r['filter'] == fn], os.path.join(d, 'profiles'), root, note)
         write_table([r for r in res['summary'] if r['filter'] == fn], os.path.join(d, 'summary'), root, note)
     jf = res['joint_filters']
     tsz_stack.save_npz_atomic(os.path.join(out_dir, res['sample'], 'joint_filters_full.npz'), root,
-                              meta=np.array(json.dumps(dict(meta, what='full sample across (filter, bin). ' + WHAT),
+                              meta=np.array(json.dumps(dict(meta, what='full sample across (filter, bin). ' + meta['what']),
                                                        default=str)),
                               **jf)
     print(f"[hole-ksz] {res['sample']}: wrote {os.path.join(out_dir, res['sample'])}", flush=True)
@@ -993,6 +1072,12 @@ WHAT = ("ksz_uniformweight on the valid bins; sets labelled selection|convention
         "in set_labels order. In the bootstrap and the jackknife the mean velocity removed, the stacked mask and the "
         "patches are fixed (std(v) and the sums are recomputed); the joint jackknife covariance across many sets has "
         "rank <= n_patch - 1 and is not invertible with 100 patches. " + NOTE)
+
+
+def cap_note(r_min: float) -> str:
+    """NOTE for the CAP family (config standard: diskring)."""
+    return (NOTE.replace("(R0 >= 2.875', six bins valid for every filter)", f"(R0 >= {r_min:g}', every filter's bins)")
+            .replace("the v2 filter's", "the CAP's (diskring)"))
 
 
 def output_dir(cfg: Dict) -> str:
@@ -1022,6 +1107,8 @@ def thumbstack_bootstrap(T: np.ndarray, v: np.ndarray, iboot: Sequence[int]) -> 
 
 def check_production(cfg: Dict, samples: Sequence[str], n_boot: int, nproc: int) -> Dict:
     """--check production (module docstring); returns the record, with 'failed' listing the failures."""
+    if standard_of(cfg) != STANDARD:
+        raise ValueError(f"--check production is for standard {STANDARD} only")
     tol = float(cfg['production'].get('tol', 1e-10))
     ck = cfg.get('check') or {}
     rec, failed = {}, []
@@ -1106,6 +1193,8 @@ def smoke_file(cfg: Dict, spec: Dict, filt: str, smoke_root: str) -> Optional[st
 
 def check_smoke(cfg: Dict, samples: Sequence[str], smoke_root: str, nproc: int) -> Dict:
     """--check smoke (module docstring); returns the record, with 'failed' listing the failures."""
+    if standard_of(cfg) != STANDARD:
+        raise ValueError(f"--check smoke is for standard {STANDARD} only")
     rec, failed = {}, []
     for sample in samples:
         spec = cfg['samples'][sample]

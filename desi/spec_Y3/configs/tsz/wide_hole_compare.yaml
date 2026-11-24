@@ -1,0 +1,102 @@
+# tsz_wide_hole_compare.py: the wide apertures at ACT resolution with a central hole: the CAP (diskring) and the
+# central-hole CAP (diskring_hole, holes at the lensing bin edges 2 = 1.96' and 3 = 2.59' of the v2 filter's grid) at
+# R = 5, 7, ..., 15' on the native-resolution maps; data tables now, data against simulations once the simulation
+# summary exists (sims.summary_dir). Provisional. From desi/spec_Y3/ in rhliu_tSZ:
+#   python tsz_wide_hole_compare.py -p configs/tsz/wide_hole_compare.yaml --joint-jk [--samples LRG_z1]   (heavy: a job)
+#   python tsz_wide_hole_compare.py -p configs/tsz/wide_hole_compare.yaml [--samples ...] [--sim-summary DIR]
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/wide_hole/compare
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]
+
+# The three filters; the first is the standard (the CAP). stack_config: the tsz_stack.py config of the data stacks
+# (relative to desi/spec_Y3/), {sample} filled in; sim: the filter's name in the simulation summary (wide_hole_restack.py's layout:
+# see the script's docstring).
+filters:
+  - {name: diskring, label: cap, sim: cap, stack_config: 'configs/tsz/stack_wide_hole_{sample}_diskring.yaml'}
+  - {name: diskring_hole1.96, label: hole1.96, sim: hole2, stack_config: 'configs/tsz/stack_wide_hole_{sample}_diskring_hole1.96.yaml'}
+  - {name: diskring_hole2.59, label: hole2.59, sim: hole3, stack_config: 'configs/tsz/stack_wide_hole_{sample}_diskring_hole2.59.yaml'}
+
+data:
+  difference: [data, random-s1]
+  outlier_label: none
+  # full sample (null) and the stellar-mass thirds (data third minus the FULL sample's random stack: the 'rc' outputs)
+  selections: [null, mstar-bin0of3, mstar-bin1of3, mstar-bin2of3]
+  cov: cov_jk
+  r_min: 5.0                   # every aperture R = 5-15' (the sums run over all six)
+  ymaps: [nilc-fid, nilc-cib_b1.6_T24.0]
+  bands:
+    f090: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+    f150: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+    f220: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+
+# The three-band fit per aperture, as tsz_hole_compare.py (tsz_sed.level1_fit as tsz_planck_dust.act_refit): beta free at
+# T_d = free_td (L1free), and (beta, T_d) fixed to the sample's Planck-anchored six-band best fit (L1six, fit_summary.csv
+# variant six). L1free_outer6 equals L1free here (r_min covers every aperture).
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays: {f090: pa5, f150: pa5, f220: pa4}
+  passband_convention: rj
+  free_td: 20.0
+  beta_grid: {start: 0.5, stop: 3.5, step: 0.01}
+  fit_summary: '{tsz_root}/planck_dust/fit_summary.csv'
+  six_variant: six
+
+ksz:
+  file: '{tsz_root}/wide_hole/ksz/{sample}/{filter}/ksz_hole.npz'
+  joint: '{tsz_root}/wide_hole/ksz/{sample}/joint_filters_full.npz'
+  conventions: [catalogue_mean, subset_mean]
+
+joint_jk:
+  file: '{tsz_root}/wide_hole/compare/joint_jk/{sample}.npz'
+  profile_rtol: 1.0e-10
+  err_rtol: 1.0e-6
+
+# The simulation side: SimulationStacker-tsz scripts/tsz/wide_hole_restack.py --summary (OUTPUT LAYOUT in its header):
+# summary_{target}.npz (y, tau [sim, variant, group, filter, R] in map unit x sr at a 1.6' beam, 1000 bootstrap draws,
+# filters cap/hole2/hole3, R = 5-15') and summary_{target}_bins.csv (flags). Absent: data tables only (missing.md).
+# A smoke product to test the reader: {tsz_root}/sims/wide_hole/smoke_login/summary (--sim-summary).
+sims:
+  summary_dir: '{tsz_root}/sims/wide_hole/summary'
+  sample_target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+
+headline:
+  sims: [FLAMINGO_L1_m9, FLAMINGO_fgas-8sigma, FLAMINGO_Jet_fgas-4sigma]
+  variants: all
+  require_calibrated: false
+
+beam_caveat: >-
+  three-band maps at an effective 1.88 arcmin against 1.6-arcmin simulations: the central-hole CAP's response to compact
+  structure depends on the beam (see point_source), so its three-band (L1*) ratios carry a beam mismatch that the y-map
+  routes do not
+
+# The existing Planck-anchored comparison at a 5' common beam (same apertures, same CAP, same objects and randoms; a
+# DIFFERENT beam): the CAP's y per aperture of the two y maps and the six-band y (with and without the CMB term).
+planck_dust:
+  y_cap5: '{tsz_root}/planck_dust/y_cap5_{sample}.csv'
+  # native route -> [[5' quantity, value column, error column], ...] of y_cap5_{sample}.csv (y x sr; errors of the 5'
+  # fit at fixed dust spectrum for the six-band columns)
+  columns:
+    'y:nilc-fid': [[nilc-fid-cb5, nilc-fid-cb5-t8400-11400_sr, nilc-fid-cb5-t8400-11400_err]]
+    'y:nilc-cib_b1.6_T24.0': [[nilc-cib_b1.6_T24.0-cb5, nilc-cib_b1.6_T24.0-cb5-t8400-11400_sr, nilc-cib_b1.6_T24.0-cb5-t8400-11400_err]]
+    'L1six': [[six-band, y_sixband_sr, err_fixed_beta_Td], [six-band with CMB term, y_six_cmb_sr, y_six_cmb_err_fixed]]
+
+point_source:
+  fwhm_arcmin: [1.6, 1.88, 2.07]
+  map_res_arcmin: 0.5
+  n_sub: 10                    # n_sub x n_sub source positions on a regular sub-pixel grid (cell centres)
+  decs_deg: [0.0, -30.0]
+  ra_deg: 10.0
+  # the simulation side's stamp path ('sampled' 0.5' map, bilinear interpolation onto ThumbStack's 0.25' CEA stamp, 36
+  # random sub-pixel offsets; the same at every R to 1e-6), as reported by the SimulationStacker session on 2026-11-23
+  # ($TSZ/sims/wide_hole/checks/point_source_wide_hole.csv): the fraction of the CAP's response left by each hole
+  sim_reference:
+    1.6: {diskring_hole1.96: 0.02188, diskring_hole2.59: 0.001158}
+    1.88: {diskring_hole1.96: 0.05904, diskring_hole2.59: 0.006720}
+    2.07: {diskring_hole1.96: 0.09456, diskring_hole2.59: 0.01546}
+  agree_rtol: 0.03

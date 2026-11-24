@@ -1,0 +1,102 @@
+# Wide apertures at ACT resolution, the central-hole CAP (diskring_hole1.96: annulus 1.96' < r <= R minus the ring R < r <= sqrt(2 R^2 - r_h^2), hole at lensing edge 2), DESIY3_LRG_z4:
+# offline stacks (tsz_stack.py) of the per-object filtering of configs/tsz/wide_hole{,_random}_LRG.yaml
+# (R = 5, 7, ..., 15', one pass with the three filters, the CAP's filtmask in every file, so the same objects) on the five
+# tSZ maps at native resolution (nilc-fid, nilc-cib_b1.6_T24.0, the night tapered 1.6' trio): data, random-s1 and data
+# minus random-s1; the full sample and the stellar-mass thirds at the data end (random-corrected with the full sample's
+# random stack); no outlier cut, per-map masks; bootstrap 10,000 and jackknife on 200 k-means patches, as the
+# Planck-anchored dust stacks of the same grid (stack_planck_dust_*.yaml). No point-source nulling (refused for the
+# hole filters). Generated from hole_stack_LRG_z4_1.96.yaml (selections, catalogues, maps, errors).
+#   python tsz_stack.py -p configs/tsz/stack_wide_hole_LRG_z4_diskring_hole1.96.yaml --nproc P [--dry-run]
+stack_tag: wide_hole_LRG_z4_diskring_hole1.96_r5-15-n6
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}_r5-15-n6/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/wide_hole/tsz/{stack_tag}'
+  selection_template: '{tsz_root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz'
+data:
+  filterType: diskring_hole1.96
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_LRG_z4
+  positions:
+  - data
+  - random-s1
+  differences:
+  - - data
+    - random-s1
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: nilc-fid
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0
+  route: N
+  unit: y
+- tag: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  multi_map:
+  - per_map
+  drop_nonfinite: true
+  extra:
+  - null
+  - mstar-bin0of3
+  - mstar-bin1of3
+  - mstar-bin2of3
+  positions:
+    mstar-bin0of3:
+    - data
+    mstar-bin1of3:
+    - data
+    mstar-bin2of3:
+    - data
+  differences:
+  - - null
+    - mstar-bin0of3
+  - - null
+    - mstar-bin1of3
+  - - null
+    - mstar-bin2of3
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_patch: 200
+    seed: 1
+    n_iter: 50
+    n_sample: 200000

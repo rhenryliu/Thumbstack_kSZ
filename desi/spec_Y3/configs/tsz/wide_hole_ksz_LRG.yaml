@@ -1,0 +1,39 @@
+# kSZ (ksz_uniformweight) of the CAP (diskring) and the central-hole CAP (diskring_hole, holes 1.96' and 2.59') on the
+# wide aperture grid R = 5, 7, ..., 15', offline from the driver's per-object filtering of the hILC map
+# (configs/tsz/wide_hole_LRG.yaml, map 5: one pass, all three filters from the .npz; filterings under
+# spec_Y3_{filter}_r5-15-n6/), LRG bins 1-4: tsz_hole_ksz.py with standard: diskring. There is no
+# production kSZ stack of the CAP at these apertures, so the production guard does not apply (production_guard:
+# false) and the CAP's standard comes from the NEW .npz; the check modes are for the v2 filter only. In a job:
+#   python -u desi/spec_Y3/tsz_hole_ksz.py -p desi/spec_Y3/configs/tsz/wide_hole_ksz_LRG.yaml --nproc P
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  dir: '{tsz_root}/wide_hole/ksz'
+filtering: # the driver's layout; {limit} is '' or '_limitN'
+  template: '{tsz_root}/spec_Y3_{filter}_r5-15-n6/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}{limit}/{cat}/{filter}_filtering.npz'
+  map_tag: 'hilc-fullres-tt-17000' # /pscratch/sd/b/boryanah/ACTxDESI/ACT/hilc_fullRes_TT_17000.fits, uK
+  mask_tag: 'kszmask' # the kSZ mask, as the Phase 1 configs (wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits)
+  positions: 'data'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+standard: 'diskring' # the CAP family: the CAP and the central-hole CAPs, all from the driver's .npz
+production_guard: false # no production kSZ stack at these apertures: the guard does not apply
+filters: ['diskring', 'diskring_hole1.96', 'diskring_hole2.59']
+common_mask: false # each filter keeps the objects of its own catalogMask (production); true: the intersection
+ps_flag_max_differing_rows: 0 # point-source flags of every filter against the CAP's, every row (one pass: the CAP's filtmask)
+outer_r_min: 5.0 # the *_outer6 sums: all six apertures R = 5-15'
+outer_n_bins: 6
+selection_template: '{tsz_root}/selections/data/full_no_src_with_cluster_mask/{cat}/{sel}.npz'
+selections: ['mstar-bin0of3', 'mstar-bin1of3', 'mstar-bin2of3'] # row-aligned selection files; add names here
+n_boot: 10000 # as the production kSZ bootstrap
+seed: 20261123
+boot_batch: 8 # resamples per matrix product (memory per worker ~ 2 x batch x N_union x 8 bytes)
+n_vshuffle: 200 # as the stellar-mass-third kSZ stacks (slurm/ksz_mstar.sh)
+vshuffle_seed0: 0 # ThumbStack's seeds 0..n-1
+jackknife: {enabled: true, method: kmeans, n_patch: 200, seed: 1, n_iter: 50, n_sample: 200000} # 200 patches, as the tSZ stacks of this grid (stack_wide_hole_*.yaml)
+save_samples: true
+conversion: {T_CMB_K: 2.7255, v_los_km_s: 300.0, c_km_s: 299792.458} # as configs/tsz/ksz_noclusters_offline.yaml
+samples: # r_V and catalogues as configs/tsz/ksz_noclusters_offline.yaml (production LRG_dsigma_lensing_full_zeroV.yaml)
+  LRG_z1: {cat: DESIY3_LRG_z1, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z1/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z2: {cat: DESIY3_LRG_z2, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z2/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z3: {cat: DESIY3_LRG_z3, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z3/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z4: {cat: DESIY3_LRG_z4, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z4/catalog_full_no_src_with_cluster_mask.txt}

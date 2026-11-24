@@ -50,6 +50,11 @@ r_hole_arcmin, hole_edge_index and valid_bins (of the full grid). Point-source n
 these filters: the responses here are the v2 filter's (`DSigma_lensing`), and the hole leaves only the
 beam's tail beyond r_h, so the nulled combination would divide by a response near zero.
 
+The central-hole CAP (data.filterType 'diskring_hole{r_h}', e.g. 'diskring_hole1.96'; make_tsz_stacks_yaml.py): every
+bin is valid (the hole is inside the smallest aperture), so nothing is restricted; load_filtering checks the file's
+r_hole_arcmin and hole_lensing_edge_index against its meta and its name, and every output carries the two. Point-source
+nulling is refused for these filters as well (the configured responses would be the CAP's).
+
 Joint groups (key selection.joint_groups, {group: [selection, ...]}; absent by default, and without it
 nothing changes): for every data.differences pair (data, random) where each member of a group exists at
 the data end only (a random-corrected selection, rc_differences), one file
@@ -144,7 +149,9 @@ def load_filtering(path: str) -> Dict:
         ``RApEdgesArcmin`` (nRAp + 1,) or None, ``meta`` (dict, empty if absent) and ``N``. For the
         central-hole v2 filter (``DSigma_lensing_hole*``) the arrays are those of the valid bins only
         (restrict_hole_bins), with ``r_hole_arcmin``, ``hole_edge_index`` and ``valid_bins`` (the
-        full grid's); these three are None for any other filter.
+        full grid's); these three are None for any other filter. For the central-hole CAP
+        (``diskring_hole*``, check_cap_hole) every bin is kept, with ``r_hole_arcmin`` and
+        ``hole_lensing_edge_index`` (None for any other filter).
 
     Raises:
         ValueError: If the shapes are inconsistent, or meta's n_obj differs from the row count, or
@@ -158,6 +165,7 @@ def load_filtering(path: str) -> Dict:
                if 'RApEdgesArcmin' in f.files else None,
                'meta': json.loads(str(f['meta'])) if 'meta' in f.files else {}}
         hole = {k: np.asarray(f[k]) for k in HOLE_KEYS if k in f.files}
+        cap_hole = {k: np.asarray(f[k]) for k in CAP_HOLE_KEYS if k in f.files}
     n, nrap = out['filtmap'].shape
     if out['filtmask'].shape != (n, nrap) or out['RApArcmin'].shape != (nrap,):
         raise ValueError(f"[tsz_stack] inconsistent shapes in {path}")
@@ -165,8 +173,10 @@ def load_filtering(path: str) -> Dict:
     if n_meta is not None and int(n_meta) != n:
         raise ValueError(f"[tsz_stack] {n} rows in {path}, meta n_obj = {n_meta}")
     out['N'] = n
-    out.update({k: None for k in HOLE_KEYS})
-    if hole or str(out['meta'].get('filterType', '')).startswith(HOLE_PREFIX):
+    out.update({k: None for k in ALL_HOLE_KEYS})
+    if 'hole_lensing_edge_index' in cap_hole or is_cap_hole_filter(out['meta'].get('filterType', '')):
+        check_cap_hole(out, cap_hole, hole, path)
+    elif hole or str(out['meta'].get('filterType', '')).startswith(HOLE_PREFIX):
         restrict_hole_bins(out, hole, path)
     return out
 
@@ -179,6 +189,61 @@ _HOLE_RTOL = 1e-9   # dsigma_lensing_hole: a bin is valid when its inner edge a 
 def is_hole_filter(filterType) -> bool:
     """True for the central-hole v2 filter (``DSigma_lensing_hole*``)."""
     return str(filterType).startswith(HOLE_PREFIX)
+
+
+CAP_HOLE_PREFIX = 'diskring_hole'
+CAP_HOLE_KEYS = ('r_hole_arcmin', 'hole_lensing_edge_index')
+ALL_HOLE_KEYS = HOLE_KEYS + ('hole_lensing_edge_index',)
+_CAP_HOLE_NAME_TOL = 0.005   # [arcmin], thumbstack.HOLE_EDGE_TOL: the name's radius against the file's
+
+
+def is_cap_hole_filter(filterType) -> bool:
+    """True for the central-hole CAP (``diskring_hole*``)."""
+    return str(filterType).startswith(CAP_HOLE_PREFIX)
+
+
+def cap_hole_reference_edges() -> np.ndarray:
+    """The lensing bin edges [arcmin] of the v2 filter's 1-6' grid with 9 radii, the allowed hole radii of the
+    central-hole CAP (thumbstack.diskringHoleReferenceEdges, recomputed from dsigma_lensing without importing
+    thumbstack)."""
+    repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+    if repo not in sys.path:
+        sys.path.append(repo)
+    from dsigma_lensing import bins_from_geomean_monotonic
+    return bins_from_geomean_monotonic(np.linspace(1., 6., 9), pick='geom')[0]
+
+
+def check_cap_hole(d: Dict, cap_hole: Dict, hole: Dict, path: str) -> None:
+    """Check the hole keys of a central-hole CAP (``diskring_hole*``) file and set them in *d*, in place.
+
+    Every bin is kept. The file must have ``r_hole_arcmin`` and ``hole_lensing_edge_index`` and none of the
+    central-hole v2 filter's other keys; its meta must record a diskring_hole filterType whose radius is the file's
+    within 0.005', the same two values, a hole smaller than the smallest aperture radius, and a radius equal to the
+    lensing bin edge of its hole_lensing_edge_index (cap_hole_reference_edges, rtol 1e-9).
+
+    Raises:
+        ValueError: On a missing key or any inconsistency above.
+    """
+    meta = d['meta']
+    name = str(meta.get('filterType', ''))
+    if not is_cap_hole_filter(name) or set(cap_hole) != set(CAP_HOLE_KEYS) or set(hole) - {'r_hole_arcmin'}:
+        raise ValueError(f"[tsz_stack] {path}: a central-hole CAP file needs a diskring_hole* filterType and exactly "
+                         f"the hole keys {CAP_HOLE_KEYS}")
+    r_hole, i_edge = float(cap_hole['r_hole_arcmin']), int(cap_hole['hole_lensing_edge_index'])
+    if meta.get('r_hole_arcmin') != r_hole or meta.get('hole_lensing_edge_index') != i_edge:
+        raise ValueError(f"[tsz_stack] {path}: the hole keys differ from the meta's")
+    try:
+        r_name = float(name[len(CAP_HOLE_PREFIX):])
+    except ValueError:
+        raise ValueError(f"[tsz_stack] {path}: no hole radius in the filter name {name!r}")
+    if not abs(r_name - r_hole) <= _CAP_HOLE_NAME_TOL + 1e-12 or not 0. < r_hole < float(np.min(d['RApArcmin'])):
+        raise ValueError(f"[tsz_stack] {path}: hole radius {r_hole} does not match {name!r} or is not inside the "
+                         f"smallest aperture {np.min(d['RApArcmin'])}")
+    edges = cap_hole_reference_edges()
+    if not (0 <= i_edge < len(edges) and np.isclose(edges[i_edge], r_hole, rtol=1e-9, atol=0.)):
+        raise ValueError(f"[tsz_stack] {path}: hole radius {r_hole} is not lensing bin edge {i_edge} of "
+                         f"{np.round(edges, 6).tolist()}")
+    d.update(r_hole_arcmin=r_hole, hole_lensing_edge_index=i_edge)
 
 
 def restrict_hole_bins(d: Dict, hole: Dict, path: str) -> None:
@@ -261,14 +326,15 @@ def load_maps(paths: Sequence[str], maps_cfg: Optional[Sequence[Dict]] = None,
                              "the maps are not row aligned")
         elif not np.array_equal(d['RApArcmin'], ref['RApArcmin']):
             raise ValueError(f"[tsz_stack] radii of {path} differ from those of {paths[0]}")
-        elif d['r_hole_arcmin'] != ref['r_hole_arcmin'] or d['hole_edge_index'] != ref['hole_edge_index']:
+        elif d['r_hole_arcmin'] != ref['r_hole_arcmin'] or d['hole_edge_index'] != ref['hole_edge_index'] \
+                or d['hole_lensing_edge_index'] != ref['hole_lensing_edge_index']:
             raise ValueError(f"[tsz_stack] hole radius of {path} differs from that of {paths[0]}")
         filtmap.append(d['filtmap'])
         ps.append(np.asarray(d['filtmask'][:, -1], dtype=np.float64))
         metas.append(d['meta'])
     out = {'filtmap': np.stack(filtmap), 'ps': np.stack(ps), 'RApArcmin': ref['RApArcmin'],
            'RApEdgesArcmin': ref['RApEdgesArcmin'], 'metas': metas, 'N': ref['N']}
-    out.update({k: ref[k] for k in HOLE_KEYS})
+    out.update({k: ref[k] for k in ALL_HOLE_KEYS})
     return out
 
 
@@ -300,7 +366,8 @@ def load_union(paths_by_member: Dict[str, Sequence[str]], maps_cfg: Optional[Seq
                 (pm['RApEdgesArcmin'] is None) != (first['RApEdgesArcmin'] is None) or \
                 (pm['RApEdgesArcmin'] is not None and not np.array_equal(pm['RApEdgesArcmin'], first['RApEdgesArcmin'])):
             raise ValueError(f"[tsz_stack] union: radii of {mb} differ from those of {members[0]}")
-        if pm['r_hole_arcmin'] != first['r_hole_arcmin'] or pm['hole_edge_index'] != first['hole_edge_index']:
+        if pm['r_hole_arcmin'] != first['r_hole_arcmin'] or pm['hole_edge_index'] != first['hole_edge_index'] \
+                or pm['hole_lensing_edge_index'] != first['hole_lensing_edge_index']:
             raise ValueError(f"[tsz_stack] union: hole radius of {mb} differs from that of {members[0]}")
     check_union_maps({mb: parts[mb]['metas'] for mb in members})
     check_union_disjoint({mb: parts[mb]['metas'][0] for mb in members})
@@ -310,7 +377,7 @@ def load_union(paths_by_member: Dict[str, Sequence[str]], maps_cfg: Optional[Seq
            'metas': first['metas'], 'N': int(sum(parts[mb]['N'] for mb in members)), 'members': members,
            'member_n': [int(parts[mb]['N']) for mb in members],
            'member_metas': {mb: parts[mb]['metas'] for mb in members}}
-    out.update({k: first[k] for k in HOLE_KEYS})
+    out.update({k: first[k] for k in ALL_HOLE_KEYS})
     return out
 
 
@@ -1425,6 +1492,11 @@ def hole_outputs(m: Dict) -> Tuple[Dict, Dict]:
     other filter): r_hole_arcmin, hole_edge_index and valid_bins (of the full grid)."""
     if m.get('r_hole_arcmin') is None:
         return {}, {}
+    if m.get('hole_lensing_edge_index') is not None:   # the central-hole CAP: every bin valid
+        return ({'r_hole_arcmin': np.float64(m['r_hole_arcmin']),
+                 'hole_lensing_edge_index': np.int64(m['hole_lensing_edge_index'])},
+                {'r_hole_arcmin': float(m['r_hole_arcmin']),
+                 'hole_lensing_edge_index': int(m['hole_lensing_edge_index'])})
     arrays = {'r_hole_arcmin': np.float64(m['r_hole_arcmin']), 'hole_edge_index': np.int64(m['hole_edge_index']),
               'valid_bins': np.asarray(m['valid_bins'], dtype=bool)}
     meta = {'r_hole_arcmin': float(m['r_hole_arcmin']), 'hole_edge_index': int(m['hole_edge_index']),
@@ -1649,9 +1721,9 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
 
     d, sel, err = cfg['data'], cfg.get('selection', {}), cfg.get('errors', {})
     filterType = d['filterType']
-    if is_hole_filter(filterType) and cfg.get('nulling'):
-        raise ValueError(f"[tsz_stack] point-source nulling is not available for the central-hole v2 filter "
-                         f"({filterType}): the configured responses are those of the v2 filter (DSigma_lensing), "
+    if (is_hole_filter(filterType) or is_cap_hole_filter(filterType)) and cfg.get('nulling'):
+        raise ValueError(f"[tsz_stack] point-source nulling is not available for the central-hole filters "
+                         f"({filterType}): the configured responses are those of the filters without a hole, "
                          "and the hole leaves only the beam's tail beyond r_h; remove the nulling section")
     nproc = int(nproc if nproc is not None else err.get('nproc', 1))
     n_boot, seed, batch = int(err['n_boot']), int(err['seed']), int(err.get('boot_batch', 8))
@@ -1717,7 +1789,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                                  "earlier positions")
             radii, nrap = m['RApArcmin'], len(m['RApArcmin'])
             edges = m['RApEdgesArcmin']
-            hole = hole_outputs(m) if is_hole_filter(filterType) else None
+            hole = hole_outputs(m) if (is_hole_filter(filterType) or is_cap_hole_filter(filterType)) else None
             need_cat = do_jk or sel.get('mvir_range') is not None or sel.get('z_range') is not None
             if union:   # every member's catalogue (config template, else its filtering's), concatenated
                 cat_path = [res['union_catalogues'][key][mb] or m['member_metas'][mb][0].get('catalogue_file')
