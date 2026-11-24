@@ -1,0 +1,75 @@
+# tsz_mass_differential.py, step 1 of the mass-differential test: across the three stellar-mass thirds k,
+# data_k = alpha sim_k - c (M1), against alpha only (M0) and a multiplicative trend (M2), for y and tau; the v2 filter
+# (DSigma_lensing); per radial bin and with one alpha and a free c(R). Reads two existing tables (read only).
+# Provisional.
+#   python desi/spec_Y3/tsz_mass_differential.py -p desi/spec_Y3/configs/tsz/mass_differential_quick.yaml [--check]
+#   (rhliu_tSZ; login node, seconds)
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_differential/quick
+  figure_copy_dir: auto        # {figure_copy_root}/YYYY-MM/MM-DD of the run date (git-ignored in the main checkout)
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures
+inputs:
+  data_profiles: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/ksz_ratio/ksz_ratio_more_randoms_profiles.csv
+  sim_profiles: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/ksz_ratio/sims_lensfit/ksz_ratio_sims_lensfit_sim_profiles.csv
+  sim_beam: beam1.6            # the simulations' beam, that of the two y maps below
+data:
+  maps: [nilc-fid, nilc-cib_b1.6_T24.0]
+  thirds: [mstar-bin0of3, mstar-bin1of3, mstar-bin2of3]
+  full_selection: full
+  full_zero_v: catalogue_mean=subset_mean   # the full sample's rows (the two conventions coincide there)
+  y_zero_v: subset_mean        # y does not depend on zero_v; the thirds' rows read for y
+  tau_zero_v: [subset_mean, catalogue_mean]  # tau does: both carried
+  tau_map: nilc-fid            # tau rows are read from this map's rows (checked identical on the others)
+range:
+  r_min: 2.875                 # sums over R0 >= r_min (the six outer bins)
+sim_sum_err: quadrature        # error of a simulated sum from the per-bin bootstrap std: quadrature (bins independent,
+                               # as for the data's diagonal errors) or linear (bins fully correlated, an upper bound)
+tracers:                       # tracer: list of simulated quantities it is compared with
+  y: [y]
+  tau: [tau, tau_ksz]          # the direct tau stack and the simulated kSZ estimator
+pairs:                         # data sample -> simulation target and {variant label: simulated variant}
+  LRG_z1: {target: LRG_z1, variants: {sham: sham, lensfit: lensfit, lensfit_comoving: lensfit_comoving}}
+  LRG_z2: {target: LRG_z2, variants: {sham: sham, lensfit: lensfit, lensfit_comoving: lensfit_comoving}}
+  LRG_z3: {target: LRG_z34, variants: {sham: sham, lensfit: lensfit_LRG_z3, lensfit_comoving: lensfit_comoving_LRG_z3},
+           flag: 'shared target LRG_z34 (z = 1.0 haloes); its thirds are thirds of the shared simulated selection'}
+  LRG_z4: {target: LRG_z34, variants: {sham: sham},
+           flag: 'LRG_z4 against LRG_z34 sham only: shared target, no lensing-calibrated variant for LRG_z4'}
+  BGS: {target: BGS, variants: {sham: sham, lensfit: lensfit, lensfit_comoving: lensfit_comoving}}
+sample_flags:                  # extra flags on every row of a sample and tracer
+  LRG_z2:
+    tau: 'LRG_z2 kSZ profile falls to zero and below beyond about 4 arcmin: its tau sums are unreliable (docs/tsz_amplitude_checks.md, section 4)'
+models:
+  gamma_max: 10.               # M2 is fitted inside |gamma| <= gamma_max; a minimum at the bound is flagged (unconstrained)
+radial:
+  tracers: [y]
+  point_source_shape: invR2    # c(R) = b / R0^2, the far-field response of the filter to a central point source
+  reject_pte: 0.01             # headline: '(both rejected)' when both shapes have a PTE below this
+random_term:                   # the full sample's random stack subtracted from every third (tsz_stack.py outputs, read only)
+  stack_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/stacks/more_randoms_{sample}_DSigma_lensing
+  cats: {LRG_z1: DESIY3_LRG_z1, LRG_z2: DESIY3_LRG_z2, LRG_z3: DESIY3_LRG_z3, LRG_z4: DESIY3_LRG_z4, BGS: DESIY3_BGS}
+  data: '{cat}_data_none.npz'
+  random: '{cat}_random-s1+s2_none.npz'
+  difference: '{cat}_data-minus-random-s1+s2_none.npz'
+  data_third: '{cat}_data_{sel}_none.npz'
+  third_difference: '{cat}_data-rc-random-s1+s2_{sel}-minus-all_none.npz'   # profile_b = data_third - random
+  cov: cov_jk                  # the random stack's jackknife covariance (per map block)
+  verify_rtol: 1.0e-4          # max |data - random - table y| / max |table y| (the table holds 6 significant figures)
+headline:                      # the summary table and the figures
+  sim_family: FLAMINGO_L1_m9
+  variant: lensfit             # LRG_z4 has only sham: the first available variant of the pairing is used there
+  tau_zero_v: subset_mean
+figures:
+  sims: [FLAMINGO_L1_m9, FLAMINGO_fgas-8sigma, FLAMINGO_Jet_fgas-4sigma, TNG300-1]   # simulation families shown
+check:                         # the quick fit (tracer y, diagonal data errors, M1) to reproduce; --check, and before any write
+  tol: {alpha: 0.01, alpha_err: 0.01, c_over_full: 0.01, c_over_full_err: 0.01, chi2: 0.02}
+  targets:
+    - {sample: LRG_z1, variant: lensfit, map: nilc-fid, sim: FLAMINGO_L1_m9_67, alpha: 0.81, alpha_err: 0.03, c_over_full: 1.13, c_over_full_err: 0.09, chi2: 0.10}
+    - {sample: LRG_z1, variant: lensfit, map: nilc-fid, sim: FLAMINGO_fgas-8sigma_67, alpha: 0.95, alpha_err: 0.04, c_over_full: 1.15, c_over_full_err: 0.09, chi2: 0.00}
+    - {sample: LRG_z1, variant: lensfit, map: nilc-fid, sim: FLAMINGO_Jet_fgas-4sigma_67, alpha: 0.87, alpha_err: 0.03, c_over_full: 0.95, c_over_full_err: 0.08, chi2: 0.26}
+    - {sample: LRG_z1, variant: lensfit, map: nilc-fid, sim: TNG300-1_67, alpha: 0.88, c_over_full: 1.61, chi2: 0.66}
+    - {sample: LRG_z1, variant: lensfit, map: nilc-fid, sim: Illustris-1_103, alpha: 0.86, c_over_full: 0.50, chi2: 22.29}
+    - {sample: LRG_z1, variant: lensfit, map: nilc-cib_b1.6_T24.0, sim: FLAMINGO_L1_m9_67, alpha: 0.83, c_over_full: 1.05, chi2: 0.20}
+    - {sample: LRG_z1, variant: lensfit, map: nilc-cib_b1.6_T24.0, sim: FLAMINGO_fgas-8sigma_67, alpha: 0.98, c_over_full: 1.06, chi2: 0.04}
+    - {sample: LRG_z1, variant: lensfit, map: nilc-cib_b1.6_T24.0, sim: FLAMINGO_Jet_fgas-4sigma_67, alpha: 0.90, c_over_full: 0.87, chi2: 0.41}
+    - {sample: LRG_z2, variant: lensfit, map: nilc-fid, sim: FLAMINGO_L1_m9_62, alpha: 0.44, c_over_full: 0.23, chi2: 7.51}
+    - {sample: LRG_z3, variant: lensfit, map: nilc-fid, sim: FLAMINGO_L1_m9_57, alpha: 0.31, c_over_full: 0.04, c_over_full_err: 0.10, chi2: 0.33}
