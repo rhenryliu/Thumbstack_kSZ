@@ -505,3 +505,143 @@ def test_hole_filter_files(tmp_path, sed):
         assert [r['group'] for r in rt] == [0, 1, 2, 3, 'full'] and not rt[0]['joint']
         for r in rt:
             assert abs(r['fraction'] - 0.5) < 4 * r['err']
+
+
+##################################################################################
+# lensing in the same groups: halo-mass difference against leakage
+
+LENS_P = 100
+LENS_PROFILE = np.array([4.0, 2.6, 2.0, 1.6, 1.4, 1.25, 1.1, 1.0, 0.95])     # shape; scaled per group
+
+
+def write_lensing(path, total_outer, rng, sig=0.01, jk_hash='abc123', with_jk=True, lm=0.1):
+    """A DESIxHSC-Lensing-like product: nine rows whose outer six sum to total_outer (shape LENS_PROFILE), delete-one
+    samples of P fields (ds_jk holds ds + ds_lm, as ds_nolm), the jackknife covariance."""
+    from astropy.io import fits
+    prof = LENS_PROFILE * total_outer / LENS_PROFILE[3:].sum()
+    m = prof[None] + np.sqrt(LENS_P) * sig * rng.normal(size=(LENS_P, 9))
+    v, s = delete_one(m)
+    cov = tj.jackknife_covariance(s)
+    cols = [fits.Column(name='rp', format='D', array=np.linspace(0.6, 3.4, 9)),
+            fits.Column(name='ds', format='D', array=v), fits.Column(name='ds_lm', format='D', array=np.full(9, lm)),
+            fits.Column(name='ds_err', format='D', array=np.sqrt(np.diag(cov))),
+            fits.Column(name='cov', format='9D', array=cov)]
+    if with_jk:
+        cols.append(fits.Column(name='ds_jk', format=f'{LENS_P}D', array=(s + lm).T))
+    h = fits.BinTableHDU.from_columns(cols)
+    h.header['JK_HASH'] = jk_hash
+    h.header['SM_NL'] = 1000
+    h.header['SM_NLP'] = 90
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fits.HDUList([fits.PrimaryHDU(), h]).writeto(path, overwrite=True)
+
+
+def lensing_cfg(cfg, tmp):
+    L = str(tmp / 'lens')
+    cfg['lensing'] = {
+        'product': L + '/dust-{proxy}-m40-of{n}/dust-{proxy}-m40-q{k}of{n}/ds_LRG_bin{bin}.fits',
+        'stats': L + '/dust-{proxy}-m40-of{n}/dust-{proxy}-m40-q{k}of{n}/stats_LRG_bin{bin}.yaml',
+        'joint_cov': L + '/dust-{proxy}-m40-of{n}/joint_cov/jkcov_LRG_bin{bin}.fits',
+        'thirds': {'default': L + '/thirds/mbin{k}of3/ds_LRG_bin{bin}.fits'},
+        'sample_bin': {'LRG_z9': 9}, 'outer_bins': [3, 4, 5, 6, 7, 8]}
+    cfg['mass_vs_leakage'] = {'thirds_group': 'mstar_thirds', 'routes': ['y:nilc-fid', 'ydiff:fid-cib'],
+                              'x': ['T:f220'], 'p_fixed': [2.0, 2.5], 'n_mc': 2000}
+    return cfg
+
+
+def write_mass_case(tmp, rng, p_true, leak_hi=0., L4=(10., 11., 12.5, 14.), L2=(10., 13.), hash_q2=('h', 'h')):
+    """y_g = A L_g^p_true for the groups and the thirds (no leakage), minus leak_hi on the highest group's y (both
+    maps: the map difference stays flat); T220 separated."""
+    A = 1.5e-7 / 12. ** p_true
+    L3 = np.array([8., 12., 18.])
+    T4, T2 = np.array([2.0, 1.6, 1.2, 0.8]), np.array([1.9, 0.9])
+    y4 = A * np.array(L4) ** p_true
+    y2 = A * np.array(L2) ** p_true
+    y4[-1] -= leak_hi
+    y2[-1] -= leak_hi
+    write_inputs(tmp, rng, T4, y4, T2, y2, y_sig=2e-9)
+    write_group(str(tmp / 'g' / 'LRG_z9_mstar_thirds.npz'), [f"mstar-bin{k}of3" for k in range(3)],
+                split_mu([1.0] * 3, A * L3 ** p_true), rng,
+                sig_own=np.ones((len(MAPS), len(RADII))) * np.array([2e-9, 2e-9, .05, .05, .05])[:, None])
+    for split, Ls, hs in ((SPLITS[0], L4, ('h',) * 4), (SPLITS[1], L2, hash_q2)):
+        n, px = split['n_groups'], split['proxy']
+        for k in range(n):
+            d = tmp / 'lens' / f"dust-{px}-m40-of{n}" / f"dust-{px}-m40-q{k}of{n}"
+            write_lensing(str(d / 'ds_LRG_bin9.fits'), Ls[k], rng, jk_hash=hs[k])
+            (d / 'stats_LRG_bin9.yaml').write_text(
+                "lens_selection:\n  group_lenses:\n    stacked: {n: 1000, logmstar_mean: 11.3, z_mean: 0.5}\n"
+                "    stacked_with_pairs: {n: 90, logmstar_mean: 11.31, z_mean: 0.51}\n")
+    for k in range(3):
+        write_lensing(str(tmp / 'lens' / 'thirds' / f"mbin{k}of3" / 'ds_LRG_bin9.fits'), L3[k], rng, with_jk=False)
+
+
+def test_lensing_reader_and_sums(tmp_path):
+    """ds_jk holds ds + ds_lm: the samples are shifted back; group sums, differences and fractions; stats YAML."""
+    rng = np.random.default_rng(41)
+    cfg = lensing_cfg(make_cfg(tmp_path), tmp_path)
+    write_mass_case(tmp_path, rng, 1.7)
+    missing = []
+    ls = ds.lensing_split(cfg, 'LRG_z9', SPLITS[1], missing)
+    assert missing == [] and ls['jk_hash'] == 'h' and ls['P'] == LENS_P
+    pr = ls['products'][0]
+    assert np.allclose(pr['jk'].mean(axis=0), pr['ds'])
+    s = ds.lensing_sums(ls, [3, 4, 5, 6, 7, 8])
+    assert s['value'] == pytest.approx([10., 13.], abs=0.1)
+    rows, prof = ds.lensing_rows({}, ls, [3, 4, 5, 6, 7, 8])
+    assert rows[1]['diff_outer6'] == pytest.approx(s['value'][1] - s['value'][0])
+    assert rows[1]['diff_outer6_err'] == pytest.approx(np.sqrt(ds.jk_var(s['samples'][:, 1] - s['samples'][:, 0])))
+    assert rows[0]['n_with_pairs'] == 90 and rows[0]['logmstar_mean_with_pairs'] == pytest.approx(11.31)
+    assert len(prof) == 18
+
+
+def test_lensing_refuses_unshared_fields(tmp_path):
+    rng = np.random.default_rng(42)
+    cfg = lensing_cfg(make_cfg(tmp_path), tmp_path)
+    write_mass_case(tmp_path, rng, 1.7, hash_q2=('h', 'other'))
+    missing = []
+    assert ds.lensing_split(cfg, 'LRG_z9', SPLITS[1], missing) is None
+    assert any('refused' in m for m in missing)
+    res = ds.run(cfg, figures=False, log=lambda *a: None)
+    assert not rows(res, 'mass_vs_leakage', split='dust_w3w1_m40_q2')
+    assert rows(res, 'mass_vs_leakage', split='dust_dn4000_m40_q4')
+
+
+def test_fit_p():
+    """p recovered from three exact points; NaN when a sum is not positive."""
+    L = np.array([8., 12., 18.])
+    y = 2. * L ** 1.8
+    ys = y[None] * (1. + 0.001 * np.random.default_rng(1).normal(size=(50, 3)))
+    r = ds.fit_p(y, ys, L, (0.01 * L) ** 2)
+    assert r['p'] == pytest.approx(1.8) and r['p_err'] < 0.1
+    assert np.isnan(ds.fit_p(np.array([-1., 1., 2.]), ys, L, L * 0.)['p'])
+
+
+@pytest.mark.parametrize('leak', [0., 6e-8])
+def test_mass_vs_leakage_end_to_end(tmp_path, leak):
+    """A planted halo-mass difference with no leakage (y = A DeltaSigma^p in the groups and the thirds) gives a residual
+    consistent with zero with the fitted p; a planted leakage (the highest-proxy group's y lowered on both maps) is
+    recovered as the residual, and its leakage slope's 95% Fieller set covers the planted one; the map difference has
+    no mass term and no residual."""
+    rng = np.random.default_rng(43 if leak else 44)
+    cfg = lensing_cfg(make_cfg(tmp_path), tmp_path)
+    p_true = 1.7
+    write_mass_case(tmp_path, rng, p_true, leak_hi=leak)
+    res = ds.run(cfg, figures=True, figure_copy=False, log=lambda *a: None)
+    pf = rows(res, 'p_fit', route='y:nilc-fid')[0]
+    assert abs(pf['p'] - p_true) < 4 * pf['p_err']
+    for split in ('dust_dn4000_m40_q4', 'dust_w3w1_m40_q2'):
+        r = rows(res, 'mass_vs_leakage', split=split, route='y:nilc-fid', p_kind='fitted on the thirds')[0]
+        assert r['p_tsz_same_patches'] is False or r['p_tsz_same_patches'] is True
+        assert abs(r['dy_residual'] + leak) < 3.5 * r['dy_residual_err'], (split, r['dy_residual'], r['dy_residual_err'])
+        if leak:
+            assert r['dy_residual'] / r['dy_residual_err'] < -3        # decisive: the leakage is detected
+            dx = r['T_f220_dx']
+            s_true = -leak / dx
+            lo, hi, kind = r['T_f220_s95_lo'], r['T_f220_s95_hi'], r['T_f220_s95_kind']
+            assert kind == 'bounded' and lo <= s_true <= hi
+        else:
+            assert abs(r['dlny_residual']) < 3.5 * r['dlny_residual_err']
+        md = rows(res, 'mass_vs_leakage', split=split, route='ydiff:fid-cib')[0]
+        assert md['p'] == 0 and md['dy_expected'] == 0 and abs(md['dy_residual']) < 4 * md['dy_residual_err']
+    assert rows(res, 'lensing_groups', split='dust_dn4000_m40_q4')
+    assert (tmp_path / 'out' / 'figures' / 'dust_split_LRG_z9_mass_vs_leakage.png').exists()

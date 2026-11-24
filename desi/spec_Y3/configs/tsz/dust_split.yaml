@@ -69,6 +69,23 @@ regression:   # assumption of every leakage reading: the true y does not depend 
   x: ['T:f220', 'D:L1six', 'D:L1free_outer6']
   y: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'L1six', 'L1free_outer6', 'ydiff:fid-cib', 'ydiff:fid-L1six', 'ydiff:cib-L1six']
 
+lensing:   # lensing v2.1 in the same groups (DESIxHSC-Lensing 7a9afdf; read only): nine rows = the nine 1-6' bins
+  product: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_dustsplit_rows/dust-{proxy}-m40-of{n}/dust-{proxy}-m40-q{k}of{n}/dsigma_tomo_noboost_hscy3_bin0_LRG_bin{bin}.fits'
+  stats: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_dustsplit_rows/dust-{proxy}-m40-of{n}/dust-{proxy}-m40-q{k}of{n}/lens_stats_LRG_bin{bin}.yaml'
+  joint_cov: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_dustsplit_rows/dust-{proxy}-m40-of{n}/joint_cov/jkcov_LRG_bin{bin}.fits'
+  thirds:   # the stellar-mass thirds of the lensing, for p (LRG bin 1: the dropneg products)
+    LRG_z1: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_dropneg/mass_bins/mbin{k}of3/dsigma_tomo_noboost_hscy3_bin0_LRG_bin{bin}.fits'
+    default: '/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1/mass_bins/mbin{k}of3/dsigma_tomo_noboost_hscy3_bin0_LRG_bin{bin}.fits'
+  sample_bin: {LRG_z1: 1, LRG_z2: 2, LRG_z3: 3, LRG_z4: 4}
+  outer_bins: [3, 4, 5, 6, 7, 8]   # the six bins R0 >= 2.875' of the nine
+
+mass_vs_leakage:   # d ln y = p d ln DeltaSigma between the extreme groups; residual = measured - expected
+  thirds_group: mstar_thirds   # tSZ thirds: the joint group of the same stack config (per filter)
+  routes: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'L1six', 'ydiff:fid-cib']   # ydiff: no mass term
+  x: ['T:f220', 'D:L1six']
+  p_fixed: [2.0, 2.5]   # brackets: 5/3 x 3/2 = 2.5
+  n_mc: 4000
+
 ratio:   # y / tau per group (delta method; y and tau on different patches)
   y: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'L1six']
 

@@ -839,8 +839,10 @@ def analyse_split(ctx_rows: Dict, base: Dict, qs: Dict[str, Dict], counts: Dict[
                 continue
             smin = cfg['regression']['separation_snr_min']
             umin = cfg['regression'].get('usable_snr_min', 5.)
+            # the full-sample y of a difference route's bias fraction: the first y map's (the difference itself is ~0)
+            qf = qs.get(f"y:{cfg['data']['ymaps'][0]}", qy) if yr.startswith('ydiff') else qy
             r = leakage_fit(qx['value'][:G], qx['samples'][:, :G], qy['value'][:G], qy['samples'][:, :G],
-                            qx['value'][G], qx['samples'][:, G], qy['value'][G], qy['samples'][:, G], smin, umin)
+                            qx['value'][G], qx['samples'][:, G], qf['value'][G], qf['samples'][:, G], smin, umin)
             if not r['separated']:
                 flag = f"proxy does not separate {xr} (|dx|/err = {abs(r['dx_snr']):.2f} < {smin:g}): s unconstrained"
             elif not r['usable']:
@@ -866,6 +868,305 @@ def analyse_split(ctx_rows: Dict, base: Dict, qs: Dict[str, Dict], counts: Dict[
                                                    hilo=rt['hilo'], hilo_err=rt['hilo_err'],
                                                    hilo_snr=rt['hilo'] / rt['hilo_err'] if rt['hilo_err'] > 0 else np.nan,
                                                    joint=rt['joint'], note=rt['note']))
+
+
+##################################################################################
+# lensing in the same groups, and the separation of a halo-mass difference from leakage
+
+def lensing_path(cfg: Dict, key: str, sample: str, **kw) -> str:
+    lc = cfg['lensing']
+    return fmt(lc[key], cfg, bin=lc['sample_bin'][sample], **kw)
+
+
+def load_lensing_product(path: str) -> Dict:
+    """A DeltaSigma product of DESIxHSC-Lensing (HDU 1: nine radial rows): ds [comoving Msun / pc^2, lens magnification
+    removed] = ds_nolm - ds_lm, its delete-one-field samples (ds_jk holds ds_nolm: ds_lm, a fixed model term, is
+    subtracted so the samples scatter around ds), cov, rp, and the header (JK_HASH, SM_NL, SM_NLP, ...)."""
+    from astropy.io import fits
+    with fits.open(path) as h:
+        d, hd = h[1].data, h[1].header
+        cols = d.columns.names
+        out = {'ds': np.asarray(d['ds'], float), 'cov': np.asarray(d['cov'], float), 'rp': np.asarray(d['rp'], float),
+               'header': {k: hd[k] for k in hd if k[:3] in ('SM_', 'GS_', 'JK_', 'MP_')}, 'path': os.path.realpath(path)}
+        if 'ds_jk' in cols:
+            lm = np.asarray(d['ds_lm'], float) if 'ds_lm' in cols else np.zeros(len(out['ds']))
+            out['jk'] = (np.asarray(d['ds_jk'], float) - lm[:, None]).T          # (P, 9)
+    return out
+
+
+def lensing_split(cfg: Dict, sample: str, split: Dict, missing: List[str]) -> Optional[Dict]:
+    """The lensing products of the groups of one split (q order) on shared jackknife fields.
+
+    Returns:
+        None (with a note in missing) if a product is absent or the groups do not share JK_HASH (refused); else
+        {'members', 'products', 'stats' (the stats YAML per group or None), 'jk_hash', 'P', 'jointcov_dev' (the
+        largest scaled deviation of the jackknife covariance of the samples from the joint_cov file, NaN if absent)}.
+    """
+    lc = cfg.get('lensing')
+    if not lc or sample not in lc.get('sample_bin', {}):
+        return None
+    n, proxy = split['n_groups'], split['proxy']
+    mem = [f"dust-{proxy}-m40-q{k}of{n}" for k in range(n)]
+    prods, stats = [], []
+    for k in range(n):
+        p = lensing_path(cfg, 'product', sample, proxy=proxy, n=n, k=k)
+        if not os.path.isfile(p):
+            missing.append(f"{sample}/{split['group']}: lensing {p} missing")
+            return None
+        prods.append(load_lensing_product(p))
+        sp = lensing_path(cfg, 'stats', sample, proxy=proxy, n=n, k=k)
+        stats.append(yaml.safe_load(open(sp)) if os.path.isfile(sp) else None)
+        if stats[-1] is None:
+            missing.append(f"{sample}/{split['group']}: lensing stats {sp} missing")
+    hashes = {pr['header'].get('JK_HASH') for pr in prods}
+    if len(hashes) != 1 or None in hashes or any('jk' not in pr for pr in prods):
+        missing.append(f"{sample}/{split['group']}: lensing groups do not share jackknife fields (JK_HASH {sorted(map(str, hashes))}"
+                       f" or no ds_jk): refused")
+        return None
+    P = {len(pr['jk']) for pr in prods}
+    if len(P) != 1:
+        missing.append(f"{sample}/{split['group']}: lensing groups with different numbers of fields: refused")
+        return None
+    dev = np.nan
+    jp = lensing_path(cfg, 'joint_cov', sample, proxy=proxy, n=n)
+    if os.path.isfile(jp):
+        from astropy.io import fits
+        with fits.open(jp) as h:
+            Cf = np.asarray(h[0].data, float)
+            labels = [str(x).strip() for x in h['BINS'].data['label']] if 'BINS' in h else mem
+        if labels == mem and Cf.shape == (9 * n, 9 * n):
+            C = tj.jackknife_covariance(np.concatenate([pr['jk'] for pr in prods], axis=1))
+            dev = tj.scaled_dev(C, Cf)
+            if dev > 1e-8:
+                missing.append(f"{sample}/{split['group']}: lensing samples differ from {jp} (scaled dev {dev:.2g}): refused")
+                return None
+    return {'members': mem, 'products': prods, 'stats': stats, 'jk_hash': hashes.pop(), 'P': P.pop(),
+            'jointcov_dev': dev}
+
+
+def _stats_get(st: Optional[Dict], *keys):
+    try:
+        for k in keys:
+            st = st[k]
+        return float(st)
+    except (TypeError, KeyError, ValueError):
+        return np.nan
+
+
+def lensing_sums(ls: Dict, bins: Sequence[int]) -> Dict:
+    """Per group the sum of DeltaSigma over the bins: value (G,), samples (P, G)."""
+    b = list(bins)
+    v = np.array([pr['ds'][b].sum() for pr in ls['products']])
+    s = np.stack([pr['jk'][:, b].sum(axis=1) for pr in ls['products']], axis=1)
+    return {'value': v, 'samples': s}
+
+
+def lensing_rows(base: Dict, ls: Dict, outer: Sequence[int]) -> Tuple[List[Dict], List[Dict]]:
+    """Rows of lensing_groups (sums over the outer bins and over all nine, differences with the lowest group and their
+    fractions of the groups' mean, the stats YAML) and lensing_profiles (per bin)."""
+    G = len(ls['members'])
+    rows, prof = [], []
+    sums = {'outer6': lensing_sums(ls, outer), 'all9': lensing_sums(ls, range(len(ls['products'][0]['ds'])))}
+    for j in range(G):
+        st = ls['stats'][j]
+        r = dict(base, group=j, selection=ls['members'][j], jk_hash=ls['jk_hash'], n_fields=ls['P'],
+                 jointcov_dev=ls['jointcov_dev'],
+                 n_stacked=_stats_get(st, 'lens_selection', 'group_lenses', 'stacked', 'n'),
+                 n_with_pairs=_stats_get(st, 'lens_selection', 'group_lenses', 'stacked_with_pairs', 'n'),
+                 logmstar_mean_with_pairs=_stats_get(st, 'lens_selection', 'group_lenses', 'stacked_with_pairs', 'logmstar_mean'),
+                 z_mean_with_pairs=_stats_get(st, 'lens_selection', 'group_lenses', 'stacked_with_pairs', 'z_mean'),
+                 logmstar_mean_stacked=_stats_get(st, 'lens_selection', 'group_lenses', 'stacked', 'logmstar_mean'),
+                 z_mean_stacked=_stats_get(st, 'lens_selection', 'group_lenses', 'stacked', 'z_mean'),
+                 SM_NL=ls['products'][j]['header'].get('SM_NL'), SM_NLP=ls['products'][j]['header'].get('SM_NLP'))
+        for name, q in sums.items():
+            v, s = q['value'], q['samples']
+            mean, mean_s = v.mean(), s.mean(axis=1)
+            r[f"ds_{name}"] = v[j]
+            r[f"ds_{name}_err"] = float(np.sqrt(jk_var(s[:, j])))
+            if j > 0:
+                d, d_s = v[j] - v[0], s[:, j] - s[:, 0]
+                r[f"diff_{name}"] = d
+                r[f"diff_{name}_err"] = float(np.sqrt(jk_var(d_s)))
+                r[f"diff_{name}_over_mean"] = d / mean
+                r[f"diff_{name}_over_mean_err"] = float(np.sqrt(jk_var(d_s / mean_s)))
+        rows.append(r)
+        pr = ls['products'][j]
+        e = np.sqrt(jk_var(pr['jk']))
+        for i in range(len(pr['ds'])):
+            prof.append(dict(base, group=j, selection=ls['members'][j], bin=i, rp=pr['rp'][i], ds=pr['ds'][i],
+                             ds_err_jk=float(e[i]), ds_err_cov=float(np.sqrt(pr['cov'][i, i]))))
+    return rows, prof
+
+
+def lensing_thirds(cfg: Dict, sample: str, outer: Sequence[int], missing: List[str]) -> Optional[Dict]:
+    """The stellar-mass thirds of the lensing: sums over the outer bins (value (3,), var (3,) from each product's cov;
+    the thirds are treated as independent: no joint covariance exists) and the source folder."""
+    lc = cfg.get('lensing', {})
+    tmpl = lc.get('thirds', {}).get(sample, lc.get('thirds', {}).get('default'))
+    if tmpl is None:
+        return None
+    v, var, paths = [], [], []
+    for k in range(3):
+        p = fmt(tmpl, cfg, k=k, bin=lc['sample_bin'][sample])
+        if not os.path.isfile(p):
+            missing.append(f"{sample}: lensing third {p} missing (no fitted p)")
+            return None
+        pr = load_lensing_product(p)
+        b = list(outer)
+        v.append(pr['ds'][b].sum())
+        var.append(float(pr['cov'][np.ix_(b, b)].sum()))
+        paths.append(pr['path'])
+    return {'value': np.array(v), 'var': np.array(var), 'paths': paths, 'source': os.path.dirname(os.path.dirname(paths[0]))}
+
+
+def fit_p(yv: np.ndarray, ys: np.ndarray, Lv: np.ndarray, Lvar: np.ndarray, n_mc: int = 4000, seed: int = 0) -> Dict:
+    """p = the least-squares slope of ln y against ln DeltaSigma across the stellar-mass thirds.
+
+    Errors: tSZ part from the delete-one-patch samples of y (lensing fixed; samples ys (P, 3)); lensing part from
+    n_mc Gaussian draws of the thirds' DeltaSigma sums (independent, variances Lvar; y fixed); added in quadrature (the
+    tSZ and lensing errors are independent). NaN where a y or DeltaSigma sum is not positive.
+    """
+    yv, Lv = np.asarray(yv, float), np.asarray(Lv, float)
+    if np.any(yv <= 0) or np.any(Lv <= 0):
+        return {'p': np.nan, 'p_err_tsz': np.nan, 'p_err_lens': np.nan, 'p_err': np.nan, 'p_samples_tsz': None,
+                'p_draws_lens': None}
+    lL = np.log(Lv)
+    p = float(ols_slope(lL, np.log(yv)))
+    with np.errstate(invalid='ignore', divide='ignore'):
+        p_i = ols_slope(lL[None], np.log(ys))
+    e_t = float(np.sqrt(jk_var(p_i))) if np.all(np.isfinite(p_i)) else np.nan
+    rng = np.random.default_rng(seed)
+    Ld = Lv[None] + rng.normal(size=(n_mc, len(Lv))) * np.sqrt(Lvar)[None]
+    with np.errstate(invalid='ignore', divide='ignore'):
+        p_d = ols_slope(np.log(Ld), np.log(yv)[None])
+    p_d = p_d[np.isfinite(p_d)]
+    e_l = float(np.std(p_d)) if len(p_d) > 10 else np.nan
+    return {'p': p, 'p_err_tsz': e_t, 'p_err_lens': e_l, 'p_err': float(np.hypot(e_t, e_l)), 'p_samples_tsz': p_i,
+            'p_draws_lens': p_d}
+
+
+def mass_vs_leakage(qy: Dict, qxs: Dict[str, Dict], Lsum: Dict, pfit: Optional[Dict], p_fixed: Sequence[float],
+                    mass_term: bool, snr_min: float, y_full_ref: Optional[float] = None) -> List[Dict]:
+    """The measured y difference between the extreme groups next to the one expected from the lensing difference alone.
+
+    qy: the route's group values / delete-one samples (members in q order, then the full sample); Lsum: the lensing sums
+    of the same groups (value (G,), samples (P_L, G)); pfit: fit_p's result (its tSZ samples on the same patches as qy
+    when the joint groups share the patches; else treated as independent); p_fixed: brackets. With mass_term False (the
+    map difference fid - CIB-deprojected), no mass term: expected 0.
+
+    For each p: d_y = (y_hi - y_lo) / ybar, ybar = (y_hi + y_lo) / 2 (~ d ln y); d_L likewise for DeltaSigma;
+    expected d_y = p d_L; residual = d_y - p d_L; in y units dy_residual = (y_hi - y_lo) - p d_L ybar. Errors: the tSZ
+    part from the delete-one-patch samples (p refitted per sample for the fitted p), the lensing part from the
+    delete-one-field samples of d_L and the draws of p, added in quadrature (independent). Then the residual over the
+    T220 (and D) difference: a leakage slope with Fieller sets (68%, 95%) from the joint tSZ jackknife of (dx, dy_res) plus
+    the lensing variance of dy_res, and the implied bias of the full sample, s x_full / y_full (the Fieller ends scaled
+    by x_full / y_full, which are held fixed).
+    """
+    G = len(qy['value']) - 1
+    yh, yl = qy['value'][G - 1], qy['value'][0]
+    yhs, yls = qy['samples'][:, G - 1], qy['samples'][:, 0]
+    dy, dy_s = yh - yl, yhs - yls
+    ybar, ybar_s = 0.5 * (yh + yl), 0.5 * (yhs + yls)
+    Lh, Ll = Lsum['value'][-1], Lsum['value'][0]
+    dL = (Lh - Ll) / (0.5 * (Lh + Ll))
+    dL_s = (Lsum['samples'][:, -1] - Lsum['samples'][:, 0]) / (0.5 * (Lsum['samples'][:, -1] + Lsum['samples'][:, 0]))
+    var_dL = float(jk_var(dL_s))
+    cases = []
+    if not mass_term:
+        cases.append(('none (no mass term)', 0., None, 0.))
+    else:
+        if pfit is not None and np.isfinite(pfit['p']):
+            cases.append(('fitted on the thirds', pfit['p'], pfit, pfit['p_err']))
+        for p in p_fixed:
+            cases.append((f"fixed {p:g}", float(p), None, 0.))
+    out = []
+    for kind, p, pf, perr in cases:
+        # tSZ part: per delete-one sample (p refitted if fitted and on the same patches)
+        p_s = pf['p_samples_tsz'] if (pf is not None and pf.get('same_patches')) else np.full(len(dy_s), p)
+        res_y_s = dy_s - p_s * dL * ybar_s
+        var_t = float(jk_var(res_y_s))
+        if pf is not None and not pf.get('same_patches'):
+            var_t += (dL * ybar * pf['p_err_tsz']) ** 2
+        var_l = (ybar * p) ** 2 * var_dL + ((dL * ybar * pf['p_err_lens']) ** 2 if pf is not None else 0.)
+        res_y = dy - p * dL * ybar
+        with np.errstate(divide='ignore', invalid='ignore'):
+            d_y = dy / ybar if mass_term else np.nan
+            d_y_err = float(np.sqrt(jk_var(dy_s / ybar_s))) if mass_term else np.nan
+            res_f = res_y / ybar if mass_term else np.nan
+            res_f_err = float(np.sqrt(var_t + var_l)) / abs(ybar) if mass_term else np.nan
+        row = {'p_kind': kind, 'p': p, 'p_err': perr, 'y_lowest': yl, 'y_highest': yh, 'dy_measured': dy,
+               'dy_measured_err': float(np.sqrt(jk_var(dy_s))), 'dlnDS': dL, 'dlnDS_err': float(np.sqrt(var_dL)),
+               'dlny_measured': d_y, 'dlny_measured_err': d_y_err, 'dlny_expected': p * dL if mass_term else 0.,
+               'dlny_expected_err': float(np.sqrt((p ** 2) * var_dL + (dL * perr) ** 2)) if mass_term else 0.,
+               'dlny_residual': res_f, 'dlny_residual_err': res_f_err,
+               'dy_expected': p * dL * ybar, 'dy_residual': res_y, 'dy_residual_err': float(np.sqrt(var_t + var_l)),
+               'dy_residual_err_tsz': float(np.sqrt(var_t)), 'dy_residual_err_lens': float(np.sqrt(var_l)),
+               'dy_residual_snr': res_y / np.sqrt(var_t + var_l) if var_t + var_l > 0 else np.nan}
+        for xr, qx in qxs.items():
+            dx, dx_s = qx['value'][G - 1] - qx['value'][0], qx['samples'][:, G - 1] - qx['samples'][:, 0]
+            V = tj.jackknife_covariance(np.stack([dx_s, res_y_s], axis=1))
+            V[1, 1] = V[1, 1] - float(jk_var(res_y_s)) + var_t + var_l   # tSZ part (incl. an independent p term) + lensing
+            tag = xr.replace(':', '_')
+            f68 = fieller(dx, res_y, V[0, 0], V[1, 1], V[0, 1], 1.)
+            f95 = fieller(dx, res_y, V[0, 0], V[1, 1], V[0, 1], 1.959964)
+            xf, yf = qx['value'][G], (qy['value'][G] if y_full_ref is None else y_full_ref)
+            k = xf / yf if yf else np.nan
+            dxe = float(np.sqrt(V[0, 0]))
+            row.update({f"{tag}_dx": dx, f"{tag}_dx_snr": dx / dxe if dxe > 0 else np.nan,
+                        f"{tag}_separated": bool(dxe > 0 and abs(dx / dxe) >= snr_min),
+                        f"{tag}_s_residual": res_y / dx if dx else np.nan,
+                        f"{tag}_s68_lo": f68[0], f"{tag}_s68_hi": f68[1], f"{tag}_s68_kind": f68[2],
+                        f"{tag}_s95_lo": f95[0], f"{tag}_s95_hi": f95[1], f"{tag}_s95_kind": f95[2],
+                        f"{tag}_bias_frac": res_y / dx * k if dx else np.nan,
+                        f"{tag}_bias_frac68_lo": min(f68[0] * k, f68[1] * k), f"{tag}_bias_frac68_hi": max(f68[0] * k, f68[1] * k),
+                        f"{tag}_bias_frac95_lo": min(f95[0] * k, f95[1] * k), f"{tag}_bias_frac95_hi": max(f95[0] * k, f95[1] * k)})
+        out.append(row)
+    return out
+
+
+def make_mass_figure(cfg: Dict, sample: str, mv_rows: List[Dict], out: str, copy_dir: Optional[str]) -> List[str]:
+    """Per split (rows) and y route (columns): the measured d ln y between the extreme groups and the one expected
+    from the lensing difference (fitted p, and the brackets p = 2, 2.5), per filter."""
+    rows = [r for r in mv_rows if r['sample'] == sample and r['route'] != 'ydiff:fid-cib']
+    if not rows:
+        return []
+    splits = list(dict.fromkeys(r['split'] for r in rows))
+    routes = list(dict.fromkeys(r['route'] for r in rows))
+    fnames = [f['name'] for f in cfg['filters']]
+    fig, axes = plt.subplots(len(splits), len(routes), figsize=(3.6 * len(routes), 2.4 * len(splits)), squeeze=False)
+    for a, sp in enumerate(splits):
+        for b, rt in enumerate(routes):
+            ax = axes[a, b]
+            for f, fn in enumerate(fnames):
+                rr = [r for r in rows if r['split'] == sp and r['route'] == rt and r['filter'] == fn]
+                if not rr:
+                    continue
+                m = rr[0]
+                ax.errorbar(f - 0.15, m['dlny_measured'], m['dlny_measured_err'], fmt='o', color=FILTER_COLOURS[f],
+                            ms=5, capsize=2, label='measured' if (a, b, f) == (0, 0, 0) else None)
+                for r in rr:
+                    mk = {'fitted on the thirds': 's'}.get(r['p_kind'], '_')
+                    ax.errorbar(f + 0.15, r['dlny_expected'], r['dlny_expected_err'] if mk == 's' else None, fmt=mk,
+                                color='0.35', ms=6 if mk == 's' else 9, capsize=2,
+                                label=('expected, fitted p' if mk == 's' else 'expected, p = 2 / 2.5')
+                                if (a, b, f) == (0, 0, 0) and (mk == 's' or r['p'] == 2.0) else None)
+            ax.axhline(0, color='0.6', lw=0.6)
+            ax.set_xticks(range(len(fnames)))
+            ax.set_xticklabels([n.replace('DSigma_lensing', 'DSigma_lensing\n') for n in fnames], fontsize=6)
+            if a == 0:
+                ax.set_title(rt, fontsize=8)
+            if b == 0:
+                ax.set_ylabel(sp.replace('dust_', '') + '\nd ln y (high - low)', fontsize=7)
+            ax.tick_params(labelsize=7)
+    axes[0, 0].legend(fontsize=6, loc='best')
+    fig.suptitle(f"{sample}: y difference between the extreme proxy groups, measured (colour, per filter) and expected "
+                 f"from the lensing difference alone, d ln y = p d ln DeltaSigma (grey)\nassumes y depends on the groups "
+                 f"only through halo mass as traced by DeltaSigma; lensing on the lenses with HSC pairs", fontsize=8)
+    fig.tight_layout()
+    pre = cfg['output'].get('figure_prefix', 'dust_split_')
+    w = HC.save_figure(fig, os.path.join(out, 'figures', f"{pre}{sample}_mass_vs_leakage"), out, copy_dir)
+    plt.close(fig)
+    return w
 
 
 ##################################################################################
@@ -1037,6 +1338,28 @@ central-hole v2 filter (`DSigma_lensing_hole2.59`, strict).
   flat) favours a real y dependence.
 - `retained`: the central-hole v2 filter over the v2 filter per group and its highest-minus-lowest difference (joint
   jackknife when the files share patches); central dust lowers the retained y fraction of the dusty group.
+- `lensing_groups`, `lensing_profiles`: lensing v2.1 (DESIxHSC-Lensing, `lensing.product`) in the same groups:
+  DeltaSigma [comoving Msun / pc^2, lens magnification removed] summed over the six outer bins (the nine lensing rows
+  are the nine 1-6' bins; `lensing.outer_bins`) and over all nine, per bin, differences with the lowest group and as
+  fractions of the groups' mean, jackknifed over the fields the groups share (`JK_HASH` checked, refused otherwise;
+  `jointcov_dev` = largest scaled deviation of the samples' covariance from the split's `joint_cov` file); the stacked
+  and with-pairs counts and mean LOGMSTAR / z per group (the matching check on the lensing sub-sample).
+- `mass_vs_leakage` (per sample, filter, split and route, extreme groups, outer sums): **assumes y depends on the
+  groups only through halo mass as traced by DeltaSigma, d ln y = p d ln DeltaSigma.** `dlny_measured` =
+  (y_hi - y_lo) / mean, `dlnDS` likewise for DeltaSigma, `dlny_expected` = p dlnDS, `dlny_residual` = measured -
+  expected (the part of the y difference not explained by the halo-mass difference; `dy_*` the same in y units). p:
+  fitted in the data as the least-squares slope of ln(y sum) against ln(DeltaSigma sum) across the stellar-mass thirds
+  (`p_fit`: tSZ thirds from the `mstar_thirds` joint group of the same stack config; lensing thirds from
+  `lensing.thirds`, the `spec_Y3_v2.1_dropneg` products for LRG bin 1 and `spec_Y3_v2.1` for the others, treated as
+  independent), and fixed at 2 and 2.5 (= 5/3 x 3/2) as brackets since the thirds give a noisy p. Errors: tSZ (joint
+  jackknife; p refitted per delete-one sample when the thirds share the patches, `p_tsz_same_patches`) and lensing
+  (delete-one fields of the groups; draws of the thirds) are independent and added in quadrature. `T_f220_*`, `D_L1six_*`:
+  the residual over the extreme groups' x difference, a leakage slope with Fieller sets (68%, 95%; the lensing variance
+  added to that of the residual), and the implied bias of the full sample (the Fieller ends times x_full / y_full,
+  held fixed). For `ydiff:fid-cib` no mass term is expected (the true tSZ cancels): expected 0, it is unaffected by the
+  lensing. The lensing uses the lenses with HSC pairs, about 9% of each group; the tSZ uses all of them (the stats YAML
+  gives the with-pairs mean LOGMSTAR and z per group); the lensing radial bins are the parent sample's, converted at
+  its mean redshift; the lensing keeps the v2 filter's bins for the central-hole v2 filters.
 - The common random term cancels exactly in group differences of single-map routes; the three-band routes weight each
   group with its own covariance, so it leaves `random_part_hilo_over_err` (in `differences`), at most
   {random_max:.2g} sigma here.
@@ -1085,8 +1408,12 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, overrides: Optional[
     os.makedirs(out, exist_ok=True)
     missing: List[str] = []
     not_conf: List[str] = []
-    rows = {k: [] for k in ('groups', 'differences', 'proxy_works', 'leakage', 'y_over_tau', 'retained',
-                            'profile_differences', 'mass_slope', 'fit_diagnostics', 'profiles')}
+    rows = {k: [] for k in ('groups', 'differences', 'proxy_works', 'leakage', 'mass_vs_leakage', 'p_fit',
+                            'lensing_groups', 'y_over_tau', 'retained', 'profile_differences', 'mass_slope',
+                            'fit_diagnostics', 'profiles', 'lensing_profiles')}
+    mvl = cfg.get('mass_vs_leakage') or {}
+    lc = cfg.get('lensing') or {}
+    louter = list(lc.get('outer_bins', [3, 4, 5, 6, 7, 8]))
     info = GroupInfo(cfg, missing)
     try:
         ctx = HC.sed_context(cfg) if cfg.get('sed') else None
@@ -1106,6 +1433,10 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, overrides: Optional[
         six = HC.six_band_params(cfg, sample) if cfg.get('sed') else None
         figdata: Dict = {}
         outer_qs: Dict[Tuple[str, str], Tuple[Dict, List[str]]] = {}
+        lens_cache: Dict[str, Optional[Dict]] = {}
+        lthirds = lensing_thirds(cfg, sample, louter, missing) if (lc and mvl and sample in lc.get('sample_bin', {})) else None
+        if lthirds is not None:
+            inputs.update({p: file_record(p) for p in lthirds['paths']})
         for filt in cfg['filters']:
             fl = filt.get('label', filt['name'])
             what0 = f"{sample}/{filt['name']}"
@@ -1139,6 +1470,36 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, overrides: Optional[
                                                            unit=unit_of(route), source=mgroup, n_bins=len(logm),
                                                            logmstar_min=float(logm.min()), logmstar_max=float(logm.max()),
                                                            **{k: v for k, v in ms.items() if k != 'patch_key'}))
+            # the stellar-mass thirds (p of d ln y = p d ln DeltaSigma)
+            pfits: Dict[str, Dict] = {}
+            th_key = None
+            if mvl and lthirds is not None:
+                tg = mvl.get('thirds_group', 'mstar_thirds')
+                tp, tstat, tnote = group_file(cfg, sample, filt, tg, overrides)
+                if tp is None:
+                    (not_conf if tstat == 'not_configured' else missing).append(f"{what0}/{tg}: {tnote}")
+                else:
+                    gt = tj.load_tsz_group(tp)
+                    inputs[tp] = tj_record(tp, gt)
+                    th_order = sorted(range(len(gt['selections'])), key=lambda i: gt['selections'][i])
+                    extt = ext_stat(gt)
+                    rmt, _ = route_matrices(gt, extt, cfg, ctx, six, missing, f"{what0}/{tg}")
+                    qt = {r: reorder(v, th_order) for r, v in
+                          tsz_region_stats(gt, extt, rmt, 'outer', r_min, missing, f"{what0}/{tg}").items()}
+                    th_key = gt['patch_key']
+                    for route in mvl.get('routes', []):
+                        if route not in qt or route.startswith('ydiff'):
+                            continue
+                        pf = fit_p(qt[route]['value'][:3], qt[route]['samples'][:, :3], lthirds['value'],
+                                   lthirds['var'], int(mvl.get('n_mc', 4000)))
+                        pfits[route] = pf
+                        rows['p_fit'].append(dict(sample=sample, filter=filt['name'], route=route,
+                                                  tsz_thirds=' '.join(gt['selections'][i] for i in th_order),
+                                                  y_thirds=' '.join(f"{v:.6g}" for v in qt[route]['value'][:3]),
+                                                  lensing_thirds=' '.join(f"{v:.6g}" for v in lthirds['value']),
+                                                  lensing_thirds_err=' '.join(f"{v:.6g}" for v in np.sqrt(lthirds['var'])),
+                                                  lensing_source=lthirds['source'],
+                                                  **{k: v for k, v in pf.items() if k in ('p', 'p_err', 'p_err_tsz', 'p_err_lens')}))
             for split in cfg['splits']:
                 grp = split['group']
                 what = f"{what0}/{grp}"
@@ -1185,6 +1546,42 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, overrides: Optional[
                     leak = {(r['x'], r['y']): r for r in rows['leakage'][n0:]}
                     if rg == 'outer':
                         outer_qs[(filt['name'], grp)] = (qs, members)
+                        if mvl and lc:
+                            if grp not in lens_cache:
+                                lens_cache[grp] = lensing_split(cfg, sample, split, missing)
+                                ls = lens_cache[grp]
+                                if ls is not None:
+                                    if ls['members'] != members:
+                                        missing.append(f"{what}: lensing members {ls['members']} differ: refused")
+                                        lens_cache[grp] = None
+                                    else:
+                                        inputs.update({pr['path']: file_record(pr['path']) for pr in ls['products']})
+                                        lr, lp = lensing_rows(dict(sample=sample, split=grp, proxy=split['proxy'],
+                                                                   grouping=f"q{split['n_groups']}"), ls, louter)
+                                        rows['lensing_groups'] += lr
+                                        rows['lensing_profiles'] += lp
+                            ls = lens_cache.get(grp)
+                            if ls is not None:
+                                Lsum = lensing_sums(ls, louter)
+                                qxs = {x: qs[x] for x in mvl.get('x', ['T:f220', 'D:L1six']) if x in qs}
+                                for route in mvl.get('routes', []):
+                                    if route not in qs:
+                                        continue
+                                    pf = pfits.get(route)
+                                    if pf is not None:
+                                        pf = dict(pf, same_patches=(th_key == g['patch_key']))
+                                    mrows = mass_vs_leakage(qs[route], qxs, Lsum, pf, mvl.get('p_fixed', [2.0, 2.5]),
+                                                            not route.startswith('ydiff'),
+                                                            cfg['regression']['separation_snr_min'],
+                                                            qs[f"y:{cfg['data']['ymaps'][0]}"]['value'][-1]
+                                                            if route.startswith('ydiff') and f"y:{cfg['data']['ymaps'][0]}" in qs
+                                                            else None)
+                                    for mr in mrows:
+                                        rows['mass_vs_leakage'].append(dict(
+                                            sample=sample, filter=filt['name'], split=grp, proxy=split['proxy'],
+                                            grouping=f"q{split['n_groups']}", route=route, lowest=members[0],
+                                            highest=members[-1], **mr,
+                                            p_tsz_same_patches=None if pf is None else pf['same_patches']))
                     figdata[(fl, grp, rg)] = {'qs': qs, 'pm': [d['proxy_median'] for d in gmeta], 'members': members,
                                               'leak': leak}
                 log(f"[dust-split] {what}: {len(members)} groups, {g['n_patch']} patches, n_boot {g.get('n_boot')}")
@@ -1214,6 +1611,8 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, overrides: Optional[
                                 joint=rt['joint'], note=rt['note']))
         if figures and figdata:
             written += make_figures(cfg, sample, figdata, out, copy_dir)
+        if figures and rows['mass_vs_leakage']:
+            written += make_mass_figure(cfg, sample, rows['mass_vs_leakage'], out, copy_dir)
     notes = {
         'groups': 'Per group (q0 = lowest proxy) and the full sample: sums over the region per tracer, joint-jackknife and bootstrap errors, the selection summary (sel_*), the residual-mass expectation.',
         'differences': 'Highest minus lowest group, trend against the median proxy, constancy chi2, the residual-mass expectation and the matching summary (match_*); joint-jackknife errors.',
@@ -1223,7 +1622,15 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, overrides: Optional[
                     f"usable only at |dx|/err >= {cfg['regression'].get('usable_snr_min', 5.):g}; separated at >= {cfg['regression']['separation_snr_min']:g}. "
                     'Correlated noise: noise_slope, null_expectation and s_mc (moment formulas); null_expectation_mc (simulated mean with no leakage) and s_bc (bias-corrected) are the calibrated ones (README: for quartiles s is pulled towards the noise slope, for halves the ratio bias has the opposite sign). '
                     'For the three-band routes the fitted y and D (and T220, which the fit uses) are anticorrelated by construction: a negative pull, the sign of "dust lowers y". '
-                    'bias = s x_full and bias_frac = bias / y_full are attenuated like s and meaningful only where usable; T220 = 0 is not exactly the no-dust point (residual tSZ response of the 220 GHz band, CMB / kSZ residuals, beam mismatch); D is the cleaner regressor.'),
+                    'bias = s x_full and bias_frac = bias / y_full are attenuated like s and meaningful only where usable; T220 = 0 is not exactly the no-dust point (residual tSZ response of the 220 GHz band, CMB / kSZ residuals, beam mismatch); D is the cleaner regressor. For ydiff routes y_full is the first y map\'s full-sample y.'),
+        'mass_vs_leakage': ('ASSUMES y depends on the groups only through halo mass as traced by DeltaSigma, d ln y = p d ln DeltaSigma. '
+                            'Extreme groups (highest minus lowest proxy), outer sums (tSZ R0 >= 2.875 arcmin; lensing the six matching bins, the parent sample\'s radial bins, lenses with HSC pairs only). '
+                            'dlny_* = difference / mean of the two groups; expected = p dlnDS; residual = measured - expected (dy_* the same in y units). p fitted on the stellar-mass thirds (p_fit) or fixed (2, 2.5: brackets). '
+                            'Errors: tSZ (joint jackknife; p refitted per sample when the thirds share the patches) and lensing (delete-one fields; draws of the thirds) independent, added in quadrature. '
+                            'T_f220_* / D_L1six_*: the residual over the x difference, a leakage slope with Fieller sets (68%, 95%), and the implied bias of the full sample (Fieller ends x x_full / y_full). ydiff:fid-cib: no mass term (expected 0; its bias fraction relative to the first y map\'s full-sample y).'),
+        'p_fit': 'p = slope of ln(y sum) against ln(DeltaSigma sum) across the stellar-mass thirds (tSZ: the mstar_thirds joint group of the same stack config; lensing: lensing.thirds, sums over the outer bins, thirds independent); errors: tSZ jackknife and lensing draws.',
+        'lensing_groups': 'Lensing v2.1 (DESIxHSC-Lensing) in the same groups: DeltaSigma [comoving Msun / pc^2, lens magnification removed] summed over the six outer bins and all nine; differences with the lowest group and as fractions of the groups\' mean, jackknife over the shared fields (JK_HASH checked; jointcov_dev = deviation from the joint_cov file); counts and mean LOGMSTAR / z of the stacked lenses and of those with HSC pairs (stats YAML).',
+        'lensing_profiles': 'Lensing per group and radial bin (rp comoving Mpc; the parent sample\'s bins): ds with jackknife and covariance errors.',
         'y_over_tau': 'y / tau per group and its highest-minus-lowest difference; y and tau on different patches: delta method with each one\'s own jackknife covariance, their correlation ignored. Uninformative where tau is noisy.',
         'retained': 'Retained fraction (central-hole v2 filter over the v2 filter) per group and its highest-minus-lowest difference; joint jackknife across filters when the files share patches (joint), else independent (note).',
         'profile_differences': 'Highest-proxy minus lowest-proxy group per radial bin (joint jackknife), next to the full sample in that bin: concentrated in the inner bins (as central dust would be) or shaped like the signal?',
