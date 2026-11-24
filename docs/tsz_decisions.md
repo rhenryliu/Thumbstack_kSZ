@@ -225,3 +225,28 @@ Evidence: `docs/tsz_mass_tail_results.md`.
 | S63 | Cluster-removal thresholds in the simulations | True M500c above 2.3, 3.4, 5.4 × 10^14 M☉ | informed (DR5 masses) | 5th percentile and median of the DR5 M500cCal, and the 90% completeness mass of the S/N > 5 set |
 | S64 | The data's cluster mask in the simulations | Holes at the most massive centrals, at the comoving density of masked DR5 clusters in the sample's redshift range (half and twice carried); galaxies within 12.3′ dropped before the lensing fit | session, found during the test | Carried next to the unmasked variants; lowers the simulated y by 3–12%. Applies to every earlier data-against-simulation comparison, including the kSZ paper's |
 | S65 | Numbers to quote | Sums over R0 ≥ 2.875′ on the fiducial y map at 1.6′, FLAMINGO; TNG300-1 not used for the mask (0–4 holes) | session | |
+
+## Follow-up after the advisor's comments: central-hole filter, mass-differential test, further checks (2026-11-23, delegated)
+
+Context: the advisor's points that a negative CIB/dust residual is degenerate with a tSZ deficit and that smoothing
+to the Planck beam spreads the central CIB into every aperture; every dust route so far assumes one modified
+blackbody. Plans approved by the user on 2026-11-23; evidence will go in `docs/tsz_hole_filter_results.md`,
+`docs/tsz_mass_differential_results.md` and `docs/tsz_followup_checks.md`.
+
+| # | Decision | Value | Label | Note |
+|---|---|---|---|---|
+| U34 | Central-hole filter | A separate filter, not a linear combination of v2-filter bins: ΔΣ_h(R) = Σ̄(r_h < r < R) − Σ(R), averaged over each lensing bin (the analogue of `ringring2`, fork `~/projects/ThumbStack_new/src/thumbstack.py:415-432`) | informed (user) | "One option"; compensated at every R, zero weight inside r_h, equal to the v2 filter (`DSigma_lensing`) at r_h = 0 |
+| U35 | Hole radius | At a bin edge: edge 2 (1.96′) primary, edge 3 (2.59′) as the strict check, both filtered | informed (user, on the session's forecast) | Toy forecast (Gaussian beams): point-source response left 2–3% / 6–8% / 9–12% (1.96′; beams 1.6′, 1.88′, 2.07′) and under 2.5% (2.59′); extended signal kept 30–76% and 8–62% |
+| U36 | Name | `DSigma_lensing_hole`, written "the central-hole v2 filter (`DSigma_lensing_hole`)"; folders `spec_Y3_DSigma_lensing_hole{r_h}/` | informed (user) | |
+| U37 | Code location | A proper `filterType` in `thumbstack.py` of the `tsz` worktrees; the zero-diff rule is lifted for this | informed (user) | Existing filters must stay bit-identical (tested) |
+| U38 | Lensing with the hole filter | Not now (option L0): the lensing stays as it is and calibrates the mock samples; y and τ get the hole filter on both sides | informed (user) | The exact lensing version needs fine radial bins (the kernel on ΔΣ is not flat inside the nine bins) |
+| U39 | Scope of the hole analysis | LRG bins 1–4 and BGS; `nilc-fid`, `nilc-cib_b1.6_T24.0`, the night tapered f090/f150/f220 trio, the hILC map for the kSZ; data, `random-s1`, `random-s2` for the tSZ; data positions with velocity shuffles for the kSZ | informed (user) | LRG bin 1 first as a pilot |
+| U40 | Mass bins of the mass-differential test | Six bins at percentiles 0–20–40–60–80–90–100 of stellar mass; the thirds kept as a cross-check | informed (user) | |
+| U41 | Lensing in the new mass bins | New runs in the DESIxHSC-Lensing main checkout, new output folder, nothing overwritten | informed (user) | |
+| U42 | Dust / star-formation split | DR2 FastSpecFit (`loa` v2.0), copied to scratch before use; W3 and Dn4000; LRG only (BGS has no TARGETID) | informed (user) | The CFS catalogue is never opened for writing |
+| U43 | HOD sample (resolves U33) | Yuan et al. 2024 (arXiv:2306.06314) approved; enters the mass-differential test as one more sample variant | informed (user) | As proposed under U33: as published, and with one mass offset fitted to the lensing |
+| U44 | Mode | Delegated; commits do not wait for the user; one interactive node; Opus subagents write and test the code | informed (user) | |
+| U45 | Further checks | Wide apertures at ACT resolution with a central hole (ring-ring CAP); Planck used only for the dust spectrum (cheap version); the dust split; the NVSS cut inside the hole stacks (a deeper radio catalogue deferred); the BGS figure and velocity zeroing; the summary revised in two passes | informed (user, as recommended) | |
+| S66 | The user's quick α = 0.31–0.39 for LRG bin 3 | Not reproduced: 0.28–0.35 over four simulations and both y maps (`lensfit_LRG_z3`); origin of 0.39 unknown to the user. Dropped | informed | The other quick numbers reproduce (`$TSZ/mass_differential/quick/`) |
+| S67 | New filter types in `thumbstack.py` on `tsz` | U37 is taken to cover the ring-ring CAP of U45 as well (additive branches only) | assumption of the session | Revert: the branch is additive |
+| S68 | Hole-radius gate after the pilot | A reported checkpoint, not a stop: both radii are filtered (U35) | session | |
