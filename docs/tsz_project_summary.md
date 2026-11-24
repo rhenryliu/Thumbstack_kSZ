@@ -1,6 +1,6 @@
 # The tSZ project: thermal SZ of DESI galaxies with the lensing-matched filter
 
-*Second revision, 2026-11-24. Written 2026-11-23 as a reading document: what was done between 2026-11-09 and 2026-11-23, what it shows, and
+*Third revision, 2026-11-24. Written 2026-11-23 as a reading document: what was done between 2026-11-09 and 2026-11-23, what it shows, and
 what it would take to turn it into a paper. The work lives on branch `tsz` (worktrees
 `/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ-tsz` and `/global/u2/r/rhliu/projects/SimulationStacker-tsz`); the
 detailed results documents are in the first worktree's `docs/` and are listed in Appendix C.*
@@ -14,7 +14,7 @@ The v2 filter is `DSigma_lensing` throughout; the lensing is lensing v2.1.
 the caption of Figure 4 is corrected for BGS, and the follow-up tests under way are listed in section 8. No earlier
 number was changed.
 
-**Second revision, 2026-11-24** (this version), after the follow-up tests: the abstract, the end of section 1, section
+**Second revision, 2026-11-24**, after the follow-up tests: the abstract, the end of section 1, section
 4.5 with Figures 4 and 5 (redrawn with a fit guard), the end of section 5.5, a new section 5.7 (the full
 mass-differential test), new sections 5.8–5.11 (the central-hole v2 filter, a placeholder for the central-hole CAP,
 the further checks, and the advisor's five objections one by one), sections 6–8 and Appendices A, C and D are
@@ -22,6 +22,11 @@ rewritten. Figures 15–20 are new. The follow-up results come from three docume
 `tsz_hole_filter_results.md`, `tsz_mass_differential_results.md` and `tsz_followup_checks.md`. One run is still going
 (section 5.9). Numbers of the first version that the follow-ups contradict are corrected in place and listed in
 Appendix D.
+
+**Third revision, 2026-11-24** (this version), after the wide-aperture run finished: section 5.9 now holds its result
+(the central-hole CAP at 5–15′ and ACT resolution, from `tsz_wide_hole_results.md` on `tsz`), and the
+statements that waited for it are updated: the abstract, the table at the end of section 5.5, section 5.11 (objections 2
+and 4), sections 6–8 and Appendices C and D. No other number was changed.
 
 **How to read this.** Each section opens with a short *Summary*. Reading the abstract and the summaries takes ten
 minutes; the body of each section is there when you want the detail. Section 7 (is this a paper?) and section 8
@@ -45,7 +50,8 @@ run on the simulations as on the data returns 1.02–1.13 of the true optical de
 anchoring the dust spectrum, the y at these scales changes by under 15%; no lensing-consistent choice of mock sample
 brings the data above about 0.65 of the simulations; and the cluster mask that the data carry and the simulations
 lacked is a 3–12% effect. In wide apertures (5–15′) the lowest-redshift LRG bin recovers to 0.8–1.3 of the
-simulations; that number rests on a dust model at a 5′ beam and is the least secure in the work (sections 5.5 and 5.9).
+simulations at a 5′ beam; at ACT resolution, with and without a central hole and with no dust model, it is at 0.9–1.4
+of the lensing-consistent samples, with errors of about 0.2 (sections 5.5 and 5.9).
 
 **After the follow-ups asked for by the advisor (2026-11-23/24; provisional).** A version of the filter with a central
 hole, which gives zero weight to the sky within 1.96′ or 2.59′ of each galaxy, moved the result; the other tests did not.
@@ -62,7 +68,10 @@ but not on the CIB-deprojected one (0.44 ± 0.15). Moment-deprojected y maps (wi
 Planck-only dust spectrum (under 7% for LRG 1–2, 17–23% for LRG 3–4 and BGS) and a split by dust and star-formation
 proxies leave the LRG deficit far from the factor 2.5–3 needed to close it. For BGS the
 fiducial y map carries a negative central component (5.9σ) that cancels much of the tSZ: BGS is not interpretable without
-the hole. The direct test of the 5–15′ recovery (wide apertures at ACT resolution with a hole) is still running.
+the hole. The direct test of the 5–15′ recovery (wide apertures at ACT resolution with a hole) confirms it for LRG bin 1:
+at 5–15′ the data are at 0.88–1.43 of the lensing-consistent samples with the matching cluster mask, the ratio rising
+with aperture at about 2σ, and the 5′-beam values are reproduced without the beam or the dust model; it rests on 16.5% of
+the objects, has no τ, and the two y maps differ there by 4–5σ (section 5.9).
 
 BGS and LRG bin 2 are not robust enough to interpret. One finding bears directly on
 the f_gas paper: at that paper's mock-sample density the simulations do not fit the lensing of LRG bin 1. A similar small-scale deficit has been reported for photometric DESI LRGs (Liu et al. 2025; Siegel et
@@ -70,7 +79,7 @@ al. 2026); what is new here is the temperature measured on the same spectroscopi
 validation chain, and now the separation of a central component from the signal outside 2′. In my assessment the
 measurement is still the core of a paper for LRG bins 1, 3 and 4, but its headline has changed from "a factor 2.5–3
 deficit" to "a central y component that τ does not share, and a deficit outside 2′ whose size depends on the mock
-sample". What is missing: the wide-aperture test with a hole, a mock sample that fits the lensing across stellar mass
+sample". What is missing: a mock sample that fits the lensing across stellar mass
 (the HOD sample, now run, does not close the gap), a physical framing, and the decisions of Appendix A.
 
 ![Data over simulation in y and tau, before and after each sample variant](tsz_project_summary_figs/figA_data_over_sim.png)
@@ -337,7 +346,9 @@ except its highest stellar-mass third.*
 > Six checks, each able to explain a factor of two had it failed. At the scales of the headline (2.9–6′) five
 > came back at the 0–15% level; the sixth, the mock sample's mass distribution, can account for up to a factor 1.5
 > under extreme assumptions. At 5–15′ the lowest-redshift LRG bin recovers, but there the dust test is not clean:
-> the Planck-anchored y is 0.45–2.0 times the y maps, depending on the map and on the CMB treatment.
+> the Planck-anchored y is 0.45–2.0 times the y maps, depending on the map and on the CMB treatment. At ACT
+> resolution, without a dust model and with or without a central hole, that recovery of LRG 1 stands (0.88–1.43 of
+> the like-for-like mock samples, errors about 0.2; section 5.9).
 > The follow-ups (sections 5.7–5.11, provisional) find a central component that lowers y and not τ; with a central
 > hole LRG 1 is at 0.54–0.95 of the lensing-consistent mock samples, so the mock sample is now the largest lever.
 
@@ -486,7 +497,7 @@ large radii.*
 | Limit | Follow-up | How far it goes |
 |---|---|---|
 | One modified blackbody | Moment-deprojected y maps; Planck used only for the dust spectrum (section 5.10) | Relaxes the first moment in β of the whole-sky spectrum family: LRG y within 16% of the fiducial map for β ≥ 1.6, but 0.64–0.82 at β = 1.2. The Planck-only spectrum is still one modified blackbody and poorly bounded. Not the galaxies' own spectrum |
-| The 5′ comparison and the Planck beam | The central-hole CAP at ACT resolution (section 5.9) | Running; no result yet. Until then the 5–15′ recovery of LRG 1 is not used as a result |
+| The 5′ comparison and the Planck beam | The central-hole CAP at ACT resolution (section 5.9) | Done for the y maps: at native resolution and without a dust model the 5′ data-over-simulation ratios are reproduced within 5% (LRG 1: 0.79–0.83 against 0.76–0.79, unmasked `lensfit`), and a 1.96′ hole, which keeps 2.2% of a central source, raises them. Like for like, LRG 1 is at 0.88–1.43 (errors about 0.2). Not for the six-band numbers: the three-band y is not usable at these apertures. On 16.5% of the objects, with an approximate simulated cluster mask |
 | A central source in every bin at 1–6′ | The central-hole v2 filter (section 5.8) | Removes a source confined to the galaxy to 3–4% (1.96′ hole) or 0.2–0.3% (2.59′) at the y maps' beam, independently of its spectrum. LRG 1 rises from 0.38 to 0.54 of the standard mock sample |
 | Extended emission beyond the hole | The dust split (section 5.10); the 220 GHz band under the hole (section 5.8) | Only partly: the 220 GHz signal under the 1.96′ hole is still 0.16–0.38 μK in LRG 1–3; the dust split measures the extra leakage of the fiducial map over the CIB-deprojected one, not the leakage common to both |
 
@@ -755,38 +766,86 @@ filter at 1.96′ (orange) and 2.59′ (green), jackknife errors. Panels: y on t
 velocity). The thing to see: on the fiducial map the v2-filter y at 2.875′ is about zero while the 1.96′-hole y is
 positive, and the 220 GHz signal vanishes under both holes; the negative component sits within about 2′.*
 
-### 5.9 The central-hole CAP (`diskring_hole`): wide apertures at ACT resolution (placeholder)
+### 5.9 The central-hole CAP (`diskring_hole`): wide apertures at ACT resolution
 
-*To be filled in when the run finishes.*
+*New, 2026-11-24 (third revision); provisional. Details and every source: `tsz_wide_hole_results.md` on `tsz`.*
 
-**What it is** (decision S82). A compensated aperture with weight 1 on the annulus r_h < r ≤ R minus the ring
-R < r ≤ √(2R² − r_h²), rescaled to the annulus's pixel count (the `ringring2` filter of the older fork); hole radii at
-the lensing bin edges 1.96′ and 2.59′, as for the central-hole v2 filter; apertures R = 5–15′ (six radii); the maps at
-their native resolution (y maps at 1.6′, the tapered 90/150/220 GHz maps at 1.88′, the hILC map for the kSZ). In a pass
-with the plain CAP (`diskring`) the hole files share its object mask, so the three filters keep the same objects. The
-simulations get the same weights on ThumbStack-like stamps (S83; SimulationStacker `34e8d8f`, outputs
-`$TSZ/sims/wide_hole/`), and the kSZ is stacked with the same filters (S84).
+**What it is** (S82–S84). The CAP (`diskring`) is the disc r ≤ R minus the ring R < r ≤ √2 R. The central-hole CAP
+(`diskring_hole`) gives weight 1 to the annulus r_h < r ≤ R minus the ring R < r ≤ √(2R² − r_h²), rescaled to the
+annulus's pixel count (the `ringring2` filter of the older fork), with r_h = 1.96′ and 2.59′ as for the central-hole v2
+filter; R = 5–15′ (six apertures); the maps at native resolution (y maps at 1.6′, the tapered bands at 1.88′, the hILC map
+for the kSZ); no dust model. The three filters are computed in one pass and keep the same objects. The outputs are
+aperture fluxes in map unit × sr (1e-12 sr = 1.18e-5 arcmin²); only ratios are compared with the 1–6′ filters.
 
-**Why it answers objection 2.** The 5–15′ comparison of section 5.5 was made at the 5′ Planck beam, where a central
-source is spread over every aperture and a compensated aperture holds it in full inside its disc. At ACT resolution with
-a hole, a source confined to the galaxy contributes only the leak below, without any dust model, so the recovery of LRG 1
-at 5–15′ can be tested directly. It uses no Planck band, so it tests the y maps and the ACT bands at those radii, not the
-six-band fit.
+**Why it answers objection 2.** At the 5′ beam of section 5.5 a central source is spread over every aperture and held in
+full by the CAP's disc. At ACT resolution the 1.96′ hole keeps 2.2% of a central point source's CAP response at the y
+maps' beam, 0.12% for the 2.59′ hole, at every R (data path 0.0220 and 0.0012; 0.059 and 0.0067 at the bands' 1.88′
+beam). The simulation path agrees to 0.4% when the source is evaluated at the pixel centres (`sampled`: 0.0219, 0.0012);
+depositing it in one pixel before smoothing, as the simulated particle maps are made (`binned`), gives 0.025 and 0.0015
+(`tsz_wide_hole_results.md` section 3).
 
-**What a point source leaks** (a unit central source through the beam, as a fraction of the plain CAP's response; the
-same at every R from 5′ to 15′; simulation-side check on a 0.5′ map with 0.25′ stamps, 36 sources):
+**The data.** An object is kept, in all apertures, only if no masked pixel lies within the largest ring's 21.2′: 98,458 of
+597,109 LRG 1 objects (16.5%; 16.4–16.8% for every sample), the same objects as the 5′ analysis. LRG 1, CAP summed over
+5–15′: y = 3.64e-12 ± 0.68e-12 sr (5.4σ) on the fiducial map, 4.62e-12 ± 0.72e-12 sr (6.4σ) on the CIB-deprojected one;
+BGS at 5.9σ and 6.6σ; LRG 2–4 below 3σ on the fiducial map (2.6σ, 2.7σ, 0.6σ). The 1.96′ hole keeps 0.840 ± 0.027 of the
+LRG 1 y (0.846 ± 0.021 on the CIB-deprojected map) and 0.916 ± 0.020 of the BGS y, against 0.63–0.75 and 0.72–0.82 in every
+FLAMINGO sample variant: as at 1–6′, the data keep more y outside the hole (3.2–7.6σ for LRG 1). τ is not detected in any
+sample (|S/N| ≤ 1.9), and the three-band y is not usable at these apertures (the three bands share a CMB-like offset that
+the fit has no term for). Sections 5.1–5.4, 6.3.
 
-| Beam FWHM | 1.96′ hole: `binned` / `sampled` / exact | 2.59′ hole: `binned` / `sampled` / exact |
-|---|---|---|
-| 1.6′ (y maps) | 0.0252 / 0.0219 / 0.0159 | 0.00147 / 0.00116 / 0.00070 |
-| 1.88′ (tapered bands) | 0.0638 / 0.0590 / 0.0498 | 0.0077 / 0.0067 / 0.0052 |
-| 2.07′ | 0.0998 / 0.0946 / 0.0842 | 0.0170 / 0.0155 / 0.0131 |
+**The cluster mask, which the comparison depends on.** The data keep no galaxy within 6.0 + 21.2 = 27.2′ of a masked
+cluster, but the existing masked mock samples (`mask_*`, S64) drop galaxies only within 12.3′, so their 21′ rings still
+contain masked clusters and their simulated CAP collapses from R = 11′ on (LRG 1 `mask_lensfit` data over simulation
+1.74 → 3.51 under the 1.96′ hole; BGS `mask_centrals` −3.17): they are not usable here. New `widemask_*` samples (S87)
+follow the data's rule, dropping 4–7% of the galaxies in FLAMINGO (1.6% for LRG 4; 0–2.3% in TNG300-1) without refitting
+the density, which changes the simulated lensing by at most 2.1%; each inherits its parent's lensing calibration. The
+unmasked samples are not like for like either, and no sample models the point-source holes that remove most of the data's
+83%; the `widemask_*` rows are the like-for-like comparison, 9–20% above their unmasked twins for LRG 1–3 and BGS
+(the parent's lensing refit and the wide drop together; section 6).
 
-Source: `$TSZ/sims/wide_hole/checks/point_source_wide_hole.csv` (columns `hole2_frac_of_cap`, `exact_hole2_frac_of_cap`,
-`hole3_frac_of_cap`, `exact_hole3_frac_of_cap`; rows `map = binned` and `sampled`, two ways of putting the source on the
-map that the three results documents do not define; the plain CAP response `cap` is 1.000 in every row).
+**Data over simulation** (sums over 5–15′; FLAMINGO L1_m9 unless stated; fiducial map unless stated):
 
-RESULTS PENDING (filtering running on 2026-11-24)
+| Sample | Like-for-like sample (lensing status) | CAP | 1.96′ hole | 2.59′ hole | CIB-deprojected: CAP / 1.96′ hole | Unmasked twin, CAP | Three FLAMINGO runs, lensing-consistent `widemask_*`: CAP / 1.96′ hole |
+|---|---|---|---|---|---|---|---|
+| LRG 1 | `widemask_lensfit` (consistent) | 0.91 ± 0.17 | 1.13 ± 0.24 | 1.22 ± 0.27 | 1.16 / 1.45 | 0.81 | 0.88–1.18 / 1.02–1.43 (cib 1.12–1.49 / 1.30–1.83) |
+| LRG 2 | `widemask_cap2e14` (lensing-only) | 0.42 ± 0.16 | 0.46 ± 0.23 | 0.43 ± 0.27 | 0.69 / 0.82 | 0.38 | 0.40–0.46 / 0.40–0.52 |
+| LRG 3 | `widemask_lensfit` (lensing-only) | 0.50 ± 0.19 | 0.63 ± 0.28 | 0.64 ± 0.32 | 0.82 / 1.08 | 0.44 | 0.45–0.53 / 0.50–0.66 |
+| LRG 4 | `widemask_lensfit` (not calibrated) | 0.17 ± 0.29 | 0.06 ± 0.41 | −0.05 ± 0.46 | 0.67 / 0.73 | 0.16 | – |
+| BGS | `widemask_cap2e14` (consistent) | 0.74 ± 0.13 | 0.90 ± 0.16 | 0.95 ± 0.18 | 0.89 / 1.06 | 0.67 | 0.74–0.85 / 0.90–0.99 (L1_m9, Jet) |
+
+Source: `tsz_wide_hole_results.md` sections 7.1 and 7.3 (`$TSZ/wide_hole/compare_widemask/headline.csv`). Errors are
+16–22% of the ratio for LRG 1 and BGS, 25–65% for LRG 2–3; LRG 4's fiducial-map y is at 0.6σ.
+
+**Against the 5′ beam and against 1–6′.** At native resolution the y-map ratios of section 5.5 are reproduced within 5%
+(LRG 1 against the unmasked `lensfit`: 0.79–0.83 on the fiducial map and 1.00–1.06 on the CIB-deprojected one, against
+0.76–0.79 and 0.97–1.02 at 5′). Within 5–15′ the LRG 1 ratio rises from 0.50 ± 0.13 at R = 5′ to 1.14 ± 0.30 at 15′
+(`widemask_lensfit`; a rise of 2.0σ on the fiducial map, 2.7σ on the CIB-deprojected one, data jackknife), and BGS from 0.26
+to 0.56 (2.0σ; 2.8σ). At R = 5′ LRG 1 meets the 1–6′ value of the central-hole v2 filter (0.59 ± 0.05, `mask_lensfit`).
+The 5–15′ hole value exceeds the 1–6′ one by 0.54 ± 0.24 (LRG 1, fiducial; 0.93 ± 0.26 CIB-deprojected) and 0.38 ± 0.16
+for BGS `widemask_cap2e14` (0.66 ± 0.17), errors treated as independent and the object sets different (16.5% against 73%
+of the catalogue). LRG 2 shows no rise (0.43 at R = 5′, 0.32 at 15′ on the fiducial map); LRG 3 is flat on the fiducial map and
+rises at 1.2σ on the CIB-deprojected one (sections 7.2, 7.4).
+
+**The two y maps.** At 5–15′ the CIB-deprojected y exceeds the fiducial y by 0.9–1.6e-12 sr (4.2–5.0σ) in every LRG bin
+(2.9σ for BGS), against 4–11% at 1–6′: zero at R = 5′, a jump at R = 7′, growing to 15′, not removed by the hole. Something
+correlated with the galaxies on scales beyond 5′ differs between the two maps: CIB clustered around the galaxies that leaks
+negatively into the fiducial map, or a residual of the deprojected map itself. This test cannot say which (section 7.5).
+
+**What it shows and what it cannot.** It shows that the LRG 1 agreement at 5–15′ is not made by the 5′ beam or the dust
+model, and that removing the central 2′ raises the ratio (by 0.22 ± 0.07) rather than lowering it. It cannot check τ or
+temperature (τ not detected), it rests on 16.5% of the objects (not tested for representativeness) and on an approximate
+simulated mask, its errors are about 20% for LRG 1 and BGS, it does not remove extended dust, and the lensing calibrates the
+mock samples below 6.3′ only.
+
+**Provisional reading (the session's).** Objection 2 is answered for LRG 1: the 5–15′ recovery stands at ACT resolution
+without a dust model, and like for like it is at or above the simulations (0.88–1.43). "A deficit at 3–6′ recovered by
+10–15′" is supported at about 2σ within the test and 2.2–3.6σ between scales for LRG 1, 2–4σ for BGS with its lensing
+caveats; not for LRG 2, map-dependent for LRG 3, not testable for LRG 4. A central foreground cannot produce the rise (it
+persists under the hole); the object subset, a large-scale component that differs between the y maps, correlated CMB noise
+and two-halo terms that the lensing does not calibrate can. For the explanations of section 6: the central foreground is
+consistent with this test (the inner 1.96′ of LRG 1 is at 0.45 ± 0.07 of the simulation, the rest at 1.13), the mock
+samples move the 5–15′ ratios by about 25% without changing their shape, and for LRG 1 a genuine deficit would have to be
+confined to the inner profile.
 
 ### 5.10 Further checks: the y-map family, a Planck-only dust spectrum, the dust split, the kSZ zeroing
 
@@ -892,10 +951,14 @@ negative central component of −1.21 ± 0.20 × 10⁻⁸. Not shown: extended d
 the hole is still 0.16–0.38 μK in LRG 1–3), and the dust leakage common to both y maps.
 
 **2. Smoothing to the Planck beam spreads the central CIB into every aperture, so the 5′ comparison does not exclude
-it.** Agreed. The direct answer, wide apertures at ACT resolution with a central hole (section 5.9), is running; a source
-confined to the galaxy would leak 2.2–2.5% of its CAP response past the 1.96′ hole at the y maps' beam. At 1–6′ the
-central-hole v2 filter already shows the data keep more y outside 2′ than any simulated sample (0.669 against 0.28–0.52
-for LRG 1). Until the wide-aperture result exists, the 5–15′ recovery of LRG 1 is not used as a result.
+it.** Agreed, and now answered for LRG 1 (section 5.9). Done: the same apertures at ACT resolution with a central hole
+and no dust model; a source confined to the galaxy keeps 2.2% (data path; 2.2–2.5% on the simulation side) of its CAP
+response past the 1.96′ hole at the y maps' beam. Shown: the 5′-beam ratios are reproduced at native resolution within 5%
+(LRG 1, unmasked `lensfit`: 0.79–0.83 against 0.76–0.79 on the fiducial map); the hole raises them; like for like (the
+wide-aperture cluster mask) LRG 1 is at 0.88–1.18 (CAP) and 1.02–1.43 (1.96′ hole) over lensing-consistent samples of
+three FLAMINGO runs, errors about 0.2; the data keep more y outside the hole than any simulated sample, as at 1–6′ (0.840
+against 0.56–0.75 over four simulations). Not shown: τ (not detected at these apertures); that the 16.5% of objects kept are representative;
+extended dust (the two y maps differ by 4–5σ at 5–15′ in every LRG bin); LRG 2–4, which are below 3σ on the fiducial map.
 
 **3. Every dust route assumes one modified blackbody.** Done: moment-deprojected maps (relaxing the first moment in β),
 a dust spectrum from dust-dominated bands only, a model-free split by dust proxies, and the hole, which removes a central
@@ -909,7 +972,9 @@ maps at 0.63–0.80 of the fiducial y).
 spectrum and the inner/outer aperture test (separate spectra for the inner and outer 5′ apertures improve χ² by only
 3.1, PTE 0.21, for LRG 1) do not remove the
 dependence on the CMB term, and their covariances are poorly conditioned (indicative only). The wide-aperture test with
-a hole (section 5.9) is the one that can replace it. The headline no longer leans on it (abstract).
+a hole (section 5.9) now replaces it for the y maps, whose 5′ ratios it reproduces within 5% at native resolution; it does
+not replace the six-band numbers, since the three-band y at these apertures is not usable without a CMB term. The
+headline no longer leans on it (abstract).
 
 **5. "The optical depth agrees with the simulations" holds for LRG 1 only.** Per sample, data over simulation in τ
 (v2 filter, sums over R0 ≥ 2.875′, three FLAMINGO runs), with the status of the lensing calibration:
@@ -956,14 +1021,17 @@ and cannot be made for LRG 2 and 4. Sources: `tsz_hole_filter_results.md` sectio
   data show a step that neither model describes.
 - "The gas is where the simulations put it" for any sample but LRG 1, and for BGS only with its velocity-zeroing and
   lensing-calibration caveats (section 5.11, objection 5).
-- The recovery at 5–15′: it awaits the test with a hole at ACT resolution.
+- A recovery at 5–15′ beyond LRG 1 and BGS: the test with a hole at ACT resolution (section 5.9) supports it for LRG 1
+  (0.88–1.43 like for like; a rise with aperture at 2.0–2.7σ) and, with its lensing caveats, BGS; not for LRG 2 (0.40–0.52),
+  and for LRG 3 it depends on the y map.
 - Any BGS statement from the fiducial y map with the v2 filter.
 
 **The explanations that remain.**
 1. *A foreground at or around the galaxies.* Supported for the central component (y without τ; for BGS a negative
    component on the fiducial map only). It cannot make the LRG deficit outside 2.59′ if it is point-like (0.3% leak);
    extended dust from satellites and neighbours could, and is not excluded (220 GHz signal of 0.16–0.38 μK left under the
-   hole in LRG 1–3).
+   hole in LRG 1–3). At 5–15′ the CIB-deprojected y exceeds the fiducial y by 4–5σ in every LRG bin, from scales beyond 5′
+   (section 5.9): a galaxy-correlated component that differs between the two maps exists there, of unknown origin.
 2. *The mock samples' satellite and host-mass content.* The lensing across stellar mass shows that the standard sample
    has the wrong mass dependence (0.71–0.72 of the data's lensing ratio below the 40th percentile, 1.07–1.23 above), and
    the y outside the hole moves by a factor of about 1.8 between lensing-consistent samples. The HOD fitted to the lensing
@@ -975,8 +1043,8 @@ and cannot be made for LRG 2 and 4. Sources: `tsz_hole_filter_results.md` sectio
 LRG 1 *in each of the six stellar-mass bins*, not just the full sample (none of the fourteen variants does now), and
 compare the y under the central-hole v2 filter with it. If the ratio outside the hole goes to about 1, the deficit was
 the mock sample; if it stays near 0.5 while the 220 GHz signal under the hole and the wide-aperture test with a hole
-show no extended foreground, the deficit is genuine. The wide-aperture test (section 5.9) answers the foreground half on
-its own.
+show no extended foreground, the deficit is genuine. The wide-aperture test (section 5.9) answered the central half (no
+central source hides a deficit at 5–15′) but not the extended half: the two y maps differ there by 4–5σ.
 
 **What is robust.** The detection; the pipeline amplitude (clusters); the simulated maps; the central component (seen
 on both y maps, under both holes, absent in τ); a y below the simulations for LRG 1 and LRG 3 on every map, simulation
@@ -990,7 +1058,9 @@ and mock sample that the lensing allows, under every filter.
   velocity zeroing at the 10% level. Under the hole, data over simulation spans 0.37–1.16 over lensing-consistent
   samples.
 - *The y-map family* spread (5–16 times the statistical error per bin).
-- *The 5′ results* (section 5.5), until the wide-aperture test with a hole.
+- *The 5–15′ results:* the y-map ratios now stand at ACT resolution with a hole (section 5.9), but with errors of about 20%
+  (LRG 1, BGS), on 16.5% of the objects, with an approximate simulated cluster mask and with the two y maps 4–5σ apart;
+  the six-band numbers of section 5.5 have no native counterpart.
 - *The temperature scales linearly with r_V*, which the simulations bracket (0.60–0.71) but cannot pin down for the
   real survey; and the temperature fits are guarded against failure, not tested for goodness of fit.
 
@@ -1010,8 +1080,9 @@ and mock sample that the lensing allows, under every filter.
 
 > **Summary.** In substance still yes for the LRG samples, but with a different headline: a central y component that
 > τ does not share, and a deficit outside 2′ whose size is set by the mock sample as much as by the data. Before a
-> paper: the wide-aperture test with a hole, a mock sample that fits the lensing across stellar mass (or a decision to
-> quote the spread of mock samples as the systematic), a physical framing, and the decisions of Appendix A.
+> paper: a mock sample that fits the lensing across stellar mass (or a decision to quote the spread of mock samples as
+> the systematic), a physical framing, and the decisions of Appendix A. The wide-aperture test with a hole is done
+> (section 5.9): LRG 1 agrees with the simulations at 5–15′ without a dust model, at about 20% precision.
 
 **Scientific value (my assessment).** Still confirmation and sharpening, not discovery: a small-scale pressure deficit
 for DESI LRGs is already in the literature (section 1.1), most closely Siegel et al. 2026. What this work adds, after
@@ -1023,8 +1094,9 @@ the follow-ups:
   lensing itself, across six stellar-mass bins;
 - the validation chain of sections 5.2–5.6 and the dust checks of section 5.10.
 
-What it does not have yet: a deficit outside 2′ that is independent of the mock sample, and a wide-aperture result
-that does not rest on a dust model. Framed as "a central component and a mock-dependent deficit outside it", it is a
+What it does not have yet: a deficit outside 2′ that is independent of the mock sample. A wide-aperture result that
+does not rest on a dust model now exists for LRG 1 and BGS (section 5.9), at about 20% precision and on 16.5% of the
+objects. Framed as "a central component and a mock-dependent deficit outside it", it is a
 paper; framed as "the pressure is a factor 2.5–3 below simulations", it is not supported by the follow-ups.
 
 **What a referee would still ask.**
@@ -1042,8 +1114,8 @@ paper; framed as "the pressure is a factor 2.5–3 below simulations", it is not
 **What could still overturn the result** (my ranking, most to least likely to matter):
 1. *The mock sample.* Now the largest lever: a sample that fits the lensing in every stellar-mass bin could move LRG 1
    outside the hole anywhere in 0.5–1.
-2. *Extended foreground beyond the hole* (satellites, neighbours, two-halo CIB), which the hole does not remove and the
-   wide-aperture test with a hole will constrain.
+2. *Extended foreground beyond the hole* (satellites, neighbours, two-halo CIB), which the hole does not remove. The
+   wide-aperture test with a hole did not constrain it: there the two y maps differ by 4–5σ (section 5.9).
 3. *The simulations' y below 10¹⁴ M☉,* where the catalogue check loses power, and the lowest stellar-mass bins, where
    the data y is 0.14–0.20 of the standard mock's.
 4. *r_V and the velocity reconstruction,* for the temperature (not for the y deficit).
@@ -1058,29 +1130,33 @@ as the headline; LRG 2 and BGS shown with their caveats in an appendix.
 
 ## 8. Next steps
 
-> **Summary.** One run is finishing (the wide apertures with a hole). The main new need is a mock sample that fits the
+> **Summary.** The wide apertures with a hole are done (section 5.9). The main new need is a mock sample that fits the
 > lensing across stellar mass; the rest is turning ratios into physics, choices on the data side, and the decisions of
 > Appendix A. All recommendations below are the session's suggestions.
 
 Done since the first revision (2026-11-23/24): the central-hole v2 filter on data and simulations (LRG 1–4, BGS); the
 full mass-differential test with six bins, the HOD samples and the six-bin lensing; the y-map family; the Planck-only
 dust spectrum; the dust split with lensing; the NVSS cut inside the hole stacks; the kSZ zeroing for all samples; the
-temperature-figure guard. The HOD sample (former step 1) is run: it does not close the gap.
+temperature-figure guard. The HOD sample (former step 1) is run: it does not close the gap. The wide apertures with a
+hole (former step 1 of the second revision) are run on data, kSZ and simulations, with a new wide-aperture cluster mask
+for the mock samples: the LRG 1 recovery at 5–15′ stands at ACT resolution without a dust model (0.88–1.43 like for like,
+errors about 0.2), BGS is at 0.74–0.99, LRG 2 stays at 0.40–0.52, τ is not detected, and the two y maps differ by 4–5σ
+there (section 5.9). It leaves one cheap check: a v2-filter stack on the 16.5% of objects that the wide apertures keep,
+to separate the object selection from the scale.
 
 Ranked by what they buy:
 
 | # | Step | Why | Cost | Needs from you |
 |---|---|---|---|---|
-| 1 | **Finish the wide apertures with a hole** (data, kSZ, simulations) and fill section 5.9 | The direct answer to objection 2; decides whether the 5–15′ recovery of LRG 1 stands | Running | — |
-| 2 | **A mock sample that fits the lensing in each stellar-mass bin** (e.g. an HOD with a free satellite fraction, or abundance matching with a mass-dependent scatter), then y under the central-hole v2 filter against it | The single test that separates the mock sample from a genuine deficit (section 6) | New fits on the existing six-bin lensing; a few allocations | Approve the form of the extra freedom |
-| 3 | **Convert the lensing offset into the y offset it implies** through each mock's y–mass relation | Says how much of the LRG 1 and BGS y offsets the mock's mass dependence explains | Analysis of existing outputs | — |
-| 4 | **The central component:** a deeper radio catalogue than NVSS, and a radio-clean sample in the simulations | The radio-clean cut moves the hole-filter y by 5.3σ (LRG 1); no simulation counterpart exists | One restack and one simulation selection | Which radio catalogue |
-| 5 | **Y against lensing mass** and a pressure-profile fit, with and without the hole | Turns ratios into a result others can compare with | New code, mostly login node; a few days | Agree the form |
-| 6 | **Choose the y map** and quote the family spread as a systematic | Needed for any headline number | Analysis of existing stacks | The choice |
-| 7 | **Independent reproduction** of the headline numbers, the hole filter included | Everything is from one pipeline | A day | Who does it |
+| 1 | **A mock sample that fits the lensing in each stellar-mass bin** (e.g. an HOD with a free satellite fraction, or abundance matching with a mass-dependent scatter), then y under the central-hole v2 filter against it | The single test that separates the mock sample from a genuine deficit (section 6) | New fits on the existing six-bin lensing; a few allocations | Approve the form of the extra freedom |
+| 2 | **Convert the lensing offset into the y offset it implies** through each mock's y–mass relation | Says how much of the LRG 1 and BGS y offsets the mock's mass dependence explains | Analysis of existing outputs | — |
+| 3 | **The central component:** a deeper radio catalogue than NVSS, and a radio-clean sample in the simulations | The radio-clean cut moves the hole-filter y by 5.3σ (LRG 1); no simulation counterpart exists | One restack and one simulation selection | Which radio catalogue |
+| 4 | **Y against lensing mass** and a pressure-profile fit, with and without the hole | Turns ratios into a result others can compare with | New code, mostly login node; a few days | Agree the form |
+| 5 | **Choose the y map** and quote the family spread as a systematic | Needed for any headline number | Analysis of existing stacks | The choice |
+| 6 | **Independent reproduction** of the headline numbers, the hole filter included | Everything is from one pipeline | A day | Who does it |
 | — | **For the f_gas paper, independent of this one:** refit its mock-sample density on the lensing (LRG 1 needs 2.5–5 times the paper's), decide on the cluster mask in its simulation curves and on the BGS velocity zeroing | The paper-density samples do not fit the lensing of LRG 1; the BGS kSZ moves by 10% with the zeroing | The fits exist (`tsz_sims_calibrated_results.md`) | Your call |
-| 8 | **Scope:** LRG 2 and BGS in an appendix; BGS only with the hole | Keeps the headline clean | — | The decision |
-| 9 | **Position against the literature:** read Siegel et al. 2026 and Moore et al. 2026 closely; compare like for like with Siegel et al.'s numbers | The closest prior work makes a similar headline claim | Reading | — |
+| 7 | **Scope:** LRG 2 and BGS in an appendix; BGS only with the hole | Keeps the headline clean | — | The decision |
+| 8 | **Position against the literature:** read Siegel et al. 2026 and Moore et al. 2026 closely; compare like for like with Siegel et al.'s numbers | The closest prior work makes a similar headline claim | Reading | — |
 
 ---
 
@@ -1121,7 +1197,8 @@ user's decisions, S for the session's, D for the pilot defaults.
   with the dust spectrum fixed to the six-band fit or β free; **retained fraction** = hole-filter sum over v2-filter sum;
   **inner part** = v2-filter sum minus hole-filter sum over the same bins; **M0, M1, M2** = the mass-differential models
   without offset, with offset, with a power-law trend; `catalogue_mean`, `subset_mean`, `cap_dz0.1`, `stacked` = kSZ
-  mean-velocity zeroing schemes.
+  mean-velocity zeroing schemes; `widemask_lensfit`, `widemask_centrals`, `widemask_cap2e14` = the masked mock samples
+  with the data's wide-aperture rule (no galaxy within 27.2′ of a masked cluster; section 5.9, S87).
 
 ## Appendix C. Where everything is
 
@@ -1139,10 +1216,11 @@ Results documents (branch `tsz`, `/global/u2/r/rhliu/projects/repos/ThumbStack_k
 | 4.5 (fit guard), 5.10 | `tsz_followup_checks.md` |
 | 5.7 | `tsz_mass_differential_results.md` |
 | 5.8, 5.11 | `tsz_hole_filter_results.md` |
-| 5.9 | decisions S82–S84; the point-source check `$TSZ/sims/wide_hole/checks/point_source_wide_hole.csv` |
+| 5.9 | `tsz_wide_hole_results.md` (decisions S82–S84, S87–S88) |
 | Status, jobs, commits | `STATUS.md`; decisions in `tsz_decisions.md` (follow-ups: U34–U45, S66–S86) |
 
-The three follow-up documents are at commit `0061d28` of `tsz`. Their outputs (`$TSZ` =
+The three follow-up documents are at commit `0061d28` of `tsz`; `tsz_wide_hole_results.md` is not yet committed. Their
+outputs (`$TSZ` =
 `/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI`):
 
 | What | Where |
@@ -1154,13 +1232,14 @@ The three follow-up documents are at commit `0061d28` of `tsz`. Their outputs (`
 | Dust split | `$TSZ/dust_split/`; selections `$TSZ/selections/summary/extra/` |
 | kSZ zeroing | `$TSZ/ksz_zeroing/{LRG_z1..z4,BGS}/` |
 | Temperature figures with the fit guard | `$TSZ/ksz_ratio/figures/*_fitguard3.png` |
-| Central-hole CAP (running) | `$TSZ/sims/wide_hole/`, `$TSZ/wide_hole/` |
+| Central-hole CAP at 5–15′: per-object filtering, stacks, kSZ, comparison; simulations | `$TSZ/spec_Y3_diskring{,_hole1.96,_hole2.59}_r5-15-n6/`, `$TSZ/stacks/wide_hole_*_r5-15-n6/`, `$TSZ/wide_hole/{ksz,compare,compare_widemask}/` (the like-for-like tables in `compare_widemask/`); `$TSZ/sims/wide_hole/{per_halo,summary,widemask,summary_widemask,checks}/` |
 | Six-bin and dust-group lensing | `/pscratch/sd/r/rhliu/projects/Weak_lensing/hsc/products/spec_Y3_v2.1_masspct_rows/`, `spec_Y3_v2.1_dustsplit_rows/` |
 
 Code commits named in the documents: ThumbStack_kSZ `tsz` `8947ed4` (hole weights), `0b5499a` (filter type, driver,
 stacks), `33a4729` (offline kSZ), `64db62a`, `4815007` and `33ac112` (comparison), `06e64fb`, `c80bb71` (central-hole
-CAP), `674a886`, `8d87280`, `cbad840` (mass-differential fit), `f9da857` (y-map family, Planck-only spectrum), `8e24e3b`
-(kSZ zeroing, fit guard), `2191813`, `a28c917` (dust split); SimulationStacker `tsz` `2a7b8f8`, `5b73916`, `34e8d8f`;
+CAP; the wide-aperture runs ran at HEAD `33ac112` and `0061d28`), `674a886`, `8d87280`, `cbad840` (mass-differential fit), `f9da857` (y-map family, Planck-only spectrum), `8e24e3b`
+(kSZ zeroing, fit guard), `2191813`, `a28c917` (dust split); SimulationStacker `tsz` `2a7b8f8`, `5b73916`, `34e8d8f` (the
+wide-aperture cluster mask ran on `34e8d8f` with uncommitted changes);
 DESIxHSC-Lensing `e9db4cc`, `7a9afdf` (lensing in the mass bins and dust groups). Several runs used working trees with
 uncommitted changes; the documents say which.
 
@@ -1208,3 +1287,13 @@ Added 2026-11-24 (second revision):
   "up to 5.1e7" (the LRG 1 maximum).
 - `tsz_followup_checks.md`: the BGS kSZ-zeroing preview (400 resamples) is superseded by the full run (per cap × 0.1
   slice: 1.102 ± 0.028); the `_fitguard` and `_fitguard2` temperature figures are superseded by `_fitguard3`.
+
+Added 2026-11-24 (third revision):
+- Section 5.9 of the second revision said the `binned` and `sampled` rows of the simulation-side point-source check were
+  not defined: `binned` deposits the source in one pixel and then smooths it (as the simulated particle maps are made),
+  `sampled` evaluates the beamed source at the pixel centres (`check_wide_hole_point_source.py`); the data path matches
+  `sampled` (0.0220 against 0.0219 at 1.6′).
+- S87: the 5′-beam comparison of section 5.5 used mock samples without the data's cluster mask, and the existing masked
+  samples are not usable at 5–15′; with the matching wide-aperture mask samples the 5–15′ ratios are 9–20% higher than
+  with the unmasked ones (section 5.9).
+  The section 5.5 numbers are kept as computed.
