@@ -1,0 +1,79 @@
+# The dust / star-formation split of the tSZ (and kSZ) stacks at matched stellar mass and redshift
+# (tsz_dust_split.py): per LRG sample, filter and proxy split, the stacked y (two y maps, the three-band fits), the
+# three bands and tau per group, group differences and trends with joint-jackknife errors, the leakage regression
+# y_g = y_0 + s (T220_g - mean T220) across the groups of one split, and the residual-mass systematic.
+# Inputs (read only): the joint-group files of tsz_stack.py from configs/tsz/massdiff_stack_{sample}_{v2,hole1.96,
+# hole2.59}.yaml, the kSZ files of tsz_hole_ksz.py from configs/tsz/massdiff_ksz_LRG.yaml, the selection summaries of
+# make_tsz_extra_selections.py and the six-band dust spectrum of tsz_planck_dust.py.
+#   python desi/spec_Y3/tsz_dust_split.py -p desi/spec_Y3/configs/tsz/dust_split.yaml [--samples LRG_z1 ...]
+output:
+  out_dir: '{tsz_root}/dust_split'
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures   # + YYYY-MM/MM-DD
+  figure_prefix: dust_split_
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]   # BGS has no dust groups (no TARGETID match): reported, not an error
+cat_names: {LRG_z1: DESIY3_LRG_z1, LRG_z2: DESIY3_LRG_z2, LRG_z3: DESIY3_LRG_z3, LRG_z4: DESIY3_LRG_z4, BGS: DESIY3_BGS}
+
+filters:   # the first is the v2 filter (`DSigma_lensing`); stack_config relative to desi/spec_Y3/
+  - {name: DSigma_lensing, label: v2, stack_config: 'configs/tsz/massdiff_stack_{sample}_v2.yaml'}
+  - {name: DSigma_lensing_hole1.96, label: hole1.96, stack_config: 'configs/tsz/massdiff_stack_{sample}_hole1.96.yaml'}
+  - {name: DSigma_lensing_hole2.59, label: hole2.59, stack_config: 'configs/tsz/massdiff_stack_{sample}_hole2.59.yaml'}
+
+splits:   # joint groups of the stack configs; members dust-{proxy}-m40-q{k}of{n}, q0 = lowest proxy
+  - {group: dust_dn4000_m40_q4, proxy: dn4000, cells_tag: m40, n_groups: 4}
+  - {group: dust_dn4000_m40_q2, proxy: dn4000, cells_tag: m40, n_groups: 2}
+  - {group: dust_dn4000model_m40_q4, proxy: dn4000model, cells_tag: m40, n_groups: 4}
+  - {group: dust_dn4000model_m40_q2, proxy: dn4000model, cells_tag: m40, n_groups: 2}
+  - {group: dust_w3w1_m40_q2, proxy: w3w1, cells_tag: m40, n_groups: 2}   # halves only: the W3/W1 quartile extremes select on WISE depth and sky
+
+mass:   # the y-mass slope for the residual-mass systematic (reported, not applied)
+  group: mstar_pct   # six stellar-mass bins mstar-pct0-20 ... 90-100
+  json: '{tsz_root}/selections/summary/extra/mass_pct_{cat}.json'   # logmstar_mean per bin
+
+selections_summary:
+  groups_csv: '{tsz_root}/selections/summary/extra/dust_groups_extra_selections_LRG.csv'
+  matching_csv: '{tsz_root}/selections/summary/extra/dust_matching_extra_selections_LRG.csv'
+  selection_file: '{tsz_root}/selections/data/full_no_src_with_cluster_mask/{cat}/{sel}.npz'   # fallback for proxy medians
+
+data:
+  r_min: 2.875   # outer region: bins R0 >= r_min (six bins for all three filters); inner: R0 < r_min
+  inner_filters: [DSigma_lensing]   # the inner region only for the v2 filter
+  ymaps: [nilc-fid, nilc-cib_b1.6_T24.0]
+  bands:
+    f090: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+    f150: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+    f220: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+
+sed:   # the three-band fits, as configs/tsz/hole_compare.yaml (tsz_hole_compare.level1_route)
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays: {f090: pa5, f150: pa5, f220: pa4}
+  passband_convention: rj
+  free_td: 20.0
+  beta_grid: {start: 0.5, stop: 3.5, step: 0.01}
+  fit_summary: '{tsz_root}/planck_dust/fit_summary.csv'
+  six_variant: six
+
+ksz:
+  file: '{tsz_root}/massdiff/ksz/{sample}/{filter}/ksz_hole.npz'
+  conventions: [catalogue_mean, subset_mean]   # S34 open: both reported
+  figure_convention: catalogue_mean
+
+regression:   # assumption of every leakage reading: the true y does not depend on the proxy at fixed M* and z
+  separation_snr_min: 3.0   # |T220 (or D) highest - lowest| / its joint-jackknife error below this: s unconstrained (flagged)
+  usable_snr_min: 5.0       # slopes quoted as usable only from this separation (the Fieller sets are given everywhere)
+  x: ['T:f220', 'D:L1six', 'D:L1free_outer6']
+  y: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'L1six', 'L1free_outer6', 'ydiff:fid-cib', 'ydiff:fid-L1six', 'ydiff:cib-L1six']
+
+ratio:   # y / tau per group (delta method; y and tau on different patches)
+  y: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'L1six']
+
+retained:   # central-hole v2 filter over the v2 filter per group, once both files exist ('tau': both conventions)
+  routes: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'L1six', 'T:f220', 'D:L1six', 'tau']
+
+figures:
+  tracers: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'ydiff:fid-cib', 'L1six', 'T:f220', 'tau']
