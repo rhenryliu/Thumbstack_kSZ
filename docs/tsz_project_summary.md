@@ -9,6 +9,11 @@ detailed results documents are in the first worktree's `docs/` and are listed in
 in delegated sessions, and several conventions are still open (Appendix A). Interpretations are labelled as such.
 The v2 filter is `DSigma_lensing` throughout; the lensing is lensing v2.1.
 
+**Revised later on 2026-11-23** after the advisor's comments: the limits of the dust tests are now stated
+(end of section 5.5), a preliminary mass-independent offset in the stellar-mass thirds is reported (section 5.7),
+the caption of Figure 4 is corrected for BGS, and the follow-up tests under way are listed in section 8. No earlier
+number was changed.
+
 **How to read this.** Each section opens with a short *Summary*. Reading the abstract and the summaries takes ten
 minutes; the body of each section is there when you want the detail. Section 7 (is this a paper?) and section 8
 (next steps) are the ones to decide from.
@@ -32,7 +37,8 @@ brings the data above about 0.65 of the simulations; and the cluster mask that t
 lacked is a 3–12% effect. In wide apertures (5–15′) the lowest-redshift LRG bin recovers to 0.8–1.3 of the
 simulations: there the pressure looks more extended, not missing. The wide-aperture numbers are less secure than
 the rest: there the Planck-anchored y and the fiducial y map differ by up to a factor of two, depending on how
-the primary CMB is treated. BGS and LRG bin 2 are not robust enough to interpret. One finding bears directly on
+the primary CMB is treated. Every dust test here assumes one modified blackbody, so a dust or CIB residual with
+another spectrum, which is degenerate with a tSZ deficit, is not excluded (section 5.5). BGS and LRG bin 2 are not robust enough to interpret. One finding bears directly on
 the f_gas paper: at that paper's mock-sample density the simulations do not fit the lensing of LRG bin 1. A similar small-scale deficit has been reported for photometric DESI LRGs (Liu et al. 2025; Siegel et
 al. 2026); what is new here is the temperature measured on the same spectroscopic objects with one filter, the
 validation chain, and the recovery at large apertures. The measurement and its validation chain are, in my
@@ -147,7 +153,8 @@ did not, was only recognised on 2026-11-22 (section 5.6).
 **Random positions.** Two disjoint sets (`random-s1`, `random-s2`), together five times the data. Every tSZ number
 is data minus random.
 
-**Lensing.** HSC Y3, lensing v2.1 (unweighted), with the v2 filter; also in stellar-mass thirds for LRG 1 and BGS.
+**Lensing.** HSC Y3, lensing v2.1 (unweighted), with the v2 filter; also in stellar-mass thirds for LRG 1–4 and
+BGS (the kSZ-over-lensing ratio files in thirds exist for LRG 1 and BGS only).
 
 **Simulations.** FLAMINGO L1_m9 (fiducial), fgas−8σ and Jet fgas−4σ (1 Gpc boxes), IllustrisTNG300-1, Illustris-1.
 SIMBA was left out by decision.
@@ -254,7 +261,9 @@ quoted. BGS has no usable value on the fiducial map.
 
 *Figure 4. y (blue) and τ scaled by the fitted temperature (orange), full samples (left column) and
 stellar-mass thirds. Rows: LRG 1–4, BGS. The grey band is the range used. LRG 2's τ falling to zero and the BGS
-rows are the problem cases.*
+rows are the problem cases. The negative orange curve of the BGS full sample is not a negative optical depth: the
+temperature fit failed there (θ = −0.011 with χ² 45.8 against 46.0 for θ → ∞, on the fiducial map), and the figure
+script plots θτ whatever the status of the fit.*
 
 ![Temperature of the data](tsz_project_summary_figs/fig04_teff_data.png)
 
@@ -396,6 +405,21 @@ large radii.*
 *Figure D (new). Data over simulation against scale: the v2 filter bins (left) and the 5′-beam apertures
 (right). Different filters and beams, not one continuous profile.*
 
+**What these dust tests do not exclude** (added 2026-11-23, after the advisor's comments).
+- *One modified blackbody everywhere.* The CIB-deprojected y maps remove one assumed spectrum (β = 1.6 at 24 K or
+  10.7 K), the three-frequency fit and the six-band fit each fit one, and the fiducial y map removes none
+  explicitly. A dust or CIB residual whose spectrum differs from the assumed one leaves a signal in y, and a
+  negative residual is degenerate with a tSZ deficit. Only the maps that also deproject the first moment in β
+  relax this, and their numbers are not tabulated in this document.
+- *The 5′ comparison is the weakest part of the work.* Smoothing to the Planck beam spreads a central source over
+  5′, and a compensated aperture holds a central source inside its disc at any beam, so the 5–15′ apertures see
+  the central dust of the galaxy in full. The agreement of LRG 1 with the simulations at 5–15′ rests on the dust
+  model more than any other number here.
+- *At 1–6′* each bin of the v2 filter has constant weight inside its inner edge, so a central source enters every
+  bin, falling roughly as 1/R².
+- A central hole in the filter removes the central source but not extended emission from satellites and
+  neighbouring galaxies, which is degenerate with the tSZ in the same way.
+
 ### 5.6 Checks 5 and 6: the mock sample's mass distribution, and the cluster mask
 
 In the simulations half of the stacked y comes from hosts above M500c = 10^13.87 M☉/h (10^14.04 M☉; LRG 1), against
@@ -438,6 +462,34 @@ consistent with the lensing and the data's τ.*
 *Figure 14. Share of the stacked y (red), τ (blue) and lensing (black) arising above a host mass, for five
 mock-sample choices. y comes from hosts about four times more massive than the other two.*
 
+### 5.7 A mass-independent offset in the stellar-mass thirds (preliminary, 2026-11-23)
+
+Fitting the three stellar-mass thirds as data_k = α sim_k − c (sums over R0 ≥ 2.875′, lensing-calibrated samples,
+diagonal data errors, one degree of freedom) gives for LRG 1 a slope near one and an offset as large as the
+full sample's y:
+
+| Sample | α | c over the full-sample y | χ² |
+|---|---|---|---|
+| LRG 1, fiducial map (L1_m9 / fgas−8σ / Jet) | 0.81 / 0.95 / 0.87 | 1.13 / 1.15 / 0.95 (± 0.09) | 0.10 / 0.00 / 0.26 |
+| LRG 1, CIB-deprojected map | 0.83 / 0.98 / 0.90 | 1.05 / 1.06 / 0.87 | 0.20 / 0.04 / 0.41 |
+| LRG 2, fiducial map (L1_m9) | 0.44 | 0.23 ± 0.07 | 7.5 |
+| LRG 3, fiducial map (L1_m9) | 0.31 | 0.04 ± 0.10 | 0.33 |
+
+For LRG 1 the same fit on τ gives α = 0.99 ± 0.29 and c = 0.19 ± 0.36 of the full-sample τ: no offset is required
+there, but it is weakly constrained. Fitted bin by bin, the offset beyond 2.9′ is flat with radius on both y maps
+(2.3–3.1 × 10⁻⁸ on the fiducial map, 2.3–3.4 × 10⁻⁸ on the CIB-deprojected one); inside 2.5′ the fiducial map shows
+an additional central component (up to 6 × 10⁻⁸ at 1′) that the CIB-deprojected map does not. A central point
+source would fall as 1/R² in this filter, so the offset beyond 2.9′ is extended. BGS is not interpretable (the
+offset is five times the full-sample y, and a power law in the simulated y fits better). The random-position
+stack subtracted from every third, which is common to the thirds and so degenerate with c, is 4% of c on the
+fiducial map and −1% on the CIB-deprojected one (LRG 1): it does not explain the offset. Errors here ignore the
+correlations between bins and between thirds, so the χ² values are indicative only.
+
+Three readings are open and not yet separated: a contaminant in the data that does not depend on stellar mass (as
+the 220 GHz signal does not), simulated low-mass thirds that are too massive, or a real trend with mass. With three
+points and two parameters the fit cannot tell them apart. Source: `$TSZ/mass_differential/quick/` (`headline`,
+`radial_perbin`, `random_term`; script `tsz_mass_differential.py` on `tsz`).
+
 ---
 
 ## 6. Discussion
@@ -465,6 +517,8 @@ of the y deficit for LRG 1 and LRG 3 across y maps, simulations, mock-sample var
   density is ten times the paper's, the sample spans z = 0.01–0.50 against one snapshot, and its lowest
   stellar-mass third has negative y.
 - *The y-map family* spread (5–16 times the statistical error per bin).
+- *A dust or CIB residual with a spectrum other than the assumed modified blackbody* (end of section 5.5), and
+  the mass-independent offset of LRG 1 (section 5.7), whose origin is open.
 - *The 5′ results* depend on the CMB term: 1.0 or 1.25 of the simulations for LRG 1, 0.25 or 0.55 for LRG 2, 0.5
   or 0.8 for LRG 3. And at 5–15′ the fiducial y map itself is uncertain by up to a factor of two (section 5.5).
 - *The temperature scales linearly with r_V*, which the simulations bracket (0.60–0.71) but cannot pin down for the
@@ -515,7 +569,9 @@ closed, and positioned honestly against Siegel et al. and Moore et al.
 1. *The data's y at these scales.* The nine y maps disagree by many times the statistical error, the
    CIB-deprojected map gives a y about 20% higher than the fiducial one, and radio emission could bias the stack
    low (Moore et al. 2026). None of this looks like a factor of two at 2.9–6′, where the three-frequency fit with
-   Planck-anchored dust agrees with the y maps to 15%, but it is the least closed item.
+   Planck-anchored dust agrees with the y maps to 15%, but it is the least closed item: all of these tests share
+   the single-modified-blackbody assumption (end of section 5.5), and for LRG 1 the stellar-mass thirds are fitted
+   by the simulations' slope with a mass-independent offset as large as the signal (section 5.7).
 2. *The mock sample.* Tested at length; an HOD remains. The most favourable variants reach 0.5–0.7.
 3. *r_V and the velocity reconstruction,* for the temperature (not for the y deficit).
 4. *The simulations' y below 10¹⁴ M☉,* where the catalogue check loses power.
@@ -533,6 +589,13 @@ extended pressure. LRG 1, 3 (and 4) as the headline; LRG 2 and BGS shown with th
 > pieces of new analysis turn ratios into physics (Y–M, temperature at fixed aperture); two data-side questions
 > remain open (which y map, radio); the rest is decisions and tidying. Roughly a week of work at the pace of the
 > last two.
+
+**Under way since 2026-11-23** (approved by the user; decisions U34–U45 in the decision log): a central-hole
+version of the v2 filter (`DSigma_lensing_hole`, hole at 1.96′ and 2.59′) on the tSZ, the kSZ and the simulations;
+the mass-differential fit of section 5.7 with six mass bins, joint covariances, each y map and frequency band, τ,
+lensing and each simulated sample variant, the HOD sample (Yuan et al. 2024, now approved) included; wide apertures
+at ACT resolution with a central hole; a split of the LRG samples by a dust or star-formation proxy (WISE W3/W1,
+Dn4000); the BGS velocity zeroing. Results will be added here when they exist.
 
 Ranked by what they buy:
 
@@ -558,7 +621,7 @@ user's decisions, S for the session's, D for the pilot defaults.
 
 | Decision | Options carried | Where it matters |
 |---|---|---|
-| HOD parameters (U33) | Yuan et al. 2024 proposed; none for BGS | Step 1 |
+| HOD parameters (U33) | **Decided 2026-11-23 (U43):** Yuan et al. 2024 approved; none for BGS | Step 1 |
 | Primary CMB in the six-band fit (S56) | Through the covariance only, or a free term per aperture | LRG 2, 3 at 5′ |
 | Which y map (D2) | Nine carried; fiducial used for headlines | Every y number |
 | Mean velocity for sub-sample kSZ stacks (S34) | The catalogue's mean, or the subset's own | Thirds, lensing subsamples |
