@@ -1,0 +1,285 @@
+# The mass-differential and dust-split stacks, the central-hole v2 filter (`DSigma_lensing_hole1.96`, hole at lensing
+# bin edge 2), DESIY3_LRG_z2: data, the union random-s1+s2 (5 x N_data positions) and data minus it, on the five tSZ
+# maps (nilc-fid, nilc-cib_b1.6_T24.0, the night tapered 1.6' trio). Generated from hole_stack_LRG_z2_1.96.yaml: the
+# same catalogues, unions, maps, outlier and SED keys; only data and random-s1+s2 are stacked (the separate random-s1
+# and random-s2 stacks are not needed here); no radio-clean selection and no phase1 section. Selections, all at the
+# data end only and corrected by the full sample's random stack (rc_differences): the full sample, the stellar-mass
+# thirds, the six stellar-mass bins mstar-pct0-20 ... 90-100 (make_tsz_extra_selections.py), and the mass- and
+# redshift-matched dust / star-formation splits with the 40-slice cells (-m40-): Dn4000 and Dn4000-model quartiles and
+# halves, W3/W1 halves (W3/W1 quartiles are not used: their extremes select on sky position). selection.joint_groups:
+# one file per group, {cat}_data-rc-random-s1+s2_joint-{group}_none.npz, with the members' random-corrected profiles
+# and their joint jackknife (200 k-means patches; samples and patch ids saved) and bootstrap covariances
+# (tsz_stack.py, "Joint groups"; reader: tsz_joint_io.py). 10,000 bootstraps as before.
+#   python tsz_stack.py -p configs/tsz/massdiff_stack_LRG_z2_hole1.96.yaml --nproc P
+stack_tag: massdiff_LRG_z2_DSigma_lensing_hole1.96
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/massdiff/tsz/{stack_tag}'
+  selection_template: '{tsz_root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz'
+data:
+  filterType: DSigma_lensing_hole1.96
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_LRG_z2
+  positions:
+  - data
+  - random-s1+s2
+  unions:
+    random-s1+s2:
+    - random-s1
+    - random-s2
+  differences:
+  - - data
+    - random-s1+s2
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+    random-s2: '{tsz_root}/catalogues/random-s2/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: nilc-fid
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0
+  route: N
+  unit: y
+- tag: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  multi_map:
+  - per_map
+  drop_nonfinite: true
+  extra:
+  - null
+  - mstar-bin0of3
+  - mstar-bin1of3
+  - mstar-bin2of3
+  - mstar-pct0-20
+  - mstar-pct20-40
+  - mstar-pct40-60
+  - mstar-pct60-80
+  - mstar-pct80-90
+  - mstar-pct90-100
+  - dust-dn4000-m40-q0of4
+  - dust-dn4000-m40-q1of4
+  - dust-dn4000-m40-q2of4
+  - dust-dn4000-m40-q3of4
+  - dust-dn4000-m40-q0of2
+  - dust-dn4000-m40-q1of2
+  - dust-dn4000model-m40-q0of4
+  - dust-dn4000model-m40-q1of4
+  - dust-dn4000model-m40-q2of4
+  - dust-dn4000model-m40-q3of4
+  - dust-dn4000model-m40-q0of2
+  - dust-dn4000model-m40-q1of2
+  - dust-w3w1-m40-q0of2
+  - dust-w3w1-m40-q1of2
+  positions:
+    mstar-bin0of3:
+    - data
+    mstar-bin1of3:
+    - data
+    mstar-bin2of3:
+    - data
+    mstar-pct0-20:
+    - data
+    mstar-pct20-40:
+    - data
+    mstar-pct40-60:
+    - data
+    mstar-pct60-80:
+    - data
+    mstar-pct80-90:
+    - data
+    mstar-pct90-100:
+    - data
+    dust-dn4000-m40-q0of4:
+    - data
+    dust-dn4000-m40-q1of4:
+    - data
+    dust-dn4000-m40-q2of4:
+    - data
+    dust-dn4000-m40-q3of4:
+    - data
+    dust-dn4000-m40-q0of2:
+    - data
+    dust-dn4000-m40-q1of2:
+    - data
+    dust-dn4000model-m40-q0of4:
+    - data
+    dust-dn4000model-m40-q1of4:
+    - data
+    dust-dn4000model-m40-q2of4:
+    - data
+    dust-dn4000model-m40-q3of4:
+    - data
+    dust-dn4000model-m40-q0of2:
+    - data
+    dust-dn4000model-m40-q1of2:
+    - data
+    dust-w3w1-m40-q0of2:
+    - data
+    dust-w3w1-m40-q1of2:
+    - data
+  differences:
+  - - null
+    - mstar-bin0of3
+  - - null
+    - mstar-bin1of3
+  - - null
+    - mstar-bin2of3
+  - - null
+    - mstar-pct0-20
+  - - null
+    - mstar-pct20-40
+  - - null
+    - mstar-pct40-60
+  - - null
+    - mstar-pct60-80
+  - - null
+    - mstar-pct80-90
+  - - null
+    - mstar-pct90-100
+  - - null
+    - dust-dn4000-m40-q0of4
+  - - null
+    - dust-dn4000-m40-q1of4
+  - - null
+    - dust-dn4000-m40-q2of4
+  - - null
+    - dust-dn4000-m40-q3of4
+  - - null
+    - dust-dn4000-m40-q0of2
+  - - null
+    - dust-dn4000-m40-q1of2
+  - - null
+    - dust-dn4000model-m40-q0of4
+  - - null
+    - dust-dn4000model-m40-q1of4
+  - - null
+    - dust-dn4000model-m40-q2of4
+  - - null
+    - dust-dn4000model-m40-q3of4
+  - - null
+    - dust-dn4000model-m40-q0of2
+  - - null
+    - dust-dn4000model-m40-q1of2
+  - - null
+    - dust-w3w1-m40-q0of2
+  - - null
+    - dust-w3w1-m40-q1of2
+  joint_groups:
+    mstar_thirds:
+    - mstar-bin0of3
+    - mstar-bin1of3
+    - mstar-bin2of3
+    mstar_pct:
+    - mstar-pct0-20
+    - mstar-pct20-40
+    - mstar-pct40-60
+    - mstar-pct60-80
+    - mstar-pct80-90
+    - mstar-pct90-100
+    dust_dn4000_m40_q4:
+    - dust-dn4000-m40-q0of4
+    - dust-dn4000-m40-q1of4
+    - dust-dn4000-m40-q2of4
+    - dust-dn4000-m40-q3of4
+    dust_dn4000_m40_q2:
+    - dust-dn4000-m40-q0of2
+    - dust-dn4000-m40-q1of2
+    dust_dn4000model_m40_q4:
+    - dust-dn4000model-m40-q0of4
+    - dust-dn4000model-m40-q1of4
+    - dust-dn4000model-m40-q2of4
+    - dust-dn4000model-m40-q3of4
+    dust_dn4000model_m40_q2:
+    - dust-dn4000model-m40-q0of2
+    - dust-dn4000model-m40-q1of2
+    dust_w3w1_m40_q2:
+    - dust-w3w1-m40-q0of2
+    - dust-w3w1-m40-q1of2
+errors:
+  boot_batch: 8
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_iter: 50
+    n_patch: 200
+    n_sample: 200000
+    seed: 1
+  n_boot: 10000
+  nproc: 1
+  save_samples: true
+  seed: 20261109
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  coefficient_sets:
+  - nominal
+  - nilc_nominal
+  - passband
+  nominal_ghz:
+    f090: 90.0
+    f150: 150.0
+    f220: 220.0
+  nilc_nominal_ghz:
+    f090: 93.0
+    f150: 148.0
+    f220: 225.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays:
+    f090: pa5
+    f150: pa5
+    f220: pa4
+  passband_convention: rj
+  T_d_grid:
+  - 10.7
+  - 20.0
+  - 24.0
+  covariance: boot
+  hartlap: true
+  level0:
+    r_min: 3.0
+    covariance:
+    - joint
+    - independent
+    beta_grid:
+      start: 0.01
+      stop: 10.0
+      step: 0.01
+  level1:
+    r_min: 0.0
+    beta_grid:
+      start: 0.5
+      stop: 3.5
+      step: 0.01

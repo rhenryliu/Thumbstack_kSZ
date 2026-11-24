@@ -50,6 +50,29 @@ r_hole_arcmin, hole_edge_index and valid_bins (of the full grid). Point-source n
 these filters: the responses here are the v2 filter's (`DSigma_lensing`), and the hole leaves only the
 beam's tail beyond r_h, so the nulled combination would divide by a response near zero.
 
+Joint groups (key selection.joint_groups, {group: [selection, ...]}; absent by default, and without it
+nothing changes): for every data.differences pair (data, random) where each member of a group exists at
+the data end only (a random-corrected selection, rc_differences), one file
+{cat}_{data}-rc-{random}_joint-{group}_{label}.npz holds the S members' random-corrected profiles
+(S, K, n) and their JOINT covariances over (selection, map, bin): the delete-one-patch jackknife (and its
+samples with the patch ids and the k-means centres) and the bootstrap (data bootstrap across the
+selections, which share the resamples, plus the random covariance in every block); the common random term
+(the full sample's random stack, subtracted from every member) with its own jackknife samples and
+covariances; the full sample's random-corrected profile with its samples and its bootstrap cross-covariance
+with the members; counts, radii, maps, filter and hole keys. Flat index of the joint vector:
+(j K + k) n + i (selection j, map k, bin i). Every member needs [null, member] in selection.differences:
+the run checks (and stops otherwise) that each member's profile and the full sample's equal those of the
+per-selection files written earlier in the same run exactly, and that the covariance blocks (the members' with
+the full sample and, from the per-selection bootstrap samples, the cross-selection ones) equal theirs to
+JOINT_RTOL, every entry scaled by the square root of its own two variances (a sub-block of a larger matrix
+product may differ from the stand-alone product in the last bits). The jackknife uses the patches non-empty in
+the full sample, any member or the randoms; a member empty on some of them (e.g. a sky-confined selection)
+carries its full value there, so its block differs from a jackknife over its own non-empty patches (the
+per-selection output at the data positions) and equals that of its random-corrected file; the meta lists
+such members. The jackknife needs k-means patches; the joint vector is longer
+than the number of patches for most groups, so its jackknife covariance has rank <= n_patch - 1 and no
+significance is computed on it (use blocks or sums, tsz_joint_io.py).
+
 Writes are refused outside output.root (tsz_maps.check_inside); every output path is checked
 before anything is written.
 
@@ -89,6 +112,7 @@ import argparse
 import datetime
 import json
 import multiprocessing as mp
+import re
 import subprocess
 import time
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -1117,6 +1141,43 @@ def union_members(cfg: Dict) -> Dict[str, List[str]]:
     return out
 
 
+JOINT_GROUP_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.+-]*$')
+JOINT_RTOL = 1e-10   # joint-group covariance entries against their references, each over sqrt(var_row var_col)
+
+
+def joint_groups(cfg: Dict) -> Dict[str, List[str]]:
+    """selection.joint_groups as {group: [selection, ...]} ({} without the key).
+
+    Raises:
+        ValueError: If a group name is not file-name safe, a group has fewer than two or repeated
+            members, a member is null or not in selection.extra, or [null, member] is not in
+            selection.differences (its per-selection random-corrected file is the reference of the
+            run's check).
+    """
+    sel = cfg.get('selection') or {}
+    groups = sel.get('joint_groups')
+    if not groups:
+        return {}
+    if not isinstance(groups, dict):
+        raise ValueError("[tsz_stack] selection.joint_groups must be a mapping {group: [selection, ...]}")
+    sels = selection_names(cfg)
+    pairs = {tuple(x) for x in (sel.get('differences') or [])}
+    out = {}
+    for name, members in groups.items():
+        members = [members] if isinstance(members, str) else list(members or [])
+        if not JOINT_GROUP_NAME.match(str(name)):
+            raise ValueError(f"[tsz_stack] joint group name {name!r} is not file-name safe")
+        if len(members) < 2 or len(set(members)) != len(members):
+            raise ValueError(f"[tsz_stack] joint group {name!r} needs two or more distinct selections, got {members}")
+        for s in members:
+            if s is None or s not in sels:
+                raise ValueError(f"[tsz_stack] joint group {name!r}: {s!r} is not a selection of selection.extra")
+            if (None, s) not in pairs:
+                raise ValueError(f"[tsz_stack] joint group {name!r}: [null, {s}] is not in selection.differences")
+        out[str(name)] = members
+    return out
+
+
 def _as_list(path) -> List:
     """A selection or catalogue entry as a list (a union's entries are lists, one per member)."""
     return list(path) if isinstance(path, (list, tuple)) else [path]
@@ -1135,7 +1196,9 @@ def resolve(cfg: Dict) -> Dict:
         subtrahend, selection, label), per nested selection difference (cat_name, positions,
         reference selection, selection, label), and the point-source nulling outputs. For a union
         (data.unions): 'inputs' holds every member's paths, 'union_inputs' and 'union_catalogues'
-        the paths per member, 'selection_files' a list (one per member) and 'catalogues' None.
+        the paths per member, 'selection_files' a list (one per member) and 'catalogues' None. With
+        selection.joint_groups only: 'joint_groups' {(cat_name, data, random, group, label): {'npz', 'csv' [],
+        'selections'}}.
     """
     d, p = cfg['data'], cfg['paths']
     tags = [m['tag'] for m in cfg['maps']]
@@ -1158,6 +1221,9 @@ def resolve(cfg: Dict) -> Dict:
            'selections_at': sels_at, 'inputs': {}, 'catalogues': {}, 'selection_files': {}, 'outputs': {},
            'differences': {}, 'sel_differences': {}, 'dd_differences': {}, 'rc_differences': {}, 'nulling': {},
            'unions': union_members(cfg), 'union_inputs': {}, 'union_catalogues': {}}
+    jgroups = joint_groups(cfg)
+    if jgroups:   # the key exists only with selection.joint_groups (the resolved dict of other configs is unchanged)
+        res['joint_groups'] = {}
     cat_templates = d.get('catalogue') or {}
     sel_tmpl = p.get('selection_template', SELECTION_TEMPLATE)
     for cat_name in d['cat_names']:
@@ -1222,6 +1288,20 @@ def resolve(cfg: Dict) -> Dict:
                                                  f"{sel_label(b)}-minus-{sel_label(a)}_{lab}")
                     res['rc_differences'][(cat_name, pair[0], pair[1], a, b, lab)] = {
                         'npz': stem + '.npz', 'csv': [f"{stem}_{t}.csv" for t in tags]}
+            # joint groups of random-corrected selections (selection.joint_groups; absent: nothing added)
+            for g, members in jgroups.items():
+                if None not in both or any(s not in sels_at[pair[0]] or s in sels_at[pair[1]] for s in members):
+                    continue
+                for lab in labels:
+                    stem = os.path.join(out_dir, f"{cat_name}_{pair[0]}-rc-{pair[1]}_joint-{g}_{lab}")
+                    res['joint_groups'][(cat_name, pair[0], pair[1], g, lab)] = {
+                        'npz': stem + '.npz', 'csv': [], 'selections': list(members)}
+    if jgroups:
+        done = {k[3] for k in res['joint_groups']}
+        lost = [g for g in jgroups if g not in done]
+        if lost:
+            raise ValueError(f"[tsz_stack] joint groups {lost}: no data.differences pair where the full sample is at both "
+                             "ends and every member at the minuend only (random-corrected selections)")
     if cfg.get('nulling'):
         for group in ('outputs', 'differences', 'sel_differences', 'dd_differences'):
             for key, out in res[group].items():
@@ -1262,7 +1342,7 @@ def output_root(cfg: Dict) -> str:
 
 def check_outputs(res: Dict, root: str) -> None:
     """Check every output path of resolve() against root before anything is written."""
-    for group in ('outputs', 'differences', 'sel_differences', 'dd_differences', 'rc_differences'):
+    for group in ('outputs', 'differences', 'sel_differences', 'dd_differences', 'rc_differences', 'joint_groups'):
         for out in res.get(group, {}).values():
             for path in [out['npz']] + out['csv']:
                 check_inside(path, root)
@@ -1366,6 +1446,153 @@ def _write_result(paths, arrays, radii, tags, meta, root, hole=None):
 
 
 ##################################################################################
+# Joint groups of random-corrected selections (selection.joint_groups)
+
+def joint_group_arrays(members: Sequence[str], data: Dict[str, Tuple], full: Tuple, random: Tuple) -> Dict:
+    """The joint arrays of a group of random-corrected selections (module docstring, "Joint groups").
+
+    Args:
+        members: The S selections, in group order.
+        data: {selection: (profile (K, n), bootstrap samples (B, K, n), jackknife samples (P_fit, K, n) over
+            every fitted patch, non-empty patches (P_fit,) bool)} at the data positions.
+        full: The same tuple for the full sample at the data positions.
+        random: The same tuple for the full sample at the random positions (the common random term).
+
+    Returns:
+        Arrays: profile (S, K, n) = d_s - r, profile_data, jk_samples (P, S, K, n) over the patches non-empty in
+        the full sample, any member or the random set (jk_nonempty, jk_patch_ids), cov_jk and cov_boot over the
+        flattened (S, K, n) vector, the random term's profile, samples and covariances, the full sample's
+        random-corrected profile, samples, bootstrap covariance and its bootstrap cross-covariance with the
+        members.
+
+    Raises:
+        ValueError: If a member's own non-empty patches (full | member | random, as rc_differences) differ from
+            the group's: its per-selection jackknife would then be over other patches.
+    """
+    pr, br, jr, ner = random
+    pf, bf, jf, nef = full
+    ne = nef | ner
+    for s in members:
+        ne = ne | data[s][3]
+    for s in members:
+        if not np.array_equal(nef | data[s][3] | ner, ne):
+            raise ValueError(f"[tsz_stack] joint group: the non-empty jackknife patches of {s} differ from the group's "
+                             "(a patch empty in the full sample and the randoms but not in another member)")
+    S = len(members)
+    prof_d = np.stack([data[s][0] for s in members])
+    jk = np.stack([data[s][2][ne] - jr[ne] for s in members], axis=1)     # (d_s - r) per patch, as rc_differences
+    boot_d = np.stack([data[s][1] for s in members], axis=1)                # (B, S, K, n): shared resamples
+    Cr = sample_covariance(br)
+    cov_d = sample_covariance(np.concatenate([boot_d.reshape(len(boot_d), -1), bf.reshape(len(bf), -1)], axis=1))
+    p = boot_d[0].size
+    jk_full = (jf - jr)[ne]
+    return {'profile': prof_d - pr[None], 'profile_data': prof_d, 'jk_samples': jk,
+            'cov_jk': jackknife_covariance(jk), 'cov_boot': cov_d[:p, :p] + np.kron(np.ones((S, S)), Cr),
+            'jk_nonempty': ne, 'jk_patch_ids': np.flatnonzero(ne),
+            'random_profile': pr, 'random_jk_samples': jr[ne], 'random_cov_jk': jackknife_covariance(jr[ne]),
+            'random_cov_boot': Cr, 'full_profile': pf - pr, 'full_profile_data': pf, 'full_jk_samples': jk_full,
+            'full_cov_boot': sample_covariance(bf) + Cr,
+            'full_cov_boot_cross': cov_d[:p, p:] + np.kron(np.ones((S, 1)), Cr)}
+
+
+def _block_dev(a: np.ndarray, ref: np.ndarray, var_rows: Optional[np.ndarray] = None,
+               var_cols: Optional[np.ndarray] = None) -> float:
+    """max over entries of |a - ref| / sqrt(var_row var_col): each entry scaled by its own two variances (the
+    diagonal of ref for a covariance; for a cross-covariance block the diagonals of the two blocks it couples), so
+    the y-map entries (variances ~1e-13) are tested as tightly as the micro-K ones (~1e-2). inf if the shapes
+    differ."""
+    if a.shape != ref.shape:
+        return np.inf
+    vr = np.abs(np.diag(ref)) if var_rows is None else np.abs(np.asarray(var_rows))
+    vc = vr if var_cols is None else np.abs(np.asarray(var_cols))
+    scale = np.sqrt(np.outer(vr, vc))
+    scale[scale == 0] = 1.
+    return float(np.max(np.abs(a - ref) / scale))
+
+
+def check_joint_group(arr: Dict, members: Sequence[str], rc_files: Dict[str, str], diff_file: Optional[str],
+                      rtol: float = JOINT_RTOL, boot_files: Optional[Dict] = None) -> Dict:
+    """Check a joint group against the per-selection files of the same run (enforced by run()).
+
+    Every covariance entry is compared relative to the square root of its own two variances (_block_dev).
+    Group: cov_jk equals the jackknife covariance of jk_samples (every block, the cross-selection ones included).
+    Per member s (its rc_differences file): profile_b and profile_a equal the group's profile[s] and full_profile
+    exactly; cov_jk_joint (full and s, with their cross block) equals the jackknife covariance of the group's samples
+    of (full, s), and its s block the group's cov_jk block; cov_boot_joint's blocks equal cov_boot[s, s],
+    full_cov_boot and the cross block full_cov_boot_cross[s]; its n_patch equals the group's. The full sample's
+    data-minus-random file (diff_file, if given): profile exactly, cov_boot and cov_jk. With boot_files ({'members':
+    {s: the data-positions output of s}, 'random': the random-positions output of the full sample}, files with
+    boot_samples): the whole cov_boot, cross-selection blocks included, against the covariance of those files'
+    bootstrap samples plus the random covariance in every block.
+
+    Returns:
+        {'max_dev': largest scaled deviation, 'per_selection': {s: deviations}, 'group': deviations, 'files': [...]}.
+
+    Raises:
+        ValueError: On any mismatch.
+    """
+    K, n = arr['profile'].shape[1:]
+    q = K * n
+    S = len(members)
+    P = len(arr['jk_patch_ids'])
+    rec, worst, bad = {}, 0., []
+    grp = {'cov_jk_self': _block_dev(arr['cov_jk'], jackknife_covariance(arr['jk_samples']))}
+    files = []
+    if boot_files:
+        bs = []
+        for s in members:
+            with np.load(boot_files['members'][s], allow_pickle=False) as f:
+                bs.append(f['boot_samples'] if 'boot_samples' in f.files else None)
+        with np.load(boot_files['random'], allow_pickle=False) as f:
+            br = f['boot_samples'] if 'boot_samples' in f.files else None
+        if br is not None and all(b is not None for b in bs):
+            ref = sample_covariance(np.stack(bs, axis=1)) + np.kron(np.ones((S, S)), sample_covariance(br))
+            grp['cov_boot_from_samples'] = _block_dev(arr['cov_boot'], ref)
+            files += [boot_files['members'][s] for s in members] + [boot_files['random']]
+    worst = max(grp.values())
+    if not all(v <= rtol for v in grp.values()):
+        bad.append(f"group covariances: deviations {grp}")
+    for j, s in enumerate(members):
+        sl = slice(j * q, (j + 1) * q)
+        with np.load(rc_files[s], allow_pickle=False) as f:
+            meta = json.loads(str(f['meta']))
+            ok_prof = np.array_equal(f['profile_b'], arr['profile'][j]) and np.array_equal(f['profile_a'], arr['full_profile'])
+            cj = jackknife_covariance(np.concatenate([arr['full_jk_samples'], arr['jk_samples'][:, j]], axis=1))
+            cb, cjj = f['cov_boot_joint'], f['cov_jk_joint']
+            dev = {'cov_jk_joint': _block_dev(cj, cjj),
+                   'cov_jk_block': _block_dev(arr['cov_jk'][sl, sl], cjj[q:, q:]),
+                   'cov_boot_block': _block_dev(arr['cov_boot'][sl, sl], cb[q:, q:]),
+                   'cov_boot_full': _block_dev(arr['full_cov_boot'], cb[:q, :q]),
+                   'cov_boot_cross': _block_dev(arr['full_cov_boot_cross'][sl], cb[q:, :q],
+                                                np.diag(cb)[q:], np.diag(cb)[:q])}
+            n_ok = meta.get('n_patch') == P
+        rec[s] = dict(dev, profiles_identical=bool(ok_prof), n_patch_file=meta.get('n_patch'))
+        worst = max([worst] + list(dev.values()))
+        if not ok_prof or not n_ok or not all(v <= rtol for v in dev.values()):
+            bad.append(f"{s} ({rc_files[s]}): profiles identical {ok_prof}, n_patch {meta.get('n_patch')} vs {P}, "
+                       f"deviations {dev}")
+    files += [rc_files[s] for s in members]
+    if diff_file is not None:
+        with np.load(diff_file, allow_pickle=False) as f:
+            meta = json.loads(str(f['meta']))
+            dev = {'cov_boot': _block_dev(arr['full_cov_boot'], f['cov_boot']),
+                   'cov_jk': _block_dev(jackknife_covariance(arr['full_jk_samples']), f['cov_jk'])
+                   if 'cov_jk' in f.files else np.inf}
+            ok_prof = np.array_equal(f['profile'], arr['full_profile'])
+        rec['all'] = dict(dev, profiles_identical=bool(ok_prof), n_patch_file=meta.get('n_patch'))
+        worst = max([worst] + list(dev.values()))
+        files.append(diff_file)
+        if not ok_prof or meta.get('n_patch') != P or not all(v <= rtol for v in dev.values()):
+            bad.append(f"full sample ({diff_file}): profile identical {ok_prof}, n_patch {meta.get('n_patch')} vs {P}, "
+                       f"deviations {dev}")
+    if bad:
+        raise ValueError("[tsz_stack] the joint group does not reproduce the per-selection files of this run: "
+                         + '; '.join(bad))
+    return {'max_dev': worst, 'rtol': rtol, 'scaling': 'each entry by sqrt(var_row var_col)', 'group': grp,
+            'per_selection': rec, 'files': files}
+
+
+##################################################################################
 # Driver
 
 def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
@@ -1415,6 +1642,9 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                 nkey = (group,) + key
                 if nkey in res['nulling']:
                     print(f"    {res['nulling'][nkey]}")
+        for key, out in res.get('joint_groups', {}).items():
+            print(f"[tsz_stack] joint_groups {' / '.join(str(k) for k in key)} ({', '.join(out['selections'])}):\n"
+                  f"    {out['npz']}")
         return res
 
     d, sel, err = cfg['data'], cfg.get('selection', {}), cfg.get('errors', {})
@@ -1428,6 +1658,8 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
     jk_cfg = err.get('jackknife') or {}
     do_jk = bool(jk_cfg.get('enabled', False))
     n_patch = int(jk_cfg.get('n_patch', 0)) if do_jk else None
+    if res.get('joint_groups') and not (do_jk and jk_cfg.get('method', 'kmeans') == 'kmeans'):
+        raise ValueError("[tsz_stack] selection.joint_groups needs errors.jackknife enabled with k-means patches")
     cat_cols = d.get('catalogue_columns', CATALOGUE_COLUMNS)
     drop_nonfinite = bool(sel.get('drop_nonfinite', True))
     tags, metas_maps = res['tags'], cfg['maps']
@@ -1441,6 +1673,7 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
             print(f"[tsz_stack] nulling response of {mm['tag']}: {lab_r}" + (f"\n[tsz_stack] warning: {w}" if w else ''))
     commit = _git_commit()
     jk_samples, profiles, centres, nested = {}, {}, {}, {}
+    group_aux = {}   # counts and map keys per stacked set, for the joint groups only
     radii = edges = None
     hole = None   # (arrays, meta) of the central-hole v2 filter, the same for every positions entry
 
@@ -1593,6 +1826,9 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                     if err.get('save_samples', True):
                         arrays['boot_samples'] = b
                     profiles[skey] = (profile, b)
+                    if 'joint_groups' in res:
+                        group_aux[skey] = {'counts': counts_all[sl], 'n_union': len(idx),
+                                           'map_units': [x['map_unit'] for x in m['metas']]}
                     meta = {'stack_tag': cfg['stack_tag'], 'cat_name': cat_name, 'positions': pos,
                             'filterType': filterType, 'map_units': [x['map_unit'] for x in m['metas']],
                             'outlier': outlier, 'multi_map': multi, 'n_boot': n_boot, 'seed': seed,
@@ -1770,6 +2006,60 @@ def run(cfg: Dict, nproc: Optional[int] = None, dry_run: bool = False) -> Dict:
                               'bootstrap: nested data covariance plus the random covariance in every block',
                 'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'}
         _write_result(out, arrays, radii, tags, meta, root, hole)
+    # joint groups of random-corrected selections (selection.joint_groups), checked against the files above
+    for (cat_name, pa, pb, g, lab), out in res.get('joint_groups', {}).items():
+        if (cat_name, pa) in res['missing'] or (cat_name, pb) in res['missing']:
+            print(f"[tsz_stack] {cat_name} joint group {g} / {lab}: not written (inputs missing)")
+            continue
+        members = out['selections']
+        tup = lambda k: profiles[k] + jk_samples[k]   # (profile, boot, jk over the fitted patches, non-empty)
+        arr = joint_group_arrays(members, {s: tup((cat_name, pa, s, lab)) for s in members},
+                                 tup((cat_name, pa, None, lab)), tup((cat_name, pb, None, lab)))
+        rc_files = {s: res['rc_differences'][(cat_name, pa, pb, None, s, lab)]['npz'] for s in members}
+        dkey = (cat_name, pa, pb, None, lab)
+        boot_files = {'members': {s: res['outputs'][(cat_name, pa, s, lab)]['npz'] for s in members},
+                      'random': res['outputs'][(cat_name, pb, None, lab)]['npz']}
+        chk = check_joint_group(arr, members, rc_files, res['differences'][dkey]['npz'] if dkey in res['differences']
+                                else None, boot_files=boot_files)
+        aux_d, aux_r = group_aux[(cat_name, pa, None, lab)], group_aux[(cat_name, pb, None, lab)]
+        hole_arr, hole_meta = hole if hole else ({}, {})
+        arr.pop('jk_nonempty')
+        arrays = dict(arr, selections=np.array(members), counts=np.stack([group_aux[(cat_name, pa, s, lab)]['counts']
+                                                                          for s in members]),
+                      full_counts=aux_d['counts'], random_counts=aux_r['counts'], n_union_data=np.int64(aux_d['n_union']),
+                      n_union_random=np.int64(aux_r['n_union']), jk_centres=centres[(cat_name, lab)],
+                      n_patch_fitted=np.int64(n_patch), n_patch=np.int64(len(arr['jk_patch_ids'])),
+                      n_boot=np.int64(n_boot), RApArcmin=radii, filterType=np.array(filterType), map_tags=np.array(tags),
+                      map_units=np.array(aux_d['map_units']),
+                      map_routes=np.array([mm.get('route', '') for mm in metas_maps]),
+                      map_bands=np.array([mm.get('band', '') for mm in metas_maps]), **hole_arr)
+        if edges is not None:
+            arrays['RApEdgesArcmin'] = edges
+        meta = dict({'stack_tag': cfg['stack_tag'], 'cat_name': cat_name, 'positions': pa, 'random_positions': pb,
+                     'group': g, 'selections': members, 'outlier_label': lab, 'filterType': filterType,
+                     'map_tags': tags, 'n_boot': n_boot, 'seed': seed, 'jackknife': jk_cfg,
+                     'n_patch': int(len(arr['jk_patch_ids'])), 'n_patch_fitted': n_patch,
+                     'layout': 'profile (S, K, n) = d_s - r (selection, map, valid bin); flat index (j K + k) n + i; '
+                               'jk_samples (P, S, K, n) leave-one-patch-out samples over jk_patch_ids (ids of the '
+                               'k-means patches fitted on the data, centres jk_centres); random_* the common random '
+                               'term r (the full sample\'s random stack, subtracted from every member); full_* the full '
+                               'sample\'s d - r and its samples on the same patches',
+                     'covariance': 'cov_jk: (n - 1) / n sum over the P patches non-empty in the full sample, any member '
+                                   'or the randoms (rank <= P - 1: invert blocks or sums only); cov_boot: covariance of '
+                                   'the shared data resamples plus the random bootstrap covariance in every block '
+                                   '(data and random catalogues independent); full_cov_boot_cross: bootstrap '
+                                   'cross-covariance (members, full); raw, no Hartlap factor',
+                     'members_empty_patches': {s: int(np.sum(~jk_samples[(cat_name, pa, s, lab)][1][arr['jk_patch_ids']]))
+                                               for s in members},
+                     'members_empty_patches_note': 'patches of the group where a member has no object: its samples '
+                                                   'there carry its full data value (tsz_stack convention), so its '
+                                                   'block differs from a jackknife over its own non-empty patches',
+                     'check': chk, 'git_commit': commit, 'timestamp': datetime.datetime.utcnow().isoformat() + 'Z'},
+                    **hole_meta)
+        save_npz_atomic(out['npz'], root, meta=np.array(json.dumps(meta)), **arrays)
+        print(f"[tsz_stack] {cat_name} {pa} - {pb} joint group {g} ({len(members)} selections) / {lab}: "
+              f"{len(arr['jk_patch_ids'])} patches; equal to the per-selection files (max rel. deviation of the "
+              f"covariance blocks {chk['max_dev']:.2e}) -> {out['npz']}")
     if res['missing']:
         print(f"[tsz_stack] error: inputs missing for {res['missing']}; those stacks and their "
               "differences were not written")
