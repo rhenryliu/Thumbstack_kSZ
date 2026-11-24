@@ -4,7 +4,7 @@
 # All selections share one bootstrap and one jackknife (200 k-means patches) per sample: ksz_hole.npz holds the joint
 # covariances across (selection, convention, bin) (cov_boot_uK2, cov_boot_{convention}_uK2, cov_jk_uK2) and the
 # jackknife samples (jk_samples_uK, rows = patches flatnonzero(jk_patches_used)); reader: tsz_joint_io.load_ksz_group.
-# Filters: the v2 filter (`DSigma_lensing`) only, see filters below.
+# Filters: the v2 filter (`DSigma_lensing`) and the central-hole v2 filter (`DSigma_lensing_hole`, 1.96' and 2.59').
 #   python -u desi/spec_Y3/tsz_hole_ksz.py -p desi/spec_Y3/configs/tsz/massdiff_ksz_BGS.yaml --nproc P
 output:
   root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
@@ -16,11 +16,10 @@ filtering: # the driver's layout; {limit} is '' or '_limitN'
   positions: 'data'
   field: 'full'
   filter_cut: 'no_src_with_cluster_mask'
-filters: ['DSigma_lensing'] # the BGS hILC hole filtering does not exist yet (2026-11-23): add
-# 'DSigma_lensing_hole1.96', 'DSigma_lensing_hole2.59' once it does and RERUN ALL THREE together: the bootstrap draws
-# AND the jackknife patches (k-means centres) are fitted on the union of every filter's stacked objects, so adding
-# filters changes both for the v2 filter too (the v2-only outputs of this config are then superseded;
-# tsz_joint_io.ksz_patch_key tells the runs apart)
+filters: ['DSigma_lensing', 'DSigma_lensing_hole1.96', 'DSigma_lensing_hole2.59'] # all three together since the BGS
+# hILC hole filtering exists (job 61907590, 2026-11-23): the bootstrap draws AND the jackknife patches (k-means
+# centres) are fitted on the union of every filter's stacked objects, so the v2-only outputs of the first run of this
+# config (job 61903746) are superseded (moved to the scratch trash); tsz_joint_io.ksz_patch_key tells the runs apart
 filter_sources: # the hILC filtering runs write only the hole filters: the v2 filter comes from the production text
   DSigma_lensing: production # DSigma_lensing_filtmap.txt / _filtmask.txt under production.template (read only)
 common_mask: false # each filter keeps the objects of its own catalogMask (production); true: the intersection
