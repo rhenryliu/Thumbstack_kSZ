@@ -1,0 +1,67 @@
+# The y deficit on every NILC y map (tsz_ymap_family.py; method, checks and outputs in its docstring): the Phase 1
+# stacks of the v2 filter (DSigma_lensing) on the nine NILC y maps (the CIB- and the CIB + first-moment (cib-dbeta)
+# deprojected ones included), sums over R0 >= 2.875', against the fiducial and CIB-deprojected maps and against the
+# lensing-calibrated FLAMINGO samples. Read only; outputs in a new folder. Login node, seconds.
+#   python tsz_ymap_family.py -p configs/tsz/ymap_family.yaml       (from desi/spec_Y3/, rhliu_tSZ)
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  out_dir: '{tsz_root}/ymap_family'
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures # + YYYY-MM/MM-DD (git-ignored)
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+data:
+  phase1: '{tsz_root}/stacks/phase1_{sample}_DSigma_lensing/{cat}_data-minus-random-s1_none.npz'
+  more_randoms: '{tsz_root}/stacks/more_randoms_{sample}_DSigma_lensing/{cat}_data-minus-random-s1+s2_none.npz'
+  cov: cov_jk # jackknife, 100 patches (the reference of every tSZ table)
+  r_min: 2.875
+  beam_arcmin: 1.6 # every map below: the published NILC map at its native 1.6' Gaussian beam
+  fiducial: nilc-fid
+  cib_reference: nilc-cib_b1.6_T24.0
+  maps: # the nine NILC maps of configs/tsz/phase1_LRG.yaml / phase1_BGS.yaml (indices 0-8)
+    - nilc-fid
+    - nilc-cib_b1.6_T10.7
+    - nilc-cib_b1.6_T24.0
+    - nilc-cib-dbeta_b1.6_T10.7
+    - nilc-cib-dbeta_b1.6_T24.0
+    - nilc-cib_b1.2_T10.7
+    - nilc-cib_b1.8_T10.7
+    - nilc-cib-dbeta_b1.2_T10.7
+    - nilc-cib-dbeta_b1.8_T10.7
+  more_randoms_maps: [nilc-fid, nilc-cib_b1.6_T24.0] # the two with the larger random set (native maps)
+
+samples:
+  LRG_z1: {cat: DESIY3_LRG_z1, target: LRG_z1}
+  LRG_z2: {cat: DESIY3_LRG_z2, target: LRG_z2}
+  LRG_z3: {cat: DESIY3_LRG_z3, target: LRG_z34}
+  LRG_z4: {cat: DESIY3_LRG_z4, target: LRG_z34}
+  BGS: {cat: DESIY3_BGS, target: BGS}
+
+sims: # as configs/tsz/mass_tail_summary.yaml
+  stacks: '{tsz_root}/sims/tail/stacks/{target}/{sim_label}.npz'
+  fits_csv: '{tsz_root}/sims/tail/summary/tail_fits.csv'
+  labels:
+    LRG_z1: [FLAMINGO_L1_m9_67, FLAMINGO_fgas-8sigma_67, FLAMINGO_Jet_fgas-4sigma_67, TNG300-1_67]
+    LRG_z2: [FLAMINGO_L1_m9_62, FLAMINGO_fgas-8sigma_62, FLAMINGO_Jet_fgas-4sigma_62, TNG300-1_57]
+    LRG_z34: [FLAMINGO_L1_m9_57, FLAMINGO_fgas-8sigma_57, FLAMINGO_Jet_fgas-4sigma_57, TNG300-1_50]
+    BGS: [FLAMINGO_L1_m9_71, FLAMINGO_fgas-8sigma_71, FLAMINGO_Jet_fgas-4sigma_71, TNG300-1_80]
+  variant: base
+  selection: full
+  fits: [lensfit, paper]
+  primary_fit: lensfit # the columns of ymap_family and the figures
+  headline: FLAMINGO_L1_m9
+
+check:
+  rows_csv: '{tsz_root}/mass_tail/summary/rows.csv'
+  variant: base
+  random: random-s1+s2 # the mass-tail tables use the stacks with the larger random set
+  rel_tol: 2.0e-5 # rows.csv carries 6 significant digits
+  published:
+    - {sample: LRG_z1, map: nilc-fid, sim: FLAMINGO_L1_m9_67, fit: lensfit, value: 0.38, tol: 0.005,
+       source: 'docs/tsz_mass_tail_results.md, Summary item 2 (standard, lensing-calibrated)'}
+
+thirds:
+  note: >-
+    not computed. The Phase 1 selection stacks (stacks/phase1_sel_{sample}_DSigma_lensing/, configs
+    stack_phase1_sel_*.yaml) hold three NILC maps (nilc-fid, nilc-cib_b1.6_T10.7, nilc-cib_b1.6_T24.0), not all nine;
+    the moment-deprojected maps have no stellar-mass-third stacks.

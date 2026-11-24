@@ -47,6 +47,12 @@ b. At ACT resolution: the existing level 1 fit of the night tapered trio (v2 fil
 c. ``{out_dir}/cap5_data_{sample}.npz``: the 5' CAP profiles (six-band y, the two y maps) with covariances,
    radii, the filter definition and the beam, for a comparison with simulations.
 
+Optional (absent from planck_dust_fit.yaml, so its outputs are unchanged; used by planck_dust_spectrum_only.yaml):
+variant key ``r_max_arcmin`` (an upper aperture bound, for inner-aperture fits); ``cap5.split_pairs`` (base ->
+[inner, outer]: the spectrum_split table, split_rows); ``act.spectrum_variants`` (act_refit with each listed 5'
+spectrum, best and 1 sigma end points, and the act_refit_spectra table); section ``beta_gradient`` (one beta, inner
+and outer betas, a beta linear in R0 at ACT resolution: beta_gradient/); ``paths.figure_prefix``; ``readme_note``.
+
 Outputs under ``paths.out_dir`` ($TSZ/planck_dust/): fit_summary, y_cap5_{sample}, amplitude_cap5,
 act_refit_{sample}, act_refit_amplitude (csv and md), cap5_data_{sample}.npz, figures/, README.md; figures copied
 to ``paths.figure_copy_root/YYYY-MM/MM-DD/`` of the run date.
@@ -445,8 +451,11 @@ def variant_setup(var: Dict, bands: Dict, sed: Dict, const: Dict, cache: Dict, r
             cache[conv] = make_bands(dict(sed, passband_convention=conv), const)
         bands = cache[conv]
     sel = radii >= float(var.get('r_min_arcmin', 0.)) - 1e-9
+    if var.get('r_max_arcmin') is not None:       # optional upper bound (the inner-aperture variants); absent: as before
+        sel &= radii <= float(var['r_max_arcmin']) + 1e-9
     if sel.sum() < 2:
-        raise ValueError(f"variant {var['name']}: fewer than two apertures with R >= {var.get('r_min_arcmin')}")
+        raise ValueError(f"variant {var['name']}: fewer than two apertures with R >= {var.get('r_min_arcmin')}"
+                         + (f" and R <= {var['r_max_arcmin']}" if var.get('r_max_arcmin') is not None else ''))
     return bands, conv, sel
 
 
@@ -646,6 +655,311 @@ def cmb_rows(name: str, res: Dict, pairs: Dict[str, str]) -> List[Dict]:
     return rows
 
 
+def chi2_per_aperture_spectrum(x: np.ndarray, cinv: np.ndarray, a: np.ndarray, gm: np.ndarray) -> float:
+    """chi2 of d_{b,i} = a_b y_i + gm[b, i] D_i (y_i, D_i free per aperture; gm (nb, n) the dust response of band b at
+    aperture i, so each aperture can have its own spectrum), x band-major, cinv with the Hartlap factor."""
+    A = tsz_sed.level1_design_perbin(a, gm)
+    F = A.T @ cinv @ A
+    r = x - A @ np.linalg.solve(F, A.T @ cinv @ x)
+    return float(r @ cinv @ r)
+
+
+# a joint fit whose inverted correlation matrix has a larger condition number is labelled unreliable (beta gradient)
+JOINT_UNRELIABLE_COND = 1e5
+JOINT_CAVEAT = ("The joint split/linear intervals and Delta chi2 use the inverse of a 27x27 jackknife correlation with "
+                "condition number ~2e7 (100 patches) and are not reliable; the usable numbers are the 'inner bins alone' "
+                "and 'outer bins alone' rows (9x9 block, condition number ~1e3; 18x18 block, ~1e5, at the flag's "
+                "threshold, so the outer-only interval is the less secure of the two: see cov_corr_cond)")
+
+
+def corr_cond(cov: np.ndarray) -> float:
+    """Condition number of the correlation matrix of cov (the matrix inverse_via_correlation and level1_fit invert,
+    up to the diagonal scaling)."""
+    sd = np.sqrt(np.diag(cov))
+    R = cov / np.outer(sd, sd)
+    w = np.linalg.eigvalsh(0.5 * (R + R.T))
+    return float(w[-1] / w[0]) if w[0] > 0 else np.inf
+
+
+def ratio_of_sums(w: np.ndarray, w_ref: np.ndarray, x: np.ndarray, C: np.ndarray):
+    """(w.x) / (w_ref.x) and its error by linear propagation through C (both sums from the same data vector x)."""
+    S, Sr = float(w @ x), float(w_ref @ x)
+    r = S / Sr
+    g = (w - r * w_ref) / Sr
+    return r, float(np.sqrt(max(g @ C @ g, 0.)))
+
+
+def split_rows(name: str, res: Dict, pairs: Dict, cfg: Dict, const: Dict) -> List[Dict]:
+    """"One spectrum at every scale": for each base variant and its (inner, outer) pair of the same bands on disjoint
+    apertures whose union is the base's (config cap5.split_pairs: base -> [inner, outer]):
+
+    - the two separate fits (beta, T_d with their Delta chi2 = 1 intervals, chi2, grid-edge flags);
+    - each region's chi2 at the other region's best (beta, T_d) and at the base fit's, minus its own minimum (that
+      region's data alone, its own Hartlap factor; 2 parameters);
+    - a joint test on the base's data with its full covariance (inner-outer correlations included): one spectrum (the
+      base fit, chi2_one) against a spectrum for the inner and one for the outer apertures (4 parameters, Nelder-Mead
+      from the separate best fits, from the base's, and from two points along the base's (beta, T_d) degeneracy (its
+      beta profile's 1 sigma end points, or beta -/+ 0.5 on its T_d valley), inside the (beta, T_d) grid's bounds):
+      Delta chi2 for 2 more parameters and its PTE (the test); extra_starts_changed_min says whether the last two
+      starts found a lower minimum. chi2_one is recomputed through the per-aperture design and must equal the base
+      fit's. cov_corr_cond: the condition number of the base data's correlation matrix (the matrix inverted).
+    - pte_{region}_at_other is None when the other region's fit is at a grid edge (it takes that fit as exact; not
+      a test).
+
+    Raises:
+        ValueError: If a pair does not split its base (bands, scalings, apertures) or the recomputed chi2 differs.
+    """
+    sed = cfg['sed']
+    conv, nu_ref = sed.get('dust_convention', 'eq13'), float(sed.get('nu_ref_ghz', 220.)) * 1e9
+    bg, tg = grid_from(sed['beta_grid']), grid_from(sed['td_grid'])
+    st, key, n_samp, tagmap = res['stack'], res['cov_key'], res['n_samples'], cfg['cap5']['bands']
+    radii = np.asarray(st['RApArcmin'], float)
+    rows = []
+    for base, (vin, vout) in pairs.items():
+        fb, fi, fo = res['fits'][base], res['fits'][vin], res['fits'][vout]
+        varb, bands_v, _, selb = res['setups'][base]
+        vari, _, _, seli = res['setups'][vin]
+        varo, _, _, selo = res['setups'][vout]
+        same = all(v.get(k) == varb.get(k) for v in (vari, varo)
+                   for k in ('bands', 'dust_scale', 'response_scale', 'passband_convention', 'cmb', 'td_fixed'))
+        if not same or varb.get('cmb') or varb.get('td_fixed') is not None:
+            raise ValueError(f"{name}: split pair {vin}/{vout} does not share the bands and settings of {base} "
+                             "(or the base has a CMB term or a fixed T_d)")
+        if np.any(seli & selo) or not np.array_equal(seli | selo, selb):
+            raise ValueError(f"{name}: apertures of {vin} ({radii[seli]}) and {vout} ({radii[selo]}) do not split "
+                             f"those of {base} ({radii[selb]})")
+        order = fb['order']
+        nb, n = len(order), int(selb.sum())
+        x, C = block_sel(st, [tagmap[b] for b in order], key, selb)
+        cinv = hartlap_factor(n_samp, nb * n) * inverse_via_correlation(C)
+        inner = seli[selb]
+
+        def coeff(b, t, order=order, bands_v=bands_v, varb=varb):
+            return tsz_planck.coefficients(bands_v, order, b, t, const, conv, nu_ref, varb.get('dust_scale'),
+                                           varb.get('response_scale'))[1]
+
+        def chi2_two(q, x=x, cinv=cinv, a=fb['a'], inner=inner):
+            gi, go = coeff(q[0], q[1]), coeff(q[2], q[3])
+            return chi2_per_aperture_spectrum(x, cinv, a, np.where(inner[None, :], gi[:, None], go[:, None]))
+
+        one = chi2_two([fb['beta'], fb['T_d'], fb['beta'], fb['T_d']])
+        if abs(one - fb['chi2']) > 1e-6 * max(1., fb['chi2']):
+            raise ValueError(f"{name}: chi2 of {base} recomputed per aperture {one} != {fb['chi2']}")
+
+        def f(q):
+            if not (bg[0] <= q[0] <= bg[-1] and tg[0] <= q[1] <= tg[-1] and bg[0] <= q[2] <= bg[-1]
+                    and tg[0] <= q[3] <= tg[-1]):
+                return 1e30
+            return chi2_two(q)
+        starts = [[fi['beta'], fi['T_d'], fo['beta'], fo['T_d']], [fb['beta'], fb['T_d'], fb['beta'], fb['T_d']]]
+        deg = [p for p in endpoint_params(fb)[1:] if np.isfinite(p['beta'])]
+        for db in (-0.5, 0.5):                 # fall-backs along the T_d valley where an end point is missing
+            if len(deg) >= 2:
+                break
+            b = float(np.clip(fb['beta'] + db, bg[0], bg[-1]))
+            deg.append({'beta': b, 'T_d': float(np.interp(b, fb['beta_grid'], fb['td_of_beta']))})
+        starts += [[p['beta'], p['T_d'], p['beta'], p['T_d']] for p in deg[:2]]
+        best_q, best, best_first = None, np.inf, np.inf
+        for k, start in enumerate(starts):
+            r = optimize.minimize(f, start, method='Nelder-Mead',
+                                  options={'xatol': 1e-4, 'fatol': 1e-6, 'maxiter': 6000, 'adaptive': True})
+            for q, v in ((np.asarray(start, float), f(start)), (r.x, r.fun)):
+                if v < best:
+                    best_q, best = np.asarray(q, float), float(v)
+            if k == 1:
+                best_first = best
+        two = min(best, one)
+        dchi = one - two
+
+        def region_chi2(fr, sel, beta, td):
+            xr, Cr = block_sel(st, [tagmap[b] for b in order], key, sel)
+            nr = int(sel.sum())
+            ci = hartlap_factor(n_samp, nb * nr) * inverse_via_correlation(Cr)
+            return chi2_per_aperture_spectrum(xr, ci, fr['a'], np.repeat(coeff(beta, td)[:, None], nr, axis=1))
+
+        row = {'sample': name, 'base': base, 'inner': vin, 'outer': vout, 'bands': ' '.join(order),
+               'inner_apertures': fi['variant_meta']['apertures'], 'outer_apertures': fo['variant_meta']['apertures']}
+        for lab, fr in (('base', fb), ('inner', fi), ('outer', fo)):
+            row.update({f'beta_{lab}': fr['beta'], f'beta_{lab}_lo': fr['beta_lo'], f'beta_{lab}_hi': fr['beta_hi'],
+                        f'T_d_{lab}': fr['T_d'], f'T_d_{lab}_lo': fr['td_lo'], f'T_d_{lab}_hi': fr['td_hi'],
+                        f'corr_{lab}': fr['corr_beta_td'], f'chi2_{lab}': fr['chi2'], f'dof_{lab}': fr['dof'],
+                        f'at_grid_edge_{lab}': fr['at_edge']})
+        for lab, fr, sel, other in (('inner', fi, seli, fo), ('outer', fo, selo, fi)):
+            row[f'dchi2_{lab}_at_other'] = region_chi2(fr, sel, other['beta'], other['T_d']) - fr['chi2']
+            row[f'dchi2_{lab}_at_base'] = region_chi2(fr, sel, fb['beta'], fb['T_d']) - fr['chi2']
+            row[f'pte_{lab}_at_other'] = (None if other['at_edge']
+                                           else float(stats.chi2.sf(max(row[f'dchi2_{lab}_at_other'], 0.), 2)))
+        row.update({'cov_corr_cond': corr_cond(C), 'n_data': nb * n,
+                    'chi2_one_spectrum': one, 'chi2_two_spectra': two, 'dchi2_two_vs_one': dchi, 'ddof': 2,
+                    'pte_two_vs_one': float(stats.chi2.sf(max(dchi, 0.), 2)),
+                    'n_starts': len(starts), 'chi2_two_first_two_starts': min(best_first, one),
+                    'extra_starts_changed_min': bool(best < best_first - 1e-6),
+                    'two_spectra_fit': ' '.join(f"{v:.4g}" for v in best_q) if best_q is not None else '',
+                    'two_spectra_at_bound': bool(best_q is not None and (
+                        min(best_q[0] - bg[0], bg[-1] - best_q[0], best_q[2] - bg[0], bg[-1] - best_q[2])
+                        < 1e-3 * (bg[-1] - bg[0]) or min(best_q[1] - tg[0], tg[-1] - best_q[1], best_q[3] - tg[0],
+                                                         tg[-1] - best_q[3]) < 1e-3 * (tg[-1] - tg[0])))})
+        rows.append(row)
+        print(f"[planck_dust] {name} split {base}: inner beta {fi['beta']:.2f} T_d {fi['T_d']:.1f}, outer beta "
+              f"{fo['beta']:.2f} T_d {fo['T_d']:.1f}; two vs one spectrum dchi2 {dchi:.2f} (PTE {row['pte_two_vs_one']:.3g})")
+    return rows
+
+
+##################################################################################
+# beta gradient at ACT resolution (decision test T4's fit range; config section beta_gradient, off by default)
+
+def beta_gradient(name: str, scfg: Dict, cfg: Dict, act_bands: Dict, const: Dict) -> Dict:
+    """Level 1 of the night tapered trio (the act section's stack, difference, covariance, bands) at fixed T_d with
+    one beta (tsz_sed.level1_fit, as act_refit's free case), a beta for the inner bins (R0 < r_split) and one for the
+    outer bins (joint, full covariance), a beta linear in R0 (tsz_sed.level1_fit_beta_model), and beta fitted on the
+    inner bins alone and on the outer bins alone (level1_fit with sel). Per model: the parameters (for the split also
+    beta_inner - beta_outer with its own profile interval), chi2/dof, Delta chi2 against one beta (joint models), and
+    the outer-bin y sum (R0 >= r_split) with its error, over the one-beta sum and over each y map's sum (errors at
+    fixed beta from the joint jackknife covariance of the trio and the y maps, ratio_of_sums). cov_corr_cond: the
+    condition number of the correlation matrix the fit inverts; joint_unreliable: a joint split or linear row with
+    cov_corr_cond > JOINT_UNRELIABLE_COND (JOINT_CAVEAT; the one-beta row inverts the same matrix, its interval agrees
+    with the separate fits, and it is left as it is); betas_outside_grid: a per-bin beta outside the beta grid
+    (possible for the linear model without at_edge firing)."""
+    ac, bgc, sed = cfg['act'], cfg['beta_gradient'], cfg['sed']
+    conv, nu_ref = sed.get('dust_convention', 'eq13'), float(sed.get('nu_ref_ghz', 220.)) * 1e9
+    st = load_difference(_cfg(scfg['act_stack'], cfg['_base']), *ac['difference'])
+    radii = np.asarray(st['RApArcmin'], float)
+    n = len(radii)
+    key = ac.get('cov', 'cov_jk')
+    n_samp = st['meta'].get('n_patch') if key == 'cov_jk' else st['meta'].get('n_boot')
+    trio = [ac['bands'][b] for b in ACT_BANDS]
+    ymaps = list(ac['ymaps'])
+    xall, Call, _ = block(st, trio + ymaps, key)
+    x, C = xall[:3 * n], Call[:3 * n, :3 * n]
+    d = x.reshape(3, n)
+    h = hartlap_factor(n_samp, 3 * n)
+    T = float(bgc.get('T_d', ac['free_td']))
+    grid = grid_from(bgc.get('beta_grid', ac['beta_grid']))
+    r_split = float(bgc.get('r_split', ac.get('r_min', 2.875)))
+    r_ref = float(bgc.get('r_ref', 3.5))
+    one = tsz_sed.level1_fit(d, C, act_bands, const, T, beta_grid=grid, dust_convention=conv, nu_ref=nu_ref,
+                             hartlap=h)
+    G1, _ = tsz_sed.level1_operator(C, act_bands, const, T, one['beta'], None, conv, nu_ref)
+    a = tsz_sed.band_coefficients(act_bands, 1., T, const, conv, nu_ref)[0]
+    g1 = tsz_sed.band_coefficients(act_bands, one['beta'], T, const, conv, nu_ref)[1]
+    chk = chi2_per_aperture_spectrum(x, h * np.linalg.inv(C), a, np.repeat(g1[:, None], n, axis=1))
+    if abs(chk - one['chi2']) > 1e-6 * max(1., one['chi2']):
+        raise ValueError(f"{name}: one-beta chi2 through the per-bin design {chk} != level1_fit's {one['chi2']}")
+    outer_b = radii >= r_split - 1e-9
+    outer = outer_b.astype(float)
+    m = 3 * n + len(ymaps) * n
+
+    def weights(Gop, idx, sel):
+        """Weights on the joint vector (trio, then y maps) of the y summed over the outer bins of a fit."""
+        w = np.zeros(m)
+        w[idx] = outer[sel] @ Gop[:int(sel.sum())]
+        return w
+
+    def full(v, sel):
+        out = np.full(n, np.nan)
+        out[sel] = v
+        return out
+
+    allb = np.ones(n, bool)
+    fits = {'one beta': {'p': [one['beta'], np.nan], 'p_lo': [one['beta_lo'], np.nan], 'p_hi': [one['beta_hi'], np.nan],
+                         'chi2': one['chi2'], 'dof': one['dof'],
+                         'at_edge': bool(min(one['beta'] - grid[0], grid[-1] - one['beta']) < 1e-3 * (grid[-1] - grid[0])),
+                         'betas': np.full(n, one['beta']), 'y': one['y'], 'y_err': np.sqrt(np.diag(one['cov_y'])),
+                         'w': weights(G1, np.arange(3 * n), allb), 'joint': True, 'cond': corr_cond(C)}}
+    for lab, model, g0, g1_ in (('split', 'split', grid, grid),
+                                ('linear', 'linear', grid_from(bgc['linear_beta_grid']), grid_from(bgc['slope_grid']))):
+        f = tsz_sed.level1_fit_beta_model(d, C, act_bands, const, T, radii, model, g0, g1_, r_split=r_split, r_ref=r_ref,
+                                          dust_convention=conv, nu_ref=nu_ref, hartlap=h)
+        f.update(y_err=np.sqrt(np.diag(f['cov_y'])), w=weights(f['G'], np.arange(3 * n), allb), joint=True,
+                 cond=corr_cond(C))
+        fits[lab] = f
+    # T4 literally: beta fitted on the inner bins alone and on the outer bins alone (each block of the covariance,
+    # its own Hartlap factor); no cross-covariance between the two
+    for lab, sel in (('inner bins alone', ~outer_b), ('outer bins alone', outer_b)):
+        ns = int(sel.sum())
+        hs = hartlap_factor(n_samp, 3 * ns)
+        r1 = tsz_sed.level1_fit(d, C, act_bands, const, T, beta_grid=grid, sel=sel, dust_convention=conv,
+                                nu_ref=nu_ref, hartlap=hs)
+        Gs, idx = tsz_sed.level1_operator(C, act_bands, const, T, r1['beta'], sel, conv, nu_ref)
+        fits[lab] = {'p': [r1['beta'], np.nan], 'p_lo': [r1['beta_lo'], np.nan], 'p_hi': [r1['beta_hi'], np.nan],
+                     'chi2': r1['chi2'], 'dof': r1['dof'],
+                     'at_edge': bool(min(r1['beta'] - grid[0], grid[-1] - r1['beta']) < 1e-3 * (grid[-1] - grid[0])),
+                     'betas': full(r1['beta'], sel), 'y': full(r1['y'], sel),
+                     'y_err': full(np.sqrt(np.diag(r1['cov_y'])), sel),
+                     'w': weights(Gs, idx, sel) if outer[sel].any() else None, 'joint': False,
+                     'cond': corr_cond(C[np.ix_(idx, idx)])}
+    w1 = fits['one beta']['w']
+    pnames = {'one beta': ('beta', ''), 'split': ('beta_inner', 'beta_outer'),
+              'linear': (f'beta_at_{r_ref:g}', 'dbeta_dR0_per_arcmin'), 'inner bins alone': ('beta_inner', ''),
+              'outer bins alone': ('beta_outer', '')}
+    rows, prof = [], []
+    for lab, f in fits.items():
+        row = {'sample': name, 'model': lab, 'T_d': T, 'r_split_arcmin': r_split,
+               'p0_name': pnames[lab][0], 'p0': f['p'][0], 'p0_lo': f['p_lo'][0], 'p0_hi': f['p_hi'][0],
+               'p1_name': pnames[lab][1], 'p1': f['p'][1], 'p1_lo': f['p_lo'][1], 'p1_hi': f['p_hi'][1],
+               'beta_inner_minus_outer': f.get('diff'), 'diff_lo': f.get('diff_lo'), 'diff_hi': f.get('diff_hi'),
+               'at_grid_edge': f['at_edge'], 'chi2': f['chi2'], 'dof': f['dof'],
+               'dchi2_vs_one_beta': one['chi2'] - f['chi2'] if f['joint'] and lab != 'one beta' else None,
+               'pte_dchi2': (float(stats.chi2.sf(max(one['chi2'] - f['chi2'], 0.), 1))
+                             if f['joint'] and lab != 'one beta' else None),
+               'betas_per_bin': ' '.join(f"{b:.3g}" for b in f['betas']),
+               'betas_outside_grid': bool(np.any((f['betas'][np.isfinite(f['betas'])] < grid[0] - 1e-9)
+                                                 | (f['betas'][np.isfinite(f['betas'])] > grid[-1] + 1e-9))),
+               'cov_corr_cond': f['cond'],
+               'joint_unreliable': bool(lab in ('split', 'linear') and f['cond'] > JOINT_UNRELIABLE_COND)}
+        w = f['w']
+        if w is not None:
+            S = float(w @ xall)
+            r1_, e1_ = ratio_of_sums(w, w1, xall, Call)
+            row.update({'y_outer_sum': S, 'y_outer_sum_err': float(np.sqrt(w @ Call @ w)),
+                        'y_outer_sum_over_one_beta': r1_, 'y_outer_sum_over_one_beta_err': e1_})
+            for k, ym in enumerate(ymaps):
+                wy = np.zeros(m)
+                wy[3 * n + k * n:3 * n + (k + 1) * n] = outer
+                row[f'sum_ratio_{ym}'], row[f'sum_ratio_{ym}_err'] = ratio_of_sums(w, wy, xall, Call)
+        rows.append(row)
+        for i, R in enumerate(radii):
+            if np.isfinite(f['y'][i]):
+                prof.append({'sample': name, 'model': lab, 'R0_arcmin': R, 'beta': f['betas'][i], 'y': f['y'][i],
+                             'y_err': f['y_err'][i]})
+        print(f"[planck_dust] {name} beta gradient {lab}: p {np.round(f['p'], 3)}, chi2 {f['chi2']:.2f}/{f['dof']}"
+              + (f", outer y sum / one beta {row['y_outer_sum_over_one_beta']:.3f}" if w is not None else '')
+              + (' AT GRID EDGE' if f['at_edge'] else ''))
+    ymp = {ym: (xall[3 * n + k * n:3 * n + (k + 1) * n], np.sqrt(np.diag(Call))[3 * n + k * n:3 * n + (k + 1) * n])
+           for k, ym in enumerate(ymaps)}
+    return {'rows': rows, 'profiles': prof, 'fits': fits, 'radii': radii, 'ymaps': ymp, 'path': st['path']}
+
+
+def figure_beta_gradient(bgr: Dict, name: str, stem: str, root: str) -> None:
+    """Delta chi2 of the split model in (beta_inner, beta_outer), and y per bin under the three models."""
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4.5))
+    sp = bgr['fits']['split']
+    dchi = sp['chi2_grid'] - np.nanmin(sp['chi2_grid'])
+    ax[0].contour(sp['grid1'], sp['grid0'], dchi, levels=[2.30, 6.18], colors='k')
+    ax[0].plot(sp['p'][1], sp['p'][0], 'kx', label=f"joint split (not reliable): {sp['p'][0]:.2f} / {sp['p'][1]:.2f}")
+    b1 = bgr['fits']['one beta']['p'][0]
+    ax[0].plot(b1, b1, 'o', color='tab:red', label=f"one beta {b1:.2f}")
+    lim = [sp['grid0'][0], sp['grid0'][-1]]
+    ax[0].plot(lim, lim, ':', color='gray')
+    ax[0].set(xlabel="beta (outer bins)", ylabel="beta (inner bins)",
+              title=f"{name}: joint split, Delta chi2 = 2.30, 6.18 (not reliable)")
+    ax[0].legend(fontsize=7)
+    r = bgr['radii']
+    for k, (lab, f) in enumerate(bgr['fits'].items()):
+        ax[1].errorbar(r + 0.04 * k, f['y'] * 1e8, yerr=f['y_err'] * 1e8, fmt='o-', ms=3, lw=0.8,
+                       label=lab + (' (joint; not reliable)' if lab in ('split', 'linear') else ''))
+    for ym, (y, e) in bgr['ymaps'].items():
+        ax[1].errorbar(r - 0.05, y * 1e8, yerr=e * 1e8, fmt='k--', lw=0.8, alpha=0.6, label=ym)
+    ax[1].axhline(0, color='k', lw=0.5)
+    ax[1].axvline(sp['r_split'], color='gray', ls=':', lw=0.8)
+    ax[1].set(xlabel="R0 [arcmin]", ylabel="<Delta y> [1e-8]",
+              title="the v2 filter (DSigma_lensing), night trio, T_d fixed")
+    ax[1].legend(fontsize=6)
+    import textwrap
+    fig.text(0.5, -0.02, textwrap.fill(JOINT_CAVEAT + '.', 150), ha='center', va='top', fontsize=7)
+    save_figure(fig, stem, root)
+
+
 def _variant(cfg: Dict, name: str) -> Dict:
     for v in cfg['variants']:
         if v['name'] == name:
@@ -673,9 +987,14 @@ def _y_rows(name, radii, ref, xall, Call, nb, c5):
 ##################################################################################
 # ACT-resolution refit (use b)
 
-def act_refit(name: str, scfg: Dict, cfg: Dict, act_bands: Dict, const: Dict, fit6: Dict) -> Dict:
+def act_refit(name: str, scfg: Dict, cfg: Dict, act_bands: Dict, const: Dict, fit6: Dict,
+              spectra: Optional[List[Dict]] = None) -> Dict:
     """Level 1 of the night tapered trio with beta free (T_d = 20 K) and with (beta, T_d) fixed to the six-band
-    values; y per bin and the amplitude against the y maps over R0 >= r_min."""
+    values; y per bin and the amplitude against the y maps over R0 >= r_min.
+
+    spectra (optional; default: the six-band reference fit alone, labelled 'six-band', as before): a list of
+    {'tag', 'fit', 'assumption', 'extra'}, each fit's best (beta, T_d) and its beta profile's 1 sigma end points
+    (endpoint_params) applied in turn; 'extra' columns are added to that spectrum's rows."""
     ac = cfg['act']
     sed = cfg['sed']
     conv, nu_ref = sed.get('dust_convention', 'eq13'), float(sed.get('nu_ref_ghz', 220.)) * 1e9
@@ -690,23 +1009,33 @@ def act_refit(name: str, scfg: Dict, cfg: Dict, act_bands: Dict, const: Dict, fi
     h = hartlap_factor(n_samp, 3 * n)
     outer = radii >= float(ac.get('r_min', 2.875)) - 1e-9
     pb_conv = cfg['sed'].get('passband_convention', 'rj')
+    explicit = spectra is not None           # the new path: the free case also records its interval and edge flag
+    if spectra is None:
+        spectra = [{'tag': 'six-band', 'fit': fit6, 'assumption': ONE_SPECTRUM, 'extra': {}}]
     cases = [{'label': f"free beta, T_d = {ac['free_td']:g} K", 'beta': None, 'T_d': float(ac['free_td'])}]
-    for p in endpoint_params(fit6):
-        cases.append({'label': f"fixed {p['label']} (six-band)", 'beta': p['beta'], 'T_d': p['T_d'],
-                      'assumption': ONE_SPECTRUM})
+    for sp in spectra:
+        for p in endpoint_params(sp['fit']):
+            cases.append({'label': f"fixed {p['label']} ({sp['tag']})", 'beta': p['beta'], 'T_d': p['T_d'],
+                          'assumption': sp['assumption'], 'extra': dict(sp.get('extra') or {}, point=p['label'])
+                          if sp.get('extra') else {}})
     rows, amp, ys = [], [], {}
     for c in cases:
         if c['beta'] is not None and not np.isfinite(c['beta']):
             continue
         r1 = tsz_sed.level1_fit(d, C, act_bands, const, c['T_d'], beta_grid=grid_from(ac['beta_grid']),
                                 dust_convention=conv, nu_ref=nu_ref, hartlap=h, beta_fixed=c['beta'])
+        if explicit and c['beta'] is None:
+            bgr_ = grid_from(ac['beta_grid'])
+            c['extra'] = {'free_beta_lo': r1['beta_lo'], 'free_beta_hi': r1['beta_hi'], 'free_at_grid_edge': bool(
+                min(r1['beta'] - bgr_[0], bgr_[-1] - r1['beta']) < 1e-3 * (bgr_[-1] - bgr_[0]))}
         G, idx = tsz_sed.level1_operator(C, act_bands, const, c['T_d'], r1['beta'], None, conv, nu_ref)
         ys[c['label']] = (r1['y'], np.sqrt(np.diag(r1['cov_y'])))
         for i, R in enumerate(radii):
             rows.append({'sample': name, 'case': c['label'], 'beta': r1['beta'], 'T_d': c['T_d'], 'R0_arcmin': R,
                          'y': r1['y'][i], 'y_err': float(np.sqrt(r1['cov_y'][i, i])), 'chi2': r1['chi2'],
                          'dof': r1['dof'], 'act_passband_convention': pb_conv,
-                         'assumption': c.get('assumption', 'beta fitted to the 1-6 arcmin profile itself')})
+                         'assumption': c.get('assumption', 'beta fitted to the 1-6 arcmin profile itself'),
+                         **c.get('extra', {})})
         for ym in ac['ymaps']:
             xall, Call, _ = block(st, [ym] + trio, key)
             no = int(outer.sum())
@@ -724,7 +1053,7 @@ def act_refit(name: str, scfg: Dict, cfg: Dict, act_bands: Dict, const: Dict, fi
                         'act_passband_convention': pb_conv,
                         'assumption': c.get('assumption', 'beta fitted to the 1-6 arcmin profile itself'),
                         'sum_ratio': sr, 'sum_ratio_err': float(np.sqrt(gs @ Cv @ gs)), 'chi2_level1': r1['chi2'],
-                        'dof_level1': r1['dof']})
+                        'dof_level1': r1['dof'], **c.get('extra', {})})
     ymaps = {ym: (st['profile'][st['tags'].index(ym)], np.sqrt(np.diag(st[key]))[st['tags'].index(ym) * n:
                                                                                    (st['tags'].index(ym) + 1) * n])
              for ym in ac['ymaps']}
@@ -778,13 +1107,82 @@ def figure_sample(res: Dict, act: Optional[Dict], cfg: Dict, stem: str, root: st
         for ym, (y, e) in act['ymaps'].items():
             ax[3].errorbar(act['radii'] - 0.05, y * 1e8, yerr=e * 1e8, fmt='k--', lw=0.8, alpha=0.6, label=ym)
         ax[3].axhline(0, color='k', lw=0.5)
-        ax[3].set(xlabel="R0 [arcmin]", ylabel="<Delta y> [1e-8]", title="v2 filter, night trio (5x randoms)")
+        ax[3].set(xlabel="R0 [arcmin]", ylabel="<Delta y> [1e-8]", title=("the v2 filter (DSigma_lensing), night trio (5x randoms)"
+                                                                if cfg['act'].get('spectrum_variants')
+                                                                else "v2 filter, night trio (5x randoms)"))
         ax[3].legend(fontsize=6)
     save_figure(fig, stem, root)
 
 
 ##################################################################################
 # run
+
+def spectrum_list(res: Dict, cfg: Dict) -> Optional[List[Dict]]:
+    """The 5' spectra fed to act_refit (config act.spectrum_variants, variant names); None (the six-band reference
+    alone, as before) when the key is absent."""
+    names = cfg['act'].get('spectrum_variants')
+    if not names:
+        return None
+    out = []
+    for v in names:
+        f = res['fits'][v]
+        ap = f['variant_meta']['apertures']
+        out.append({'tag': v, 'fit': f,
+                    'assumption': (f"one dust spectrum across scales assumed: (beta, T_d) fitted to the 5' CAP "
+                                   f"({' '.join(f['order'])}; R = {ap} arcmin), applied to the 1-6 arcmin profile of "
+                                   "the v2 filter (DSigma_lensing)"),
+                    'extra': {'spectrum': v, 'spectrum_bands': ' '.join(f['order']), 'spectrum_apertures': ap,
+                              'spectrum_at_grid_edge': f['at_edge']}})
+    return out
+
+
+INTERVAL_LABELS = {True: 'two-sided', False: 'one-sided (Delta chi2 = 1 not reached inside the grid)'}
+
+
+def spectra_summary(act_amp: List[Dict], cfg: Dict) -> List[Dict]:
+    """One row per sample and spectrum from act_refit's amplitude rows: (beta, T_d) at the best fit and the two 1 sigma
+    end points, and per y map the sum ratio at each (the free-beta case first)."""
+    ymaps = list(cfg['act']['ymaps'])
+    out = []
+    for name in dict.fromkeys(r['sample'] for r in act_amp):
+        rs = [r for r in act_amp if r['sample'] == name]
+        free = [r for r in rs if r['case'].startswith('free')]
+        if free:
+            f0 = free[0]
+            two = all(f0.get(k) is not None and np.isfinite(f0[k]) for k in ('free_beta_lo', 'free_beta_hi'))
+            row = {'sample': name, 'spectrum': f0['case'], 'bands': 'f090 f150 f220 (this profile)',
+                   'apertures': "1-6 arcmin bins of the v2 filter (DSigma_lensing)", 'beta': f0['beta'],
+                   'T_d': f0['T_d'], 'at_grid_edge': f0.get('free_at_grid_edge'),
+                   'interval': INTERVAL_LABELS[two], 'beta_minus': f0.get('free_beta_lo'),
+                   'beta_plus': f0.get('free_beta_hi'),
+                   'chi2_level1': f0['chi2_level1'], 'dof_level1': f0['dof_level1']}
+            for r in free:
+                row[f"sum_ratio_{r['reference_map']}"] = r['sum_ratio']
+                row[f"sum_ratio_{r['reference_map']}_err"] = r['sum_ratio_err']
+            out.append(row)
+        for sp in dict.fromkeys(r['spectrum'] for r in rs if r.get('spectrum')):
+            pts = {(r['point'], r['reference_map']): r for r in rs if r.get('spectrum') == sp}
+            b = pts.get(('best', ymaps[0]))
+            if b is None:
+                continue
+            two = all((lab, ymaps[0]) in pts for lab in ('beta-1sigma', 'beta+1sigma'))
+            row = {'sample': name, 'spectrum': sp, 'bands': b['spectrum_bands'], 'apertures': b['spectrum_apertures'],
+                   'beta': b['beta'], 'T_d': b['T_d'], 'at_grid_edge': b['spectrum_at_grid_edge'],
+                   'interval': INTERVAL_LABELS[two],
+                   'chi2_level1': b['chi2_level1'], 'dof_level1': b['dof_level1']}
+            for lab, sfx in (('beta-1sigma', 'minus'), ('beta+1sigma', 'plus')):
+                p = pts.get((lab, ymaps[0]))
+                row[f'beta_{sfx}'] = p['beta'] if p else None
+                row[f'T_d_{sfx}'] = p['T_d'] if p else None
+            for ym in ymaps:
+                row[f'sum_ratio_{ym}'] = pts[('best', ym)]['sum_ratio']
+                row[f'sum_ratio_{ym}_err'] = pts[('best', ym)]['sum_ratio_err']
+                for lab, sfx in (('beta-1sigma', 'minus'), ('beta+1sigma', 'plus')):
+                    p = pts.get((lab, ym))
+                    row[f'sum_ratio_{ym}_{sfx}'] = p['sum_ratio'] if p else None
+            out.append(row)
+    return out
+
 
 def run(cfg: Dict, samples: Optional[Sequence[str]] = None, figures: bool = True) -> None:
     """Every sample of the config (module docstring)."""
@@ -797,6 +1195,7 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, figures: bool = True
     act_bands = {b: bands[b] for b in ACT_BANDS}
     names = list(samples) if samples else list(cfg['samples'])
     fit_rows, y_rows, amp_rows, act_rows, act_amp, cmb_tab = [], [], [], [], [], []
+    split_tab, bg_rows, bg_prof = [], [], []      # filled only by the optional config keys (split_pairs, beta_gradient)
     run_date = datetime.date.today()
     copy_dir = None
     if cfg['paths'].get('figure_copy_root'):
@@ -829,21 +1228,39 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, figures: bool = True
         npz = os.path.join(out_dir, f"cap5_data_{name}.npz")
         tsz_stack.save_npz_atomic(npz, root, **cap)
         print(f"[planck_dust] wrote {npz}")
+        split_tab += split_rows(name, res, cfg['cap5'].get('split_pairs') or {}, cfg, const)
         act = None
         if scfg.get('act_stack'):
-            act = act_refit(name, scfg, cfg, act_bands, const, res['fits'][cfg['cap5']['reference_variant']])
+            act = act_refit(name, scfg, cfg, act_bands, const, res['fits'][cfg['cap5']['reference_variant']],
+                            spectra=spectrum_list(res, cfg))
             act_rows += act['rows']
             act_amp += act['amp']
-            write_table(act['rows'], os.path.join(out_dir, f"act_refit_{name}"), root,
-                        note=f"Level 1 of the night tapered trio, {name}, data minus {cfg['act']['difference'][1]} "
-                             f"({act['path']}); y per v2 bin [Compton-y], errors at fixed beta (conditional). The 'fixed' "
-                             f"cases ASSUME ONE DUST SPECTRUM ACROSS SCALES: {ONE_SPECTRUM}.")
+            if cfg.get('beta_gradient'):
+                bgr = beta_gradient(name, scfg, cfg, act_bands, const)
+                bg_rows += bgr['rows']
+                bg_prof += bgr['profiles']
+                if figures:
+                    bstem = os.path.join(out_dir, 'beta_gradient', 'figures', f"beta_gradient_{name}")
+                    figure_beta_gradient(bgr, name, bstem, root)
+                    if copy_dir:
+                        _copy_figure(bstem, copy_dir)
+            if cfg['act'].get('spectrum_variants'):
+                anote = (f"Level 1 of the night tapered trio, {name}, data minus {cfg['act']['difference'][1]} "
+                         f"({act['path']}); y per bin of the v2 filter (DSigma_lensing) [Compton-y], errors at fixed "
+                         "beta (conditional). Each 'fixed' case uses the 5' spectrum named in its 'spectrum' column (its "
+                         "bands and apertures in 'spectrum_bands' / 'spectrum_apertures') and ASSUMES it from 1' to 6' "
+                         "(the row's 'assumption' column).")
+            else:
+                anote = (f"Level 1 of the night tapered trio, {name}, data minus {cfg['act']['difference'][1]} "
+                         f"({act['path']}); y per v2 bin [Compton-y], errors at fixed beta (conditional). The 'fixed' "
+                         f"cases ASSUME ONE DUST SPECTRUM ACROSS SCALES: {ONE_SPECTRUM}.")
+            write_table(act['rows'], os.path.join(out_dir, f"act_refit_{name}"), root, note=anote)
         write_table(res['y_rows'], os.path.join(out_dir, f"y_cap5_{name}"), root,
                     note=f"{name}: six-band y per CAP aperture (5' beam), conditional and Fisher-marginal errors (with the "
                          "Hartlap factor), and the y maps at the same beam and apertures (jackknife errors, no Hartlap). "
                          "Units: Compton-y x sr (y_sixband_arcmin2: x arcmin^2).")
         if figures:
-            stem = os.path.join(out_dir, 'figures', f"planck_dust_{name}")
+            stem = os.path.join(out_dir, 'figures', f"{cfg['paths'].get('figure_prefix', 'planck_dust')}_{name}")
             figure_sample(res, act, cfg, stem, root)
             if copy_dir:
                 _copy_figure(stem, copy_dir)
@@ -870,13 +1287,72 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, figures: bool = True
         "Six-band y over each y map at the same 5' beam and CAP apertures: s_gls = x^T A y / x^T A x (A = C_xx^-1) "
         "with its error at fixed (beta, T_d) from the joint jackknife covariance; s_sys: half the range of s at the beta "
         "profile's 1 sigma end points (T_d profiled); sum ratio of the plain sums with its error."))
-    if act_rows:
+    if act_rows and cfg['act'].get('spectrum_variants'):
+        write_table(act_amp, os.path.join(out_dir, 'act_refit_amplitude'), root, note=(
+            "ACT resolution (the v2 filter (DSigma_lensing), night tapered trio, 5x randoms): amplitude of the level 1 y "
+            "over R0 >= r_min relative to each tapered y map, beta free at the act section's T_d, and (beta, T_d) fixed "
+            "to each 5' spectrum named in the row's 'spectrum' column (best, and its beta profile's 1 sigma end points: "
+            "'point'); error at fixed beta (a lower bound). The spectrum's bands, apertures and what each fixed row "
+            "assumes are in its 'spectrum_bands', 'spectrum_apertures' and 'assumption' columns."))
+    elif act_rows:
         write_table(act_amp, os.path.join(out_dir, 'act_refit_amplitude'), root, note=(
             "ACT resolution (v2 filter, night tapered trio, 5x randoms): amplitude of the level 1 y over R0 >= r_min "
             "relative to each tapered y map, beta free at T_d = 20 K and (beta, T_d) fixed to the six-band values of the "
             "same sample (best, and the beta profile's 1 sigma end points); error at fixed beta (a lower bound). "
             "The fixed cases ASSUME ONE DUST SPECTRUM ACROSS SCALES: " + ONE_SPECTRUM + "."))
-    readme = README.format(config=cfg['_path'], date=run_date.isoformat(), samples=', '.join(names))
+    if cfg['act'].get('spectrum_variants') and act_amp:
+        write_table(spectra_summary(act_amp, cfg), os.path.join(out_dir, 'act_refit_spectra'), root, note=(
+            "ACT resolution (the v2 filter (DSigma_lensing), night tapered trio, 5x randoms): the level 1 y summed over "
+            "R0 >= r_min over each tapered y map's sum, with (beta, T_d) fixed to each 5' spectrum (variant; its bands "
+            "and apertures) at its best fit (sum_ratio, error at fixed beta) and at the two 1 sigma end points of its beta "
+            "profile, T_d along the degeneracy (sum_ratio_minus/plus: the spectrum's uncertainty propagated); first row "
+            "per sample: beta free at the act section's T_d (beta_minus/plus: its own Delta chi2 = 1 interval). Each "
+            "fixed row ASSUMES that spectrum from 1' to 6'. interval: 'one-sided' where the spectrum's beta profile does "
+            "not reach Delta chi2 = 1 inside the grid on one side, so only one end point is propagated (the other "
+            "sum_ratio_*_minus/plus is blank); at_grid_edge: the spectrum (or the free beta) sits on the grid's bound, "
+            "so its y is the bounded value."))
+    write_table(split_tab, os.path.join(out_dir, 'spectrum_split'), root, note=(
+        "One dust spectrum at every scale? Per base variant: its inner and outer aperture fits (beta, T_d with Delta "
+        "chi2 = 1 intervals, correlation, chi2/dof, grid-edge flags); dchi2_{region}_at_other / _at_base: that region's "
+        "chi2 (its own data and Hartlap factor) at the other region's / the base fit's (beta, T_d) minus its minimum "
+        "(PTE for 2 parameters); dchi2_two_vs_one: the base data with the full covariance fitted with one spectrum for "
+        "the inner and one for the outer apertures against one spectrum (2 more parameters): THIS is the test "
+        "(pte_two_vs_one); pte_{region}_at_other takes the other region's best fit as exact, is not a test, and is blank "
+        "when that fit is at a grid edge. two_spectra_fit: beta_in T_in beta_out T_out from n_starts Nelder-Mead starts "
+        "(the separate fits, the base fit, two points along the base's (beta, T_d) degeneracy; "
+        "extra_starts_changed_min: the last two found a lower minimum than the first two, chi2_two_first_two_starts); "
+        "two_spectra_at_bound: that fit on the (beta, T_d) grid's bound. cov_corr_cond: the condition number of the "
+        "base data's correlation matrix (n_data x n_data, 100 jackknife patches): for six (36 x 36, about 2e6) the "
+        "two-against-one Delta chi2 is indicative only."))
+    if bg_rows:
+        bdir = os.path.join(out_dir, 'beta_gradient')
+        blank = ('p0_lo', 'p0_hi', 'p1_lo', 'p1_hi', 'diff_lo', 'diff_hi', 'dchi2_vs_one_beta', 'pte_dchi2')
+        bg_clean = [dict(r, **{k: np.nan for k in blank}) if r['joint_unreliable'] else r for r in bg_rows]
+        write_table(bg_rows, os.path.join(bdir, 'beta_gradient_summary_raw'), root, note=(
+            "RAW beta-gradient rows, unreliable joint intervals and Delta chi2 INCLUDED (beta_gradient_summary blanks "
+            "them). " + JOINT_CAVEAT + "."))
+        write_table(bg_clean, os.path.join(bdir, 'beta_gradient_summary'), root, note=(
+            JOINT_CAVEAT + ". Their interval and Delta chi2 columns are NaN here (joint_unreliable; the values are in "
+            "beta_gradient_summary_raw); the one-beta row inverts the same 27x27 matrix, its interval agrees with the "
+            "separate fits and it is left as it is. cov_corr_cond: the condition number of the correlation matrix each "
+            "row's fit inverts; betas_outside_grid: a per-bin beta of the linear model outside the beta grid (at_edge "
+            "does not see it). "
+            "Beta gradient at ACT resolution (decision test T4's fit range): level 1 of the night tapered trio (the v2 "
+            "filter (DSigma_lensing), data minus " + cfg['act']['difference'][1] + ", jackknife, Hartlap) at fixed T_d "
+            "with one beta, with beta_inner (R0 < r_split) and beta_outer (joint, full covariance), with beta linear "
+            "in R0 (p0 at the reference radius, p1 per arcmin), and with beta fitted on the inner bins alone and on the "
+            "outer bins alone (their own covariance blocks and Hartlap factors). beta_inner_minus_outer and diff_lo/hi: "
+            "the split's difference on its own profile (each beta's own profile follows the common beta). p_lo/p_hi: Delta chi2 = 1 on each parameter's profile (blank if not "
+            "reached inside the grid); dchi2_vs_one_beta for 1 more parameter; y_outer_sum: the level 1 y summed over "
+            "R0 >= r_split [Compton-y], over the one-beta sum and over each y map's sum, errors at fixed beta from the "
+            "joint jackknife covariance (no Hartlap)."))
+        write_table(bg_prof, os.path.join(bdir, 'beta_gradient_profiles'), root, note=(
+            "Beta gradient: beta and the level 1 y per bin of the v2 filter (DSigma_lensing) under each model (errors "
+            "conditional on the betas). " + JOINT_CAVEAT + "."))
+    if cfg.get('readme_note'):               # the optional configs: their own README, built from the config
+        readme = readme_spectrum_only(cfg, run_date, names, bool(bg_rows))
+    else:
+        readme = README.format(config=cfg['_path'], date=run_date.isoformat(), samples=', '.join(names))
     tsz_stack.save_text_atomic(os.path.join(out_dir, 'README.md'), root, readme)
     print(f"[planck_dust] tables in {out_dir}")
 
@@ -890,6 +1366,34 @@ def _copy_figure(stem: str, copy_dir: str) -> None:
         shutil.copyfile(src, tmp)
         os.replace(tmp, dst)
     print(f"[planck_dust] copied {os.path.basename(stem)} to {copy_dir}")
+
+
+def readme_spectrum_only(cfg: Dict, run_date, names: Sequence[str], beta_grad: bool) -> str:
+    """README of a run with the optional keys: the variants actually run (from the config) and the tables written."""
+    lines = [f"# Dust-spectrum variants of the 5' CAP fit ({os.path.basename(str(cfg['_path']))})",
+             "", f"Written by tsz_planck_dust.py ({cfg['_path']}) on {run_date.isoformat()}; samples {', '.join(names)}.",
+             "", cfg['readme_note'].strip(), "", "Variants fitted to the 5' CAP stacks (fit_summary):"]
+    for v in cfg['variants']:
+        rr = [f"R >= {v['r_min_arcmin']:g}'" if v.get('r_min_arcmin') is not None else '',
+              f"R <= {v['r_max_arcmin']:g}'" if v.get('r_max_arcmin') is not None else '']
+        extra = ', '.join(x for x in rr if x) or 'all apertures'
+        lines.append(f"- {v['name']}: bands {' '.join(v['bands'])}; {extra}"
+                     + ('; CMB term' if v.get('cmb') else '') + (f"; T_d fixed {v['td_fixed']}" if v.get('td_fixed') else ''))
+    lines += ["", "Tables:",
+              "- fit_summary, y_cap5_{sample}, amplitude_cap5 (variants " + ', '.join(cfg['cap5'].get('amplitude_variants', [])) + "), beam_effects, cap5_data_{sample}.npz (reference variant "
+              + cfg['cap5']['reference_variant'] + ").",
+              "- spectrum_split: inner against outer spectra (pairs " + json.dumps(cfg['cap5'].get('split_pairs') or {})
+              + "); the test is dchi2_two_vs_one (see its note on the covariance's condition number).",
+              "- act_refit_{sample}, act_refit_amplitude, act_refit_spectra: the level 1 refit at ACT resolution (the v2 "
+              "filter (DSigma_lensing)) with beta free and with each spectrum of act.spectrum_variants ("
+              + ', '.join(cfg['act'].get('spectrum_variants') or []) + ") fixed; one-sided intervals and grid edges "
+              "flagged in act_refit_spectra."]
+    if beta_grad:
+        lines += ["- beta_gradient/: beta_gradient_summary (usable rows), beta_gradient_summary_raw, "
+                  "beta_gradient_profiles, figures/. " + JOINT_CAVEAT + "."]
+    lines += ["- figures/: per sample, band profiles and model, the beta-T_d chi2 surface, y at 5', y at ACT resolution.",
+              "", "Caveat: " + SOURCES_CAVEAT, ""]
+    return '\n'.join(lines)
 
 
 README = """# Planck-anchored dust: six-band fits of the 5' CAP stacks

@@ -1,0 +1,94 @@
+# Planck used only to constrain the dust spectrum (tsz_planck_dust.py with the optional keys; model and conventions in
+# its docstring). The same 5' CAP stacks, covariance, Hartlap factor and (beta, T_d) grid as planck_dust_fit.yaml, with
+# variants whose spectrum does not use ACT f090/f150 (where the tSZ lives): dust4 = f220 + Planck 353/545/857, dust3 =
+# Planck 353/545/857 (the tSZ term kept: it is null at 220 GHz and enters 353 GHz); the spectrum fitted on the inner
+# (5-9') and outer (11-15') apertures separately for six and dust4; each spectrum fed into the ACT-resolution level 1
+# refit of the v2 filter (DSigma_lensing) profile; and a beta gradient at ACT resolution (T4's fit range). Outputs in a
+# new folder; planck_dust_fit.yaml and $TSZ/planck_dust/ are untouched. Login node.
+#   python tsz_planck_dust.py -p configs/tsz/planck_dust_spectrum_only.yaml [--samples LRG_z1 ...]
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  out_dir: '{tsz_root}/planck_dust_spectrum_only'
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures # + YYYY-MM/MM-DD of the run date
+  figure_prefix: planck_dust_spectrum_only
+
+samples: # as planck_dust_fit.yaml
+  LRG_z1: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z1.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z1.yaml}
+  LRG_z2: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z2.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z2.yaml}
+  LRG_z3: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z3.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z3.yaml}
+  LRG_z4: {cap5_stack: configs/tsz/stack_planck_dust_LRG_z4.yaml, act_stack: configs/tsz/stack_more_randoms_LRG_z4.yaml}
+  BGS: {cap5_stack: configs/tsz/stack_planck_dust_BGS.yaml, act_stack: configs/tsz/stack_more_randoms_BGS.yaml}
+
+sed: # as planck_dust_fit.yaml
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays: {f090: pa5, f150: pa5, f220: pa4}
+  passband_convention: rj
+  planck_rimo: /global/cfs/cdirs/cmb/data/planck2020/npipe/aux/RIMO_HFI_npipe5v16.fits
+  beta_grid: {start: 0.0, stop: 4.0, step: 0.02}
+  td_grid: {start: 4.0, stop: 60.0, step: 0.25} # observer-frame K
+
+cap5:
+  difference: [data, random-s1]
+  cov: cov_jk
+  radii_arcmin: [5., 7., 9., 11., 13., 15.]
+  bands:
+    f090: sf-actplanck-night-f090-srcfree-coadd-cb5-t8400-11400
+    f150: sf-actplanck-night-f150-srcfree-coadd-cb5-t8400-11400
+    f220: sf-actplanck-night-f220-srcfree-coadd-cb5-t8400-11400
+    f353: planck-pr3-f353-cb5-t8400-11400
+    f545: planck-pr3-f545-cb5-t8400-11400
+    f857: planck-pr3-f857-cb5-t8400-11400
+  ymaps: [nilc-fid-cb5-t8400-11400, nilc-cib_b1.6_T24.0-cb5-t8400-11400]
+  reference_variant: six # kept so that the "six-band fixed" rows of planck_dust/ appear beside the new ones
+  amplitude_variants: [six, dust4, dust3]
+  split_pairs: {six: [six_inner, six_outer], dust4: [dust4_inner, dust4_outer]}
+  beam_note: >-
+    As planck_dust_fit.yaml: every map reconvolved to a 5.0' FWHM Gaussian times a cosine taper from 1 at l = 8400 to 0
+    at l = 11400 (make_tsz_common_beam_maps.py; $TSZ/maps/common_beam_planck_dust/).
+
+variants:
+  - {name: six, bands: [f090, f150, f220, f353, f545, f857]}
+  - {name: dust4, bands: [f220, f353, f545, f857]}
+  - {name: dust3, bands: [f353, f545, f857]}
+  - {name: six_inner, bands: [f090, f150, f220, f353, f545, f857], r_max_arcmin: 9.}
+  - {name: six_outer, bands: [f090, f150, f220, f353, f545, f857], r_min_arcmin: 11.}
+  - {name: dust4_inner, bands: [f220, f353, f545, f857], r_max_arcmin: 9.}
+  - {name: dust4_outer, bands: [f220, f353, f545, f857], r_min_arcmin: 11.}
+
+figures:
+  compare_variant: dust4
+
+act: # as planck_dust_fit.yaml, plus the spectra to feed in
+  difference: [data, random-s1+s2]
+  cov: cov_jk
+  r_min: 2.875
+  free_td: 20.0
+  beta_grid: {start: 0.5, stop: 3.5, step: 0.01}
+  bands:
+    f090: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+    f150: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+    f220: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  ymaps: [nilc-fid-cb1.6-t8400-11400, nilc-cib_b1.6_T24.0-cb1.6-t8400-11400]
+  spectrum_variants: [six, dust4, dust3, six_inner, six_outer, dust4_inner, dust4_outer]
+
+beta_gradient: # T4's fit range at ACT resolution: the act section's stack, trio, covariance
+  T_d: 20.0
+  r_split: 2.875 # inner bins R0 < 2.875' (1, 1.625, 2.25'), outer the six bins R0 >= 2.875'
+  beta_grid: {start: 0.5, stop: 3.5, step: 0.01} # one beta and the split model, as the act section's grid
+  r_ref: 3.5 # the linear model: beta(R0) = p0 + p1 (R0 - r_ref)
+  linear_beta_grid: {start: 0.5, stop: 3.5, step: 0.02}
+  slope_grid: {start: -1.0, stop: 1.0, step: 0.01} # per arcmin
+
+readme_note: >-
+  This folder (planck_dust_spectrum_only.yaml): Planck used only to constrain the dust spectrum. Variants dust4 (f220 +
+  Planck 353/545/857, tSZ term kept) and dust3 (Planck 353/545/857), and six / dust4 on the inner (5-9') and outer
+  (11-15') apertures separately (fit_summary; spectrum_split: one spectrum at every scale?). act_refit_* and
+  act_refit_spectra: each spectrum fed into the ACT-resolution level 1 refit of the v2 filter (DSigma_lensing) profile,
+  at its best fit and its beta profile's 1 sigma end points. beta_gradient/: one beta, inner and outer betas, and a
+  beta linear in R0 at ACT resolution (T_d = 20 K). The y maps at ACT resolution are the tapered ones (effective FWHM
+  1.88'). Provisional.

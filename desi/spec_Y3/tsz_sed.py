@@ -575,6 +575,123 @@ def level0_operator(beta: float, bands: Dict[str, Dict], const: Dict[str, float]
 
 
 ##################################################################################
+# Level 1 with a radius-dependent beta (decision test T4's fit range; new, used only when asked for)
+
+def level1_design_perbin(a: np.ndarray, G: np.ndarray) -> np.ndarray:
+    """Design matrix (nb n, 2 n) of level 1 with a dust coefficient per band AND bin: G (nb, n), G[b, i] the dust
+    response of band b in bin i (beta changing with radius). Equal to level1_design(a, G[:, 0], n) when every column
+    of G is the same."""
+    nb, n = np.shape(G)
+    eye = np.eye(n)
+    return np.vstack([np.hstack([a[b] * eye, np.diag(G[b])]) for b in range(nb)])
+
+
+def beta_per_bin(model: str, p: Sequence[float], R0: np.ndarray, r_split: float = 2.875,
+                 r_ref: float = 3.5) -> np.ndarray:
+    """beta of every bin under a beta model.
+
+    Args:
+        model: 'split' (p = (beta_inner, beta_outer); bins with R0 < r_split are inner) or 'linear'
+            (p = (beta at r_ref, slope per arcmin): beta_i = p0 + p1 (R0_i - r_ref)).
+        p: The two parameters.
+        R0: (n,) bin radii [arcmin].
+    """
+    R0 = np.asarray(R0, float)
+    if model == 'split':
+        return np.where(R0 < r_split - 1e-9, float(p[0]), float(p[1]))
+    if model == 'linear':
+        return float(p[0]) + float(p[1]) * (R0 - r_ref)
+    raise ValueError(f"[tsz_sed] unknown beta model {model!r}")
+
+
+def level1_fit_beta_model(d: np.ndarray, cov: np.ndarray, bands: Dict[str, Dict], const: Dict[str, float],
+                          T_d: float, R0: np.ndarray, model: str, grid0: np.ndarray, grid1: np.ndarray,
+                          r_split: float = 2.875, r_ref: float = 3.5, dust_convention: str = 'eq13',
+                          nu_ref: float = 220.e9, hartlap: float = 1., order: Sequence[str] = BANDS,
+                          table_step: float = 2e-3, refine: bool = True) -> Dict:
+    """Level 1 (y_i, D_i free per bin, T_d fixed) with beta a two-parameter function of radius (beta_per_bin).
+
+    The two parameters are profiled on the grid grid0 x grid1 with the joint covariance (dust coefficients linearly
+    interpolated from a table in beta of step table_step; relative error below 1e-6), the minimum refined by
+    Nelder-Mead with the exact band integrals inside the grid's bounds. dof = 3 n - 2 n - 2.
+
+    Args:
+        d: (3, n) band profiles [uK]; cov: (3 n, 3 n) joint covariance, band-major.
+        bands, const, T_d, dust_convention, nu_ref, hartlap, order: As level1_fit.
+        R0: (n,) bin radii [arcmin].
+        model, r_split, r_ref: See beta_per_bin.
+        grid0, grid1: Grids of the two parameters.
+
+    Returns:
+        Dict with p (the two parameters), p_lo/p_hi (Delta chi2 = 1 on each parameter's profile; nan if not reached),
+        for 'split' diff = beta_inner - beta_outer with diff_lo/diff_hi (its own profile; nan otherwise), at_edge (the minimum on a bound of either grid), chi2, dof, betas per bin, y, cov_y, D, cov_D (conditional on
+        the betas), G (the GLS operator at the best fit: theta = G d.ravel()), g (3, n), a and the chi2 grid.
+    """
+    nb, n = d.shape
+    R0 = np.asarray(R0, float)
+    grid0, grid1 = np.asarray(grid0, float), np.asarray(grid1, float)
+    dv = d.ravel()
+    cinv = hartlap * np.linalg.inv(cov)
+    a, _ = band_coefficients(bands, 1., T_d, const, dust_convention, nu_ref, order)
+    corners = np.array([beta_per_bin(model, (p0, p1), R0, r_split, r_ref) for p0 in (grid0[0], grid0[-1])
+                        for p1 in (grid1[0], grid1[-1])])
+    lo, hi = float(corners.min()) - 2 * table_step, float(corners.max()) + 2 * table_step
+    tab = np.arange(lo, hi + table_step, table_step)
+    gtab = np.array([band_coefficients(bands, b, T_d, const, dust_convention, nu_ref, order)[1] for b in tab])
+
+    def coeffs(betas, exact=False):
+        if exact:
+            return np.array([band_coefficients(bands, b, T_d, const, dust_convention, nu_ref, order)[1]
+                             for b in betas]).T
+        return np.array([np.interp(betas, tab, gtab[:, k]) for k in range(nb)])
+
+    def solve(G):
+        A = level1_design_perbin(a, G)
+        F = A.T @ cinv @ A
+        Gop = np.linalg.solve(F, A.T @ cinv)
+        r = dv - A @ (Gop @ dv)
+        return float(r @ cinv @ r), Gop, F
+
+    chi = np.array([[solve(coeffs(beta_per_bin(model, (p0, p1), R0, r_split, r_ref)))[0] for p1 in grid1]
+                    for p0 in grid0])
+    i0, j0 = np.unravel_index(np.nanargmin(chi), chi.shape)
+    p = np.array([grid0[i0], grid1[j0]], float)
+    best = float(chi[i0, j0])
+    if refine:
+        def f(q):
+            if not (grid0[0] <= q[0] <= grid0[-1] and grid1[0] <= q[1] <= grid1[-1]):
+                return 1e30
+            return solve(coeffs(beta_per_bin(model, q, R0, r_split, r_ref), exact=True))[0]
+        res = optimize.minimize(f, p, method='Nelder-Mead', options={'xatol': 1e-5, 'fatol': 1e-7, 'maxiter': 4000})
+        if res.fun <= best + 1e-9:
+            p = np.asarray(res.x, float)
+    betas = beta_per_bin(model, p, R0, r_split, r_ref)
+    G = coeffs(betas, exact=True)
+    chi2, Gop, F = solve(G)
+    cov_t = np.linalg.inv(F)
+    prof0, prof1 = np.nanmin(chi, axis=1), np.nanmin(chi, axis=0)
+    m = min(chi2, prof0.min(), prof1.min())
+    lo0, hi0 = _interval(grid0, prof0, m, p[0])
+    lo1, hi1 = _interval(grid1, prof1, m, p[1])
+    tol0, tol1 = 1e-3 * (grid0[-1] - grid0[0]), 1e-3 * (grid1[-1] - grid1[0])
+    at_edge = bool(min(p[0] - grid0[0], grid0[-1] - p[0]) < tol0 or min(p[1] - grid1[0], grid1[-1] - p[1]) < tol1)
+    diff = diff_lo = diff_hi = np.nan
+    if model == 'split':
+        # the profile of beta_inner - beta_outer: minimum over the grid nodes with that difference (each parameter's
+        # own profile follows the common beta, since the other parameter moves with it)
+        dd = np.round(np.subtract.outer(grid0, grid1), 9)
+        dg = np.unique(dd)
+        dprof = np.array([np.nanmin(chi[dd == v]) for v in dg])
+        diff = float(p[0] - p[1])
+        diff_lo, diff_hi = _interval(dg, dprof, min(chi2, dprof.min()), diff)
+    return {'model': model, 'p': p, 'p_lo': np.array([lo0, lo1]), 'p_hi': np.array([hi0, hi1]), 'at_edge': at_edge,
+            'diff': diff, 'diff_lo': diff_lo, 'diff_hi': diff_hi,
+            'chi2': chi2, 'dof': int(nb * n - 2 * n - 2), 'betas': betas, 'y': Gop[:n] @ dv,
+            'cov_y': cov_t[:n, :n], 'D': Gop[n:] @ dv, 'cov_D': cov_t[n:, n:], 'G': Gop, 'g': G, 'a': a,
+            'grid0': grid0, 'grid1': grid1, 'chi2_grid': chi, 'r_split': r_split, 'r_ref': r_ref, 'T_d': T_d}
+
+
+##################################################################################
 # Table of effective coefficients
 
 def passband_table(passband_dir: str = PASSBAND_DIR, const_name: str = 'codata',
