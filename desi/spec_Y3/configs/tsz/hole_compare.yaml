@@ -79,8 +79,25 @@ sims:
 
 headline:
   sims: [FLAMINGO_L1_m9, FLAMINGO_fgas-8sigma, FLAMINGO_Jet_fgas-4sigma]   # name prefixes
-  variants: [lensfit, mask_lensfit]
-  require_calibrated: true     # rows whose lensing fit is not calibrated are left out of the headline (listed)
+  variants: all                # every variant present in the summary (or a list of short names)
+  require_calibrated: false    # every row kept, with its flags calibrated and lensing_consistent
+  figure_variants: [lensfit, mask_lensfit]   # the per-filter ratio figure (ii)
+  # the compact headline_variants table: one route per block
+  compact_routes: ['y:nilc-fid', 'y:nilc-cib_b1.6_T24.0', 'L1six', 'tau']
+  compact_convention: catalogue_mean          # tau's convention in the compact table (the full sample has only it)
+  compact_selection: full
+# The lensing verdicts: lensing_consistent (decision S61: calibrated, within Delta chi2 = 1 of the best lensing fit of
+# every family the variant is in, and a simulated tau sum within the data's 1 sigma) is the 'consistent' column of the
+# existing comparison's rows.csv (map nilc-fid, the variant's tail pair); the HOD variants have none there: their fitted
+# offset, PTE and calibrated flag come from SimulationStacker's hod_fit records, the unfitted ones' lensing chi2 from the
+# summary's hod_check table.
+lensing:
+  rows_map: nilc-fid
+  hod_fit: '{tsz_root}/sims/hole/hod_fit/{sample}/{sim}.json'
+beam_caveat: >-
+  three-band maps at an effective 1.88 arcmin against 1.6-arcmin simulations: the central-hole v2 filter's response to
+  compact structure depends on the beam (point-source leak 0.040 at 1.6 against 0.095 at 1.88 arcmin for the 1.96-arcmin
+  hole, R0 = 2.875 arcmin), so this hole-filter ratio carries a beam mismatch that the y-map routes do not
 
 mass_tail:
   rows: '{tsz_root}/mass_tail/summary/rows.csv'

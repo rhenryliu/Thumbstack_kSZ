@@ -216,7 +216,10 @@ def make_cfg(root):
         'sims': {'summary_dir': os.path.join(root, 'sims_summary'), 'sample_target': {SAMPLE: 'T1'},
                  'tail_stacks': os.path.join(root, 'tail', '{target}', '{sim}.npz'),
                  'tail_pairs': {'paper': ['base', 'paper'], 'lensfit': ['base', 'lensfit']}, 'tail_rtol': 1e-5},
-        'headline': {'sims': ['SIMA'], 'variants': ['lensfit'], 'require_calibrated': True},
+        'headline': {'sims': ['SIMA'], 'variants': ['lensfit'], 'require_calibrated': True,
+                     'figure_variants': ['lensfit'], 'compact_routes': ['y:ya', 'tau'],
+                     'compact_convention': 'catalogue_mean', 'compact_selection': 'full'},
+        'beam_caveat': 'BEAM',
         'mass_tail': {'rows': os.path.join(root, 'rows.csv'), 'fit': 'lensfit', 'rtol': 1e-3},
         'checks': {'pilot': {}},
         'point_source': {'fwhm_arcmin': [3.0], 'map_res_arcmin': 0.5, 'n_sub': 2, 'decs_deg': [0.0], 'ra_deg': 10.0,
@@ -466,7 +469,7 @@ def test_run_ratios_headline_and_checks(world, tmp_path):
         sts = [c['status'] for c in res['checks'] if c['check'] == name]
         assert sts and all(x == 'pass' for x in sts), (name, sts)
     cov = next(c for c in res['checks'] if c['check'] == 'mass_tail' and c['item'].startswith('coverage'))
-    assert cov['value'] == cov['reference'] == 1
+    assert cov['value'] == cov['reference'] == 2      # y and tau of one rows.csv row
     # a data-over-simulation row by hand
     r = next(x for x in res['ratios']['rows'] if x['filter'] == 'DSigma_lensing' and x['route'] == 'y:ya'
              and x['variant'] == 'lensfit' and x['selection'] == 'full')
@@ -778,3 +781,76 @@ def test_paired_bootstrap_matters_for_differences():
     assert paired['diff_h_err_sim'] < 0.3 * unpaired['diff_h_err_sim']
     assert paired['diff_h_err_sim'] == pytest.approx(np.std(0.6 / Sfb - 1.0 / S2b, ddof=1))
     assert np.isnan(paired['diff_h_err_data'])
+
+
+##################################################################################
+# second review: MISSING versus FAIL, lensing flags, compact tables, beam flags
+
+def test_mass_tail_missing_data_input_is_missing_not_fail(world):
+    cfg = world['cfg']
+    sims = {'T1': H.load_sim_summary(cfg, 'T1', world['sdir'], [])}
+    dt = H.data_tables(cfg, [SAMPLE], [], None)
+    rt = H.ratio_tables(cfg, [SAMPLE], dt, sims, {}, [])
+    rt['rows'] = [r for r in rt['rows'] if r['route'] != 'tau']     # as if the kSZ outputs were absent ...
+    dt2 = dict(dt, K={})                                            # ... and so the data input is missing
+    miss = []
+    out = H.check_mass_tail(cfg, rt, True, sims, [SAMPLE], dt2, miss)
+    assert not [c for c in out if c['status'] == 'FAIL']
+    cov = out[0]
+    assert cov['status'] == 'pass' and cov['value'] == 1 and cov['reference'] == 2 and '1 MISSING' in cov['note']
+    assert any('MISSING, not FAIL' in m and 'kSZ' in m for m in miss)
+    # without a missing data input to explain it, the same gap is a FAIL
+    out = H.check_mass_tail(cfg, rt, True, sims, [SAMPLE], dt, [])
+    assert any(c['status'] == 'FAIL' for c in out)
+
+
+def test_lensing_flags(world, tmp_path):
+    cfg = H.copy.deepcopy(world['cfg'])
+    p = str(tmp_path / 'rows.csv')
+    with open(p, 'w') as f:
+        w = csv.writer(f)
+        w.writerow(['sample', 'map', 'sim', 'variant', 'fit', 'y_ratio', 'tau_ratio', 'consistent'])
+        w.writerow([SAMPLE, 'nilc-fid', 'SIMA_1', 'base', 'lensfit', '0.4', '0.9', '1'])
+        w.writerow([SAMPLE, 'nilc-fid', 'SIMA_1', 'base', 'paper', '0.2', '0.5', '0'])
+    cfg['mass_tail']['rows'] = p
+    hp = tmp_path / 'hod' / SAMPLE / 'SIMA_1.json'
+    os.makedirs(hp.parent)
+    with open(hp, 'w') as f:
+        json.dump({'fits': {'hod_fit': {'delta_used': -0.39, 'pte': 0.45, 'calibrated': True}}}, f)
+    cfg['lensing'] = {'rows_map': 'nilc-fid', 'hod_fit': str(tmp_path / 'hod' / '{sample}' / '{sim}.json')}
+    fl = H.LensingFlags(cfg, world['sdir'])
+    assert fl.get(SAMPLE, 'T1', 'SIMA_1', 'lensfit')['lensing_consistent'] is True
+    assert fl.get(SAMPLE, 'T1', 'SIMA_1', 'paper')['lensing_consistent'] is False
+    h = fl.get(SAMPLE, 'T1', 'SIMA_1', 'hod_fit')
+    assert h['lensing_consistent'] == '' and h['hod_offset_dex'] == -0.39 and h['hod_lensing_pte'] == 0.45
+    assert h['hod_calibrated'] is True
+
+
+def test_headline_variants_vs_sims_and_beam_flags(world):
+    cfg = H.copy.deepcopy(world['cfg'])
+    cfg['headline']['variants'] = 'all'
+    cfg['headline']['require_calibrated'] = False
+    dt = H.data_tables(cfg, [SAMPLE], [], None)
+    J = H.load_joint(cfg, SAMPLE, [], [])
+    ret = H.retained_tables(cfg, [SAMPLE], dt, {SAMPLE: J}, [])
+    st = H.sim_tables(cfg, [SAMPLE], world['sdir'], [])
+    rt = H.ratio_tables(cfg, [SAMPLE], dt, st['sims'], {SAMPLE: J}, [], H.LensingFlags(cfg, world['sdir']))
+    assert {h['variant'] for h in rt['headline']} == {'paper', 'lensfit'}       # all variants, with their flags
+    comp = H.headline_variants_table(cfg, rt['headline'])
+    assert len(comp) == 2 and all('y:ya hole1.96' in r and 'tau v2 err' in r for r in comp)
+    h = next(x for x in rt['headline'] if x['variant'] == 'lensfit' and x['route'] == 'y:ya' and x['selection'] == 'full')
+    r = next(x for x in comp if x['variant'] == 'lensfit')
+    assert r['y:ya hole1.96'] == h['ratio_hole1.96']
+    vs = H.retained_vs_sims_table(cfg, ret, st)
+    d = next(x for x in ret['rows'] if x['route'] == 'y:ya' and x['selection'] == 'full'
+             and x['filter'] == 'DSigma_lensing_hole1.96')
+    v = next(x for x in vs if x['route'] == 'y:ya' and x['selection'] == 'full' and x['filter'] == d['filter']
+             and x['variant'] == 'lensfit')
+    s_ = next(x for x in st['rows'] if x['variant'] == 'lensfit' and x['group'] == 'full' and x['filter'] == d['filter'])
+    assert v['diff_sigma'] == pytest.approx((d['fraction'] - s_['y_fraction'])
+                                            / np.hypot(d['fraction_err_joint'], s_['y_fraction_err']))
+    assert not any(x['route'].startswith('T:') for x in vs)
+    # beam flags: hole-filter L1* rows only
+    assert H.beam_flag(cfg, 'DSigma_lensing_hole1.96', 'L1six') == 'BEAM'
+    assert H.beam_flag(cfg, 'DSigma_lensing', 'L1six') == ''
+    assert H.beam_flag(cfg, 'DSigma_lensing_hole1.96', 'y:ya') == ''

@@ -956,7 +956,8 @@ def data_tables(cfg: Dict, samples: Sequence[str], missing: List[str], ctx: Opti
                     val, err = float(w @ st['x']), float(np.sqrt(w @ st['C'] @ w))
                     row = {'sample': s, 'selection': sel_label(sel), 'filter': filt['name'], 'label': filt['label'],
                            'route': name, 'unit': r['unit'], 'r_hole_arcmin': st['r_hole'], 'n_valid_bins': st['n'],
-                           'sum_outer': val, 'err_jk': err, 'snr': val / err if err > 0 else np.nan}
+                           'sum_outer': val, 'err_jk': err, 'snr': val / err if err > 0 else np.nan,
+                           'beam_flag': beam_flag(cfg, filt['name'], name)}
                     if r['fit'] is not None:
                         f = r['fit']
                         o = f['outer_in_fit']
@@ -1128,7 +1129,7 @@ def retained_row(cfg: Dict, s: str, sl: str, h: str, rname: str, conv: str, dv: 
            'fraction_err_if_independent': float(np.sqrt(vA / B**2 + F**2 * vB / B**2)),
            'inner_v2_minus_hole': B - A, 'inner_err_joint': np.nan,
            'inner_err_if_independent': float(np.sqrt(vA + vB)), 'n_patch_joint': None, 'joint_source': '',
-           'check_sum_joint_vs_stack': np.nan}
+           'check_sum_joint_vs_stack': np.nan, 'beam_flag': beam_flag(cfg, h, rname)}
     Wv = Wh = None
     if jc is not None:
         Wv, Wh = jc['wmat'](v2, dv), jc['wmat'](h, dh)
@@ -1245,7 +1246,71 @@ def sim_tables(cfg: Dict, samples: Sequence[str], sdir: str, missing: List[str])
     return {'sims': sims, 'rows': rows, 'bins': bins}
 
 
-def ratio_tables(cfg: Dict, samples: Sequence[str], dt: Dict, sims: Dict, joints: Dict, missing: List[str]) -> Dict:
+def beam_flag(cfg: Dict, filt: Optional[str], route: str) -> str:
+    """The beam caveat (config beam_caveat) on a three-band (L1*) route of a central-hole v2 filter (filt None: a row
+    holding every filter, flagged for any L1* route)."""
+    if not str(route).startswith('L1') or (filt is not None and not TS.is_hole_filter(filt)):
+        return ''
+    return str(cfg.get('beam_caveat', '')).strip()
+
+
+def parse_flag(v) -> object:
+    """'1'/'True' -> True, '0'/'False' -> False, anything else -> ''."""
+    v = str(v).strip()
+    return True if v in ('1', 'True', 'true') else (False if v in ('0', 'False', 'false') else '')
+
+
+class LensingFlags:
+    """The lensing verdict of a (sample, simulation, variant): lensing_consistent from the existing comparison's
+    rows.csv ('consistent', decision S61; map lensing.rows_map, the variant's tail pair), empty for variants without a
+    tail pair; for HOD variants the fitted offset, its PTE and calibrated flag from the hod_fit records, and for the
+    unfitted HOD variants the lensing chi2 of the summary's hod_check table."""
+
+    def __init__(self, cfg: Dict, sdir: str):
+        self.cfg, self.sdir = cfg, sdir
+        self.rows, self.hod, self.check = {}, {}, {}
+        p = fmt(cfg['mass_tail']['rows'], tsz_root=tsz_root(cfg))
+        if os.path.isfile(p):
+            for r in read_csv(p):
+                self.rows[(r['sample'], r['map'], r['sim'], r['variant'], r['fit'])] = r
+
+    def _hod_fit(self, s: str, lab: str) -> Dict:
+        if (s, lab) not in self.hod:
+            p = fmt((self.cfg.get('lensing') or {}).get('hod_fit', ''), tsz_root=tsz_root(self.cfg), sample=s, sim=lab)
+            d = {}
+            if p and os.path.isfile(p):
+                with open(p) as f:
+                    d = json.load(f).get('fits', {})
+            self.hod[(s, lab)] = d
+        return self.hod[(s, lab)]
+
+    def _hod_check(self, t: str) -> Dict:
+        if t not in self.check:
+            p = os.path.join(self.sdir, f'summary_{t}_hod_check.csv')
+            self.check[t] = {(r['sample'], r['sim'], r['variant']): r for r in read_csv(p)} if os.path.isfile(p) else {}
+        return self.check[t]
+
+    def get(self, s: str, t: str, lab: str, short: str) -> Dict:
+        out = {'lensing_consistent': '', 'hod_offset_dex': '', 'hod_lensing_pte': '', 'hod_calibrated': '',
+               'hod_chi2_lensing': ''}
+        pair = self.cfg['sims']['tail_pairs'].get(short)
+        if pair:
+            r = self.rows.get((s, (self.cfg.get('lensing') or {}).get('rows_map', 'nilc-fid'), lab, pair[0], pair[1]))
+            if r is not None:
+                out['lensing_consistent'] = parse_flag(r.get('consistent', ''))
+        elif short.startswith('hod'):
+            fr = self._hod_fit(s, lab).get(short)
+            if fr:
+                out.update(hod_offset_dex=fr.get('delta_used', fr.get('delta_best')), hod_lensing_pte=fr.get('pte'),
+                           hod_calibrated=fr.get('calibrated'))
+            hc = self._hod_check(t).get((s, lab, short))
+            if hc:
+                out['hod_chi2_lensing'] = hc.get('chi2_lensing', '')
+        return out
+
+
+def ratio_tables(cfg: Dict, samples: Sequence[str], dt: Dict, sims: Dict, joints: Dict, missing: List[str],
+                 flags: Optional['LensingFlags'] = None) -> Dict:
     """Item 4: data over simulation per sample, selection, filter, route and variant (sums and per bin), and the
     headline: the three filters side by side, the differences of the ratios (central-hole v2 filter minus v2 filter)
     and data over simulation of the inner part (v2 filter minus central-hole v2 filter)."""
@@ -1274,6 +1339,7 @@ def ratio_tables(cfg: Dict, samples: Sequence[str], dt: Dict, sims: Dict, joints
                 for v, short in sample_variants(sim, s, sot):
                     iv = sim['variants'].index(v)
                     cal = calibrated_flag(sim, lab, v)
+                    lf = flags.get(s, t, lab, short) if flags is not None else {'lensing_consistent': ''}
                     for (rname, conv), per in dq.items():
                         res = {}
                         for f, d in per.items():
@@ -1292,7 +1358,8 @@ def ratio_tables(cfg: Dict, samples: Sequence[str], dt: Dict, sims: Dict, joints
                                    'sim': lab, 'variant': short, 'variant_full': v, 'calibrated': cal,
                                    'data_sum': Dv, 'data_err': float(np.sqrt(varD)), 'sim_sum': ss['S'],
                                    'sim_err': std_finite(ss['Sb']), 'ratio': rr['value'], 'err_data': rr['err_data'],
-                                   'err_sim': rr['err_sim'], 'err': rr['err'], 'n_halo': ss['n']}
+                                   'err_sim': rr['err_sim'], 'err': rr['err'], 'n_halo': ss['n'], **lf,
+                                   'beam_flag': beam_flag(cfg, f, rname)}
                             if d['q'] == 'tau':
                                 eb = float(np.sqrt(w @ d['C_boot'] @ w)) / abs(ss['S'])
                                 row.update(err_data_boot=eb, err_with_data_boot=float(np.hypot(eb, rr['err_sim'])))
@@ -1310,15 +1377,17 @@ def ratio_tables(cfg: Dict, samples: Sequence[str], dt: Dict, sims: Dict, joints
                                               'err_sim': pa_['err_sim'][b],
                                               'err': float(np.hypot(pa_['err_data'][b], pa_['err_sim'][b]))})
                         # headline
-                        if not (any(lab.startswith(p + '_') for p in hc['sims']) and short in hc['variants']):
+                        hv = hc.get('variants', 'all')
+                        if not (any(lab.startswith(p + '_') for p in hc['sims']) and
+                                (hv in (None, 'all') or short in hv)):
                             continue
                         if v2 not in res:
                             continue
-                        if hc.get('require_calibrated', True) and cal != 'True':
+                        if hc.get('require_calibrated', False) and cal != 'True':
                             left_out.append(f"{s} {sl} {lab} {short}: calibrated = {cal!r}, left out of the headline")
                             continue
                         h = {'sample': s, 'selection': sl, 'route': rname, 'convention': conv, 'sim': lab,
-                             'variant': short, 'calibrated': cal}
+                             'variant': short, 'calibrated': cal, **lf, 'beam_flag': beam_flag(cfg, None, rname)}
                         jc = joint_context(cfg, s, sl, rname, conv, dt, joints)
                         for f in names:
                             tag = 'v2' if f == v2 else f.replace('DSigma_lensing_', '')
@@ -1333,6 +1402,68 @@ def ratio_tables(cfg: Dict, samples: Sequence[str], dt: Dict, sims: Dict, joints
                         head.append(h)
     missing += sorted(set(left_out))
     return {'rows': rows, 'bins': brows, 'headline': head}
+
+
+def headline_variants_table(cfg: Dict, head: List[Dict]) -> List[Dict]:
+    """The compact per-sample table: rows = (sample, simulation, variant), columns = data over simulation of the three
+    filters (with errors) for one route per block (headline.compact_routes; tau in headline.compact_convention), the
+    headline selection (headline.compact_selection) only."""
+    hc = cfg['headline']
+    routes_ = hc.get('compact_routes', ['y:nilc-fid', 'tau'])
+    conv_t = hc.get('compact_convention', 'catalogue_mean')
+    sel = hc.get('compact_selection', FULL)
+    tags = ['v2'] + [f['name'].replace('DSigma_lensing_', '') for f in cfg['filters'][1:]]
+    out = {}
+    for h in head:
+        if h['selection'] != sel or h['route'] not in routes_ or (h['route'] == 'tau' and h['convention'] != conv_t):
+            continue
+        k = (h['sample'], h['sim'], h['variant'])
+        row = out.setdefault(k, {'sample': k[0], 'sim': k[1], 'variant': k[2], 'calibrated': h['calibrated'],
+                                 'lensing_consistent': h.get('lensing_consistent', ''),
+                                 'hod_offset_dex': h.get('hod_offset_dex', ''),
+                                 'hod_lensing_pte': h.get('hod_lensing_pte', '')})
+        for tg in tags:
+            row[f"{h['route']} {tg}"] = h.get(f'ratio_{tg}')
+            row[f"{h['route']} {tg} err"] = h.get(f'err_{tg}')
+    rows = list(out.values())
+    for r in rows:   # every column in every row (the blocks of absent routes left empty)
+        for rt_ in routes_:
+            for tg in tags:
+                r.setdefault(f"{rt_} {tg}", None)
+                r.setdefault(f"{rt_} {tg} err", None)
+    return rows
+
+
+def retained_vs_sims_table(cfg: Dict, ret: Dict, st: Dict, flags: Optional['LensingFlags'] = None) -> List[Dict]:
+    """retained_data_vs_sims: per sample, selection, route and central-hole v2 filter, the data's fraction (its sum over
+    the v2 filter's) with the joint-jackknife error next to each simulated variant's fraction with its bootstrap error,
+    and the difference in sigma (the two errors in quadrature). y routes are compared with the simulated y, tau with
+    the simulated tau; the single bands have no simulated counterpart."""
+    out = []
+    for d in ret['rows']:
+        q = 'tau' if d['route'] == 'tau' else ('y' if d['route'].startswith(('y:', 'L1')) else None)
+        t = cfg['sims']['sample_target'].get(d['sample'])
+        sim = st['sims'].get(t)
+        if q is None or sim is None:
+            continue
+        own = {v: sh for v, sh in sample_variants(sim, d['sample'], target_samples(cfg, t))}
+        for r in st['rows']:
+            if r['target'] != t or r['group'] != d['selection'] or r['filter'] != d['filter'] or r['variant'] not in own:
+                continue
+            fs, es = r.get(f'{q}_fraction'), r.get(f'{q}_fraction_err')
+            if fs is None:
+                continue
+            ed = d['fraction_err_joint']
+            with np.errstate(invalid='ignore', divide='ignore'):
+                nsig = (d['fraction'] - fs) / np.hypot(ed, es)
+            lf = flags.get(d['sample'], t, r['sim'], own[r['variant']]) if flags is not None else {}
+            out.append({'sample': d['sample'], 'selection': d['selection'], 'filter': d['filter'], 'route': d['route'],
+                        'convention': d['convention'], 'data_fraction': d['fraction'], 'data_fraction_err_joint': ed,
+                        'data_low_snr_flag': d['low_snr_flag'], 'sim': r['sim'], 'variant': own[r['variant']],
+                        'calibrated': r['calibrated'], 'lensing_consistent': lf.get('lensing_consistent', ''),
+                        'sim_fraction': fs, 'sim_fraction_err': es, 'diff_sigma': float(nsig),
+                        'beam_flag': d.get('beam_flag', '')})
+    return out
 
 
 def headline_terms(tag: str, rv: Tuple, rh: Tuple, v2: str, f: str, jc: Optional[Dict]) -> Dict:
@@ -1501,13 +1632,15 @@ def check_sim_vs_tail(cfg: Dict, sims: Dict) -> List[Dict]:
 
 
 def check_mass_tail(cfg: Dict, ratios: Dict, production: bool, sims: Optional[Dict] = None,
-                    samples: Optional[Sequence[str]] = None) -> List[Dict]:
+                    samples: Optional[Sequence[str]] = None, dt: Optional[Dict] = None,
+                    missing: Optional[List[str]] = None) -> List[Dict]:
     """The v2-filter data-over-simulation y and tau ratios (full sample) against mass_tail/summary/rows.csv.
 
-    Expected rows: those of rows.csv for the samples run, the y maps, the simulations loaded and the summary variants
-    with a tail counterpart (sims.tail_pairs). On a production summary, every expected row must be matched by a ratio
-    of ours (and agree to mass_tail.rtol); zero matched, or fewer matched than expected, is a FAIL (a coverage row
-    reports matched of expected)."""
+    Expected comparisons: y and tau of each rows.csv row of the samples run, the y maps, the simulations loaded and
+    the summary variants with a tail counterpart (sims.tail_pairs). A comparison whose counterpart cannot be formed
+    because a DATA input is missing (the v2-filter tSZ stack or the kSZ output of the sample) is MISSING: listed in
+    missing (with the reason) and counted in the coverage row, not a FAIL. FAIL: a value mismatch beyond
+    mass_tail.rtol, a comparison missing without a missing data input, or zero matched on a production summary."""
     p = fmt(cfg['mass_tail']['rows'], tsz_root=tsz_root(cfg))
     if not production:
         msg = ("SKIPPED: no production simulation summary (its index.json is missing, or the folder is a smoke/override "
@@ -1523,10 +1656,20 @@ def check_mass_tail(cfg: Dict, ratios: Dict, production: bool, sims: Optional[Di
     rtol = float(cfg['mass_tail']['rtol'])
     samples = list(samples or cfg['samples'])
     sims = sims or {}
+    missing = [] if missing is None else missing
     by = {}
     for r in ratios['rows']:
         if r['filter'] == v2 and r['selection'] == FULL:
             by[(r['sample'], r['route'], r['convention'], r['sim'], r['variant'])] = r
+
+    def data_reason(s: str, q: str) -> str:
+        if dt is None:
+            return ''
+        if q == 'y' and (s, FULL, v2) not in dt['D']:
+            return f"{s}: no v2-filter tSZ stack (full sample)"
+        if q == 'tau' and (s, v2) not in dt['K']:
+            return f"{s}: no kSZ output of the v2 filter (tsz_hole_ksz.py)"
+        return ''
     expected = []
     for rr in read_csv(p):
         s, m, lab = rr['sample'], rr['map'], rr['sim']
@@ -1538,27 +1681,31 @@ def check_mass_tail(cfg: Dict, ratios: Dict, production: bool, sims: Optional[Di
         names = {sh for _, sh in sample_variants(sim, s, target_samples(cfg, t))}
         if lab in sim['sims'] and short in names:
             expected.append((s, m, lab, short, rr))
-    out, n_match = [], 0
+    out, n_match, n_miss, n_exp = [], 0, {}, 0
     for s, m, lab, short, rr in expected:
-        r = by.get((s, f'y:{m}', '', lab, short))
-        if r is None:
-            out.append(check_row('mass_tail', s, f"y:{m} {lab} {short}", None, rr['y_ratio'], rtol, False,
-                                 'no ratio of ours for this row'))
-            continue
-        n_match += 1
-        rt = by.get((s, 'tau', 'catalogue_mean', lab, short))
-        for q, mine, refv in (('y', r['ratio'], float(rr['y_ratio'])),
-                              ('tau', None if rt is None else rt['ratio'], float(rr['tau_ratio']))):
-            if mine is None:
-                out.append(check_row('mass_tail', s, f"y:{m} {lab} {short} {q}", None, refv, rtol, False,
-                                     'no tau ratio of ours'))
+        for q, key, refv in (('y', (s, f'y:{m}', '', lab, short), rr['y_ratio']),
+                             ('tau', (s, 'tau', 'catalogue_mean', lab, short), rr['tau_ratio'])):
+            n_exp += 1
+            r = by.get(key)
+            if r is None:
+                why = data_reason(s, q)
+                if why:
+                    n_miss[why] = n_miss.get(why, 0) + 1
+                else:
+                    out.append(check_row('mass_tail', s, f"y:{m} {lab} {short} {q}", None, refv, rtol, False,
+                                         'no ratio of ours, and no missing data input explains it'))
                 continue
-            out.append(check_row('mass_tail', s, f"y:{m} {lab} {short} {q}", mine, refv, rtol,
-                                 abs(mine / refv - 1) <= rtol))
-    out.insert(0, check_row('mass_tail', '', 'coverage: matched of expected rows', n_match, len(expected), None,
-                            n_match > 0 and n_match == len(expected),
-                            'expected: rows.csv rows of the samples run, the y maps, the loaded simulations and the '
-                            'variants with a tail counterpart'))
+            n_match += 1
+            out.append(check_row('mass_tail', s, f"y:{m} {lab} {short} {q}", r['ratio'], float(refv), rtol,
+                                 abs(r['ratio'] / float(refv) - 1) <= rtol))
+    for why, k in n_miss.items():
+        missing.append(f"mass_tail reproduction: {k} comparisons not formable ({why}); MISSING, not FAIL")
+    n_m = sum(n_miss.values())
+    out.insert(0, check_row('mass_tail', '', 'coverage: matched of expected comparisons (y and tau)', n_match, n_exp,
+                            None, n_match > 0 and n_match + n_m == n_exp and not any(c['status'] == 'FAIL' and
+                                                                                   'no ratio' in c['note'] for c in out),
+                            f"{n_match} matched, {n_m} MISSING for a missing data input (missing.md), "
+                            f"{n_exp - n_match - n_m} unexplained"))
     return out
 
 
@@ -1723,13 +1870,13 @@ def make_figures(cfg: Dict, samples: Sequence[str], dt: Dict, rt: Dict, ret: Dic
             plt.close(fig)
         # (ii) data over simulation per filter
         rows = [r for r in rt['rows'] if r['sample'] == s and r['selection'] == FULL
-                and r['variant'] in cfg['headline']['variants']
+                and r['variant'] in cfg['headline']['figure_variants']
                 and any(r['sim'].startswith(p + '_') for p in cfg['headline']['sims'])]
         if rows:
             rts = [f'y:{t}' for t in cfg['data']['ymaps']] + ['L1free', 'L1free_outer6', 'L1six', 'tau']
-            fig, axes = plt.subplots(1, len(cfg['headline']['variants']), figsize=(7 * len(cfg['headline']['variants']), 4.5),
-                                     squeeze=False)
-            for ax, v in zip(axes[0], cfg['headline']['variants']):
+            fv = cfg['headline']['figure_variants']
+            fig, axes = plt.subplots(1, len(fv), figsize=(7 * len(fv), 4.5), squeeze=False)
+            for ax, v in zip(axes[0], fv):
                 for js, p in enumerate(cfg['headline']['sims']):
                     for jf, f in enumerate(names):
                         xs, ys, es = [], [], []
@@ -1767,7 +1914,7 @@ def make_figures(cfg: Dict, samples: Sequence[str], dt: Dict, rt: Dict, ret: Dic
                         ax.errorbar(np.array([r['R0_arcmin'] for r in rr]) + 0.05 * jf, [r['fraction'] for r in rr],
                                     yerr=[r['fraction_err_joint'] for r in rr], color='k', marker='os'[jf], ms=5,
                                     capsize=2, ls='none', label=f"data, {f}")
-                    v0 = cfg['headline']['variants'][0]
+                    v0 = cfg['headline']['figure_variants'][0]
                     for js, p in enumerate(cfg['headline']['sims']):
                         sb = [r for r in st['bins'] if r['target'] == t and r['sim'].startswith(p + '_')
                               and r['variant'] in (v0, f'{v0}_{s}') and r['group'] == FULL
@@ -1784,7 +1931,55 @@ def make_figures(cfg: Dict, samples: Sequence[str], dt: Dict, rt: Dict, ret: Dic
             fig.tight_layout()
             written += save_figure(fig, os.path.join(root, 'figures', f'{pre}retained_{s}'), root, copy_dir)
             plt.close(fig)
+        written += variant_figure(cfg, s, rt, root, copy_dir, pre)
     return written
+
+def variant_figure(cfg: Dict, s: str, rt: Dict, root: str, copy_dir: Optional[str], pre: str) -> List[str]:
+    """(iv) Data over simulation against sample variant: rows = routes (headline.compact_routes), columns = the three
+    filters; colours = the headline simulations; filled = lensing-consistent (S61), open = not, or no verdict."""
+    from matplotlib.lines import Line2D
+    hc = cfg['headline']
+    routes_ = hc.get('compact_routes', ['y:nilc-fid', 'tau'])
+    conv_t = hc.get('compact_convention', 'catalogue_mean')
+    names = filter_names(cfg)
+    rows = [r for r in rt['rows'] if r['sample'] == s and r['selection'] == FULL
+            and any(r['sim'].startswith(p + '_') for p in hc['sims'])
+            and (r['route'] != 'tau' or r['convention'] == conv_t)]
+    if not rows:
+        return []
+    vs = list(dict.fromkeys(r['variant'] for r in rows))
+    fig, axes = plt.subplots(len(routes_), len(names), figsize=(6 * len(names), 3.2 * len(routes_)), squeeze=False,
+                             sharex=True)
+    for ir, rn in enumerate(routes_):
+        for jf, f in enumerate(names):
+            ax = axes[ir][jf]
+            for js, p in enumerate(hc['sims']):
+                for r in rows:
+                    if r['route'] != rn or r['filter'] != f or not r['sim'].startswith(p + '_'):
+                        continue
+                    x = vs.index(r['variant']) + 0.15 * (js - 1)
+                    ax.errorbar([x], [r['ratio']], yerr=[r['err']], color=f'C{js}', marker='o', ms=4, capsize=2,
+                                mfc=f'C{js}' if r.get('lensing_consistent') is True else 'none', lw=1)
+            ax.axhline(1, color='k', lw=0.5)
+            ax.set_title(f"{rn}, {f}", fontsize=8)
+            if jf == 0:
+                ax.set_ylabel('data / simulation')
+    for ax in axes[-1]:
+        ax.set_xticks(range(len(vs)))
+        ax.set_xticklabels(vs, rotation=60, fontsize=7, ha='right')
+    handles = [Line2D([], [], color=f'C{j}', marker='o', ls='none', label=p) for j, p in enumerate(hc['sims'])]
+    handles += [Line2D([], [], color='0.4', marker='o', ls='none', label='lensing-consistent (S61)'),
+                Line2D([], [], color='0.4', marker='o', mfc='none', ls='none', label='not consistent, or no verdict')]
+    axes[0][0].legend(handles=handles, fontsize=6)
+    fig.suptitle(f"{s}: data over simulation by sample variant, full sample, sums over R0 >= {cfg['data']['r_min']}'; "
+                 "the v2 filter (DSigma_lensing) and the central-hole v2 filter (DSigma_lensing_hole1.96, "
+                 "DSigma_lensing_hole2.59); the L1six hole-filter panels carry a beam mismatch (1.88' maps, 1.6' "
+                 "simulations); provisional", fontsize=9)
+    fig.tight_layout()
+    out = save_figure(fig, os.path.join(root, 'figures', f'{pre}variants_{s}'), root, copy_dir)
+    plt.close(fig)
+    return out
+
 
 
 ##################################################################################
@@ -1835,6 +2030,20 @@ simulated samples are calibrated on lensing v2.1 (the lensing keeps the v2 filte
   v2 filter; and data over simulation of the inner part (v2 filter minus central-hole v2 filter); data errors from
   the joint jackknife, simulation errors from the shared (paired) bootstrap. The calibrated flag is carried from the
   simulation summary; the headline keeps calibrated rows only.
+- BEAM CAVEAT: the y maps and the simulations are at 1.6', the three-band route's maps (the night tapered trio) at
+  an effective 1.88'. For the central-hole v2 filter the response to compact structure depends on the beam
+  (point-source leak past the 1.96' hole 0.040 at 1.6' against 0.095 at 1.88', R0 = 2.875'; point_source table), so
+  the three-band (`L1*`) hole-filter ratios against the 1.6' simulations carry a beam mismatch that the y-map routes
+  do not: those rows carry `beam_flag`.
+- Lensing verdicts: `calibrated` from the simulation summary; `lensing_consistent` (decision S61: calibrated, within
+  Delta chi2 = 1 of the best lensing fit of every family the variant is in, and a simulated tau sum within the
+  data's 1 sigma) is the `consistent` column of `$TSZ/mass_tail/summary/rows.csv` (map nilc-fid, the variant's tail
+  pair); empty for the HOD variants, which carry the fitted offset (`hod_offset_dex`), its PTE and calibrated flag
+  from `$TSZ/sims/hole/hod_fit/{{sample}}/{{sim}}.json`, or the lensing chi2 of the hod_check table if unfitted.
+- Headline: every variant (headline.variants: all) with both flags; headline_variants is its compact form;
+  retained_data_vs_sims sets the data's fraction against each variant's.
+- Mass-tail reproduction: a comparison that cannot be formed because a data input is missing (a sample's kSZ
+  output or tSZ stack) is MISSING (missing.md, counted in the coverage row), not FAIL.
 - Point source: `*_exact_broadened_square_pix` broadens the beam by the tent of a square 0.5' pixel (variance
   0.5^2 / 6 per axis); at dec -30 the CAR RA pixel is 0.5' cos(dec) wide on the sky, which this column ignores.
 - Checks: pass / FAIL (enforced), SKIPPED (input absent), REPORTED (shown, not enforced: the point-source agreement).
@@ -1842,7 +2051,8 @@ simulated samples are calibrated on lensing v2.1 (the lensing keeps the v2 filte
 
 ## Tables
 data_sums, data_profiles, data_fits, data_tau, retained_data, retained_data_bins, sims, sims_bins, ratio_sums,
-ratio_bins, headline, point_source, point_source_agreement, checks (csv + md); joint_cov.npz (joint covariances:
+ratio_bins, headline, headline_variants, retained_data_vs_sims, point_source, point_source_agreement, checks
+(csv + md); figures/hole_compare_{{profiles,ratio,retained,variants}}_{{sample}}; joint_cov.npz (joint covariances:
 `tsz|sample|selection` over [filter][map][valid bin] in the joint file's map order {maps}; `ksz_uK2|sample|selection|
 convention` over [filter][valid bin]); missing.md; run.json.
 
@@ -1892,6 +2102,8 @@ def write_outputs(cfg, dt, ret, st, rt, ps, agree, checks, missing, inputs, sdir
             ('headline', rt['headline'], 'Data over simulation for the v2 filter (DSigma_lensing) and the central-hole v2 filter (DSigma_lensing_hole) at 1.96 and 2.59 arcmin side by side; diff_*: the difference of the ratios (central-hole v2 filter minus v2 filter); inner_*: data over simulation of the inner part (v2 filter minus central-hole v2 filter); data errors from the joint jackknife, simulation errors from the paired bootstrap.'),
             ('point_source', ps, 'Central point-source response x pi R0^2 through ThumbStack\'s stamp path, and exact.'),
             ('point_source_agreement', agree, 'Data-side stamp path against the simulation side\'s reported ratios.'),
+            ('headline_variants', rt['headline_variants'], 'Compact headline: data over simulation per sample variant for the v2 filter (DSigma_lensing) and the central-hole v2 filter (DSigma_lensing_hole1.96, DSigma_lensing_hole2.59), one route per block, full sample; calibrated and lensing_consistent (S61, from mass_tail/summary/rows.csv; empty for HOD variants, whose fitted offset and PTE are given). L1six hole-filter columns: ' + str(cfg.get('beam_caveat', '')).strip() + '.'),
+            ('retained_data_vs_sims', ret['vs_sims'], 'The fraction, central-hole v2 filter (DSigma_lensing_hole) sum over the v2 filter (DSigma_lensing) sum: data (joint-jackknife error) against each simulated variant (shared-bootstrap error), difference in sigma. beam_flag on the L1* rows (three-band maps at 1.88 arcmin, simulations at 1.6 arcmin).'),
             ('checks', checks, 'Checks: pass / FAIL are enforced (a FAIL makes the exit code non-zero), SKIPPED: input absent, REPORTED: shown, not enforced.'))
     stamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
     for name, rows, note in tabs:
@@ -1949,10 +2161,13 @@ def run(cfg: Dict, samples: Optional[Sequence[str]] = None, sim_summary: Optiona
     sdir = sim_summary_dir(cfg, sim_summary)
     production = is_production_summary(cfg, sdir) and os.path.isfile(os.path.join(sdir, 'index.json'))
     st = sim_tables(cfg, samples, sdir, missing)
-    rt = ratio_tables(cfg, samples, dt, st['sims'], joints, missing)
+    flags = LensingFlags(cfg, sdir)
+    rt = ratio_tables(cfg, samples, dt, st['sims'], joints, missing, flags)
+    rt['headline_variants'] = headline_variants_table(cfg, rt['headline'])
+    ret['vs_sims'] = retained_vs_sims_table(cfg, ret, st, flags)
     checks = jchecks + check_pilot(cfg, dt) + (check_act_refit(cfg, dt, samples) if fits else []) + \
         check_ksz_joint(cfg, dt, samples) + check_sim_vs_tail(cfg, st['sims']) + \
-        check_mass_tail(cfg, rt, production, st['sims'], samples)
+        check_mass_tail(cfg, rt, production, st['sims'], samples, dt, missing)
     ps, agree = point_source_table(cfg) if point_source else ([], [])
     for a in agree:
         checks.append(check_row('point_source', '', f"{a['filter']} R0 {a['R0_arcmin']}", a['data_stamp_path'],
