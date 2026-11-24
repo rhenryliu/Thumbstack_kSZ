@@ -1,0 +1,106 @@
+# tsz_hole_compare.py: data against simulations with the central-hole v2 filter (`DSigma_lensing_hole`, hole at lensing
+# bin edge 2 = 1.96', primary, and 3 = 2.59', strict) next to the v2 filter (`DSigma_lensing`), on both sides; sums over
+# R0 >= 2.875' (six bins, valid for all three filters). Provisional. From desi/spec_Y3/ in rhliu_tSZ:
+#   python tsz_hole_compare.py -p configs/tsz/hole_compare.yaml --joint-jk [--samples LRG_z1] [--maps nilc-fid]  (heavy)
+#   python tsz_hole_compare.py -p configs/tsz/hole_compare.yaml [--samples ...] [--sim-summary DIR] [--no-figures]
+output:
+  out_dir: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI/hole/compare
+  figure_copy_root: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures   # + YYYY-MM/MM-DD (git-ignored)
+  figure_prefix: hole_compare_
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]
+
+# The three filters. stack_config: the tsz_stack.py config of the data stacks (relative to desi/spec_Y3/), {sample} filled
+# in; ksz_name: the folder of tsz_hole_ksz.py's outputs; sim: the filter's name in SimulationStacker's hole summary.
+filters:
+  - {name: DSigma_lensing, label: v2, sim: v2, stack_config: 'configs/tsz/stack_more_randoms_{sample}.yaml'}
+  - {name: DSigma_lensing_hole1.96, label: hole1.96, sim: hole2, stack_config: 'configs/tsz/hole_stack_{sample}_1.96.yaml'}
+  - {name: DSigma_lensing_hole2.59, label: hole2.59, sim: hole3, stack_config: 'configs/tsz/hole_stack_{sample}_2.59.yaml'}
+
+data:
+  difference: [data, random-s1+s2]
+  outlier_label: none
+  # full sample (null), the NVSS radio-clean selection, the stellar-mass thirds (data third minus the FULL sample's random
+  # stack: the 'rc' outputs, profile_b and the b block of cov_jk_joint, as tsz_ksz_ratio.load_tsz)
+  selections: [null, radio-clean_nvss_r1.0, mstar-bin0of3, mstar-bin1of3, mstar-bin2of3]
+  cov: cov_jk
+  r_min: 2.875
+  ymaps: [nilc-fid, nilc-cib_b1.6_T24.0]
+  bands:
+    f090: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+    f150: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+    f220: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+
+# The three-band fit: tsz_sed.level1_fit as tsz_planck_dust.act_refit (passband coefficients, rj, eq13, 220 GHz, codata,
+# Hartlap with the jackknife patches, beta grid 0.5-3.5 / 0.01); two versions: beta free at T_d = free_td, and (beta, T_d)
+# fixed to the sample's six-band best fit (fit_summary.csv, variant six).
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays: {f090: pa5, f150: pa5, f220: pa4}
+  passband_convention: rj
+  free_td: 20.0
+  beta_grid: {start: 0.5, stop: 3.5, step: 0.01}
+  fit_summary: '{tsz_root}/planck_dust/fit_summary.csv'
+  six_variant: six
+  act_refit: '{tsz_root}/planck_dust/act_refit_{sample}.csv'   # the v2 filter's level 1 per bin, reproduced (check)
+
+ksz:
+  file: '{tsz_root}/hole/ksz/{sample}/{filter}/ksz_hole.npz'
+  joint: '{tsz_root}/hole/ksz/{sample}/joint_filters_full.npz'
+  conventions: [catalogue_mean, subset_mean]
+
+joint_jk:
+  file: '{tsz_root}/hole/compare/joint_jk/{sample}.npz'   # fixed: also read by runs with --out-dir
+  profile_rtol: 1.0e-10        # our profiles against the stack files'
+  err_rtol: 1.0e-6             # our jackknife errors (and covariance block, relative to its largest diagonal)
+
+sims:
+  summary_dir: '{tsz_root}/sims/hole/summary'           # the production summary (hole_restack.py --summary)
+  sample_target: {LRG_z1: LRG_z1, LRG_z2: LRG_z2, LRG_z3: LRG_z34, LRG_z4: LRG_z34, BGS: BGS}
+  tail_stacks: '{tsz_root}/sims/tail/stacks/{target}/{sim}.npz'
+  # hole-summary variant (without the '_<sample>' suffix) -> (tail-stack variant, tail-stack fit without suffix), for the
+  # reproduction checks; HOD variants have no counterpart
+  tail_pairs:
+    paper: [base, paper]
+    lensfit: [base, lensfit]
+    mask_lensfit: [mask, lensfit]
+    centrals: [centrals, lensfit]
+    mask_centrals: [mask_centrals, lensfit]
+    cap2e14: [cap2e14, lensfit]
+    mask_cap2e14: [mask_cap2e14, lensfit]
+    cap1e14: [cap1e14, lensfit]
+    scatter0.2: [scatter0.2, lensfit]
+  tail_rtol: 1.0e-5            # per-halo values stored as float32
+
+headline:
+  sims: [FLAMINGO_L1_m9, FLAMINGO_fgas-8sigma, FLAMINGO_Jet_fgas-4sigma]   # name prefixes
+  variants: [lensfit, mask_lensfit]
+  require_calibrated: true     # rows whose lensing fit is not calibrated are left out of the headline (listed)
+
+mass_tail:
+  rows: '{tsz_root}/mass_tail/summary/rows.csv'
+  fit: lensfit
+  rtol: 1.0e-3
+
+checks:
+  # the v2-filter data sums of LRG bin 1 quoted by the orchestrator (pilot), to their quoted precision
+  pilot:
+    LRG_z1:
+      DSigma_lensing: {nilc-fid: ['1.447e-7', '1.04e-8'], f220: ['1.248', '0.134']}
+      DSigma_lensing_hole1.96: {nilc-fid: ['9.69e-8', '7.8e-9'], f220: ['0.356', '0.100']}
+      DSigma_lensing_hole2.59: {nilc-fid: ['5.64e-8', '5.9e-9'], f220: ['0.211', '0.082']}
+
+point_source:
+  fwhm_arcmin: [1.6, 1.88, 2.07]
+  map_res_arcmin: 0.5
+  n_sub: 10                    # n_sub x n_sub source positions on a regular sub-pixel grid (cell centres)
+  decs_deg: [0.0, -30.0]
+  ra_deg: 10.0
+  # the simulation side's stamp path (SimulationStacker check_hole_point_source.py, 'sampled' map), as reported
+  sim_reference: {R0: 2.875, fwhm: 1.6, DSigma_lensing_hole1.96: 0.0397, DSigma_lensing_hole2.59: 0.00291}
+  agree_rtol: 0.03
