@@ -66,10 +66,15 @@ and tau shapes agree), k_B T_eff = theta m_e c^2 in keV, and sqrt(chi2) against 
 same bins (Hartlap). Also the per-bin profiles, the 9-bin kSZ sqrt(chi2) of every kSZ input (bootstrap, Hartlap;
 the plan quotes 10.04 for LRG bin 1) and a JSON sidecar with the constants, inputs and their sizes and mtimes.
 A selection whose tSZ or kSZ input is missing is skipped with a note. Figures: T_eff against stellar-mass third
-per sample, and y with theta * tau overlaid; copies to output.figure_copy_dir.
+per sample, and y with theta * tau overlaid; copies to output.figure_copy_dir. theta * tau is drawn only where the fit
+of the figure range is usable (fit_usable: theta > 0 with a closed Delta chi2 = 1 interval, as tsz_summary_figures.py);
+otherwise the panel keeps y and says the temperature fit failed.
 
 Run from desi/spec_Y3/ in rhliu_tSZ (seconds, login node):
     python tsz_ksz_ratio.py -p configs/tsz/ksz_ratio_phase1.yaml
+Figures only, from the tables of an earlier run, under new names (no table written, no figure overwritten):
+    python tsz_ksz_ratio.py -p configs/tsz/ksz_ratio_more_randoms.yaml --figures-only --suffix _fitguard \
+        [--figure-copy-dir DIR]
 """
 import argparse
 import datetime
@@ -734,9 +739,34 @@ def run(cfg: Dict) -> Dict[str, List[Dict]]:
 ##################################################################################
 # Figures
 
-def figures(cfg: Dict, fits: Dict, prof_rows: List[Dict]) -> List[str]:
+def fit_usable(r: Optional[Dict]) -> Tuple[bool, str]:
+    """Whether a fit gives a usable temperature: a finite theta > 0 with a closed Delta chi2 = 1 interval.
+
+    The rule of tsz_summary_figures.py (is_T: interval_d1 == 'closed' and theta > 0, about line 217).
+
+    Returns:
+        (usable, reason): the reason is '' when usable, else a short note for the figure.
+    """
+    if r is None:
+        return False, 'no fit'
+    if 'status_1' not in r:     # a config without the Delta chi2 = 1 level: no interval to judge
+        return False, 'no Delta chi2 = 1 interval'
+    why = []
+    if not (np.isfinite(r['theta']) and r['theta'] > 0):
+        why.append('theta <= 0' if np.isfinite(r['theta']) else 'theta unbounded')
+    if r['status_1'] != 'closed':
+        why.append(f"interval {r['status_1']}")
+    return not why, ', '.join(why)
+
+
+def figures(cfg: Dict, fits: Dict, prof_rows: List[Dict], suffix: str = '',
+            marked: Optional[List[Tuple[str, str, str, str]]] = None, guard_teff: bool = False) -> List[str]:
     """T_eff against stellar-mass third per sample and map (thirds under every zero_v convention); y and theta tau
-    overlaid per sample and selection (thirds under the primary convention)."""
+    overlaid per sample and selection (thirds under the primary convention). theta tau is drawn only where the fit
+    is usable (fit_usable); otherwise the panel keeps y and notes the failed fit, and (sample, selection, map,
+    reason) is appended to *marked* if given. *suffix* is appended to every figure name. guard_teff: the T_eff
+    figure also lists every unusable fit (fit_usable) as 'temperature fit failed' instead of drawing it (the
+    figures-only mode); False keeps the earlier behaviour (only open intervals listed)."""
     out, fc = cfg['output'], cfg['figures']
     root, tag, copy_dir = out['out_dir'], out['tag'], out.get('figure_copy_dir')
     rng, me = fc['range'], cfg['conversion']['m_e_c2_keV']
@@ -759,8 +789,12 @@ def figures(cfg: Dict, fits: Dict, prof_rows: List[Dict]) -> List[str]:
                     if r is None or (sl == 'full' and zi > 0):
                         continue
                     x = i + 0.07 * (j - len(samples) / 2) + 0.025 * zi
+                    ok, why = fit_usable(r)
+                    if guard_teff and not ok:          # unusable fit: listed, not drawn
+                        opened.append((x, r['theta'] * me, f"{s} {zv}", col, 'temperature fit failed'))
+                        continue
                     if not np.isfinite(r['theta']):   # best fit at theta = +-inf: listed, not drawn
-                        opened.append((x, r['theta'] * me, f"{s} {zv}", col))
+                        opened.append((x, r['theta'] * me, f"{s} {zv}", col, 'best fit unbounded'))
                         continue
                     xs.append(x)
                     ys.append(r['theta'] * me)
@@ -777,13 +811,12 @@ def figures(cfg: Dict, fits: Dict, prof_rows: List[Dict]) -> List[str]:
                                 mfc=col if zi == 0 else 'none', color=col, capsize=3,
                                 label=s if zi == 0 else None)
                 for x, yv in zip(xs[opn], ys[opn]):   # open or disjoint intervals: listed, not drawn to scale
-                    opened.append((x, yv, f"{s} {zv}", col))
+                    opened.append((x, yv, f"{s} {zv}", col, f"{yv:.2g} keV, interval not closed"))
                 closed += list(lo[~opn]) + list(hi[~opn])
         if closed:
             pad = 0.15 * (max(closed) - min(closed) + 1e-3)
             ax.set_ylim(min(min(closed), 0.) - pad, max(closed) + pad)
-        for x, yv, s, col in opened:
-            what = 'best fit unbounded' if not np.isfinite(yv) else f"{yv:.2g} keV, interval not closed"
+        for x, yv, s, col, what in opened:
             ax.annotate(f"{s}: {what}", (x, ax.get_ylim()[0]), textcoords='offset points', xytext=(2, 6),
                         fontsize=7, rotation=90, color=col or 'k')
         ax.axhline(0, color='k', lw=0.5)
@@ -796,7 +829,7 @@ def figures(cfg: Dict, fits: Dict, prof_rows: List[Dict]) -> List[str]:
                             color='k', label=f"thirds: {zv}" + (' (primary)' if zi == 0 else ''))
     axes[0][0].legend(fontsize=7)
     fig.suptitle('tSZ/kSZ, the v2 filter (DSigma_lensing); provisional', fontsize=10)
-    written += save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_{tag}_teff"), root, copy_dir)
+    written += save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_{tag}_teff{suffix}"), root, copy_dir)
     # (2) profiles: y and theta tau, one figure per map, samples in rows and selections in columns
     for m in maps:
         fig, axes = plt.subplots(len(samples), len(sels), figsize=(3.2 * len(sels), 2.4 * len(samples)),
@@ -812,14 +845,21 @@ def figures(cfg: Dict, fits: Dict, prof_rows: List[Dict]) -> List[str]:
                 R = np.array([r['R0'] for r in rows])
                 ax.errorbar(R, [r['y'] * 1e8 for r in rows], yerr=[r['y_err'] * 1e8 for r in rows], fmt='o',
                             ms=3, capsize=2, label='y')
-                ax.errorbar(R + 0.06, [r['theta_tau'] * 1e8 for r in rows],
-                            yerr=[r['theta_tau_err'] * 1e8 for r in rows], fmt='s', ms=3, capsize=2,
-                            label=r'$\hat\theta\,\tau$')
+                ok, why = fit_usable(fits.get((s, sl, rows[0]['zero_v'], m, rng)))
+                if ok:
+                    ax.errorbar(R + 0.06, [r['theta_tau'] * 1e8 for r in rows],
+                                yerr=[r['theta_tau_err'] * 1e8 for r in rows], fmt='s', ms=3, capsize=2,
+                                label=r'$\hat\theta\,\tau$')
+                else:   # a failed fit: no theta tau curve
+                    ax.text(0.5, 0.06, f"temperature fit failed\n({why})", transform=ax.transAxes, ha='center',
+                            va='bottom', fontsize=7, color='C3')
+                    if marked is not None:
+                        marked.append((s, sl, m, why))
                 ax.axhline(0, color='k', lw=0.5)
                 rr = next(g for g in cfg['ranges'] if g['name'] == rng)
                 ax.axvspan(rr['r_min'] - 0.3, rr['r_max'] + 0.3, color='0.9', zorder=0)
                 th = rows[0]['theta_fig_range']
-                ax.set_title(f"{s} {sl}: kT={th * me:.2f} keV", fontsize=8)
+                ax.set_title(f"{s} {sl}: kT={th * me:.2f} keV" if ok else f"{s} {sl}: no usable kT", fontsize=8)
                 if j == 0:
                     ax.set_ylabel(r'$10^8\times$')
                 if i == len(samples) - 1:
@@ -827,17 +867,64 @@ def figures(cfg: Dict, fits: Dict, prof_rows: List[Dict]) -> List[str]:
         axes[0][0].legend(fontsize=7)
         fig.suptitle(f"y and theta*tau ({m}; theta from {rng}, shaded; thirds: {zvs[0]}); provisional", fontsize=10)
         fig.tight_layout()
-        written += save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_{tag}_profiles_{m}"), root, copy_dir)
+        written += save_figure(fig, os.path.join(root, 'figures', f"ksz_ratio_{tag}_profiles_{m}{suffix}"), root,
+                               copy_dir)
     return written
+
+
+def read_table(path: str) -> List[Dict]:
+    """Rows of a csv_text table (the '# ' note lines skipped), numbers as floats."""
+    import io
+    import pandas as pd
+    with open(path) as f:
+        text = ''.join(line for line in f if not line.startswith('# '))
+    return pd.read_csv(io.StringIO(text), keep_default_na=False, na_values=['']).to_dict('records')
+
+
+def figures_from_tables(cfg: Dict, suffix: str, copy_dir: Optional[str] = None,
+                        marked: Optional[List] = None) -> List[str]:
+    """The figures alone, from the tables a full run wrote (ksz_ratio_{tag}.csv and _profiles.csv), under names
+    ending in *suffix* (no table is written; existing figures are not overwritten)."""
+    if not suffix:
+        raise ValueError('figures-only mode needs a suffix (it never overwrites the run\'s figures)')
+    out = cfg['output']
+    root, tag = out['out_dir'], out['tag']
+    fit_rows = read_table(os.path.join(root, f"ksz_ratio_{tag}.csv"))
+    prof_rows = read_table(os.path.join(root, f"ksz_ratio_{tag}_profiles.csv"))
+    fits = {(r['sample'], r['selection'], r['zero_v'], r['map'], r['range']):
+            {'theta': float(r['theta']), 'lo_1': float(r['theta_lo_d1']), 'hi_1': float(r['theta_hi_d1']),
+             'status_1': r['interval_d1']} if 'interval_d1' in r else
+            {'theta': float(r['theta'])} for r in fit_rows}
+    cfg2 = dict(cfg, output=dict(out, figure_copy_dir=copy_dir))
+    stems = [f"ksz_ratio_{tag}_teff{suffix}"] + [f"ksz_ratio_{tag}_profiles_{m}{suffix}" for m in cfg['tsz']['maps']]
+    for st in stems:
+        for d in [os.path.join(root, 'figures')] + ([copy_dir] if copy_dir else []):
+            for ext in ('png', 'pdf'):
+                if os.path.exists(os.path.join(d, f"{st}.{ext}")):
+                    raise FileExistsError(f"{os.path.join(d, st)}.{ext} exists: choose another suffix")
+    return figures(cfg2, fits, prof_rows, suffix=suffix, marked=marked, guard_teff=True)
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[2])
     p.add_argument('-p', '--config', required=True, help='configs/tsz/ksz_ratio_*.yaml')
+    p.add_argument('--figures-only', action='store_true',
+                   help='redraw the figures from the existing tables (needs --suffix; writes no table)')
+    p.add_argument('--suffix', default='', help='appended to the figure names (--figures-only)')
+    p.add_argument('--figure-copy-dir', default=None, help='copy folder of the figures (--figures-only)')
     a = p.parse_args(argv)
     with open(a.config) as f:
         cfg = yaml.safe_load(f)
     cfg['_config_path'] = os.path.realpath(a.config)
+    if not a.figures_only and (a.suffix or a.figure_copy_dir):
+        print('[ksz_ratio] WARNING: --suffix and --figure-copy-dir only act with --figures-only; ignored')
+    if a.figures_only:
+        marked = []
+        written = figures_from_tables(cfg, a.suffix, a.figure_copy_dir, marked)
+        for s, sl, m, why in marked:
+            print(f"[ksz_ratio] no theta*tau drawn: {s}/{sl}/{m} ({why})")
+        print(f"[ksz_ratio] wrote {len(written)} figure files: " + ' '.join(written))
+        return
     res = run(cfg)
     for r in res['ksz_snr']:
         print(f"[ksz_ratio] kSZ sqrt(chi2), nine bins, bootstrap: {r['sample']}/{r['selection']} "

@@ -1,0 +1,74 @@
+# The mean-velocity (zeroing) conventions of the kSZ stack (ksz_uniformweight) of the v2 filter (`DSigma_lensing`),
+# offline on the PRODUCTION per-object text files (read only): tsz_ksz_zeroing.py. From the worktree root:
+#   python -u desi/spec_Y3/tsz_ksz_zeroing.py -p desi/spec_Y3/configs/tsz/ksz_zeroing.yaml --samples LRG_z1 --nproc 4
+# BGS (2.2 million rows) and LRG bins 2-4 in a job (see the script's docstring for the measured costs).
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  dir: '{tsz_root}/ksz_zeroing'
+  figure_copy_dir: '/global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/2026-11/11-23' # git-ignored there
+production: # read only: the v2 filter's per-object text files and the production profile (the guard)
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/ksz_measurements/ACTxDESI'
+  template: '{ksz_root}/spec_Y3_DSigma_lensing/{sub}full_no_src_with_cluster_mask_zeroV/{cat}/'
+  tol: 1.0e-10
+check: # existing selection stacks, compared where they exist (enforced at production.tol)
+  selection_driver: '{ksz_root}/spec_Y3_DSigma_lensing_mstar/{sel}/{sub}full_no_src_with_cluster_mask_zeroV/{cat}/' # catalogue_mean
+  subset_mean_driver: '{ksz_root}/spec_Y3_DSigma_lensing/{sub}full_no_src_with_cluster_mask_zeroV_{name}/{cat}/' # production masscut
+  subset_mean_driver_names: {mstar-bin0of3: mbin0of3, mstar-bin1of3: mbin1of3, mstar-bin2of3: mbin2of3}
+selection_template: '{tsz_root}/selections/data/full_no_src_with_cluster_mask/{cat}/{sel}.npz'
+caps: {NGC: field-NGC, SGC: field-SGC} # selection files (Galactic latitude b > 0 / b < 0); verified per sample below
+selections: ['mstar-bin0of3', 'mstar-bin1of3', 'mstar-bin2of3',
+             'mstar-pct0-20', 'mstar-pct20-40', 'mstar-pct40-60', 'mstar-pct60-80', 'mstar-pct80-90', 'mstar-pct90-100']
+# Zeroing schemes. cap: mean per Galactic cap; dz: redshift slices of this width from `origin` (default: the
+# sample's z_lo); ref: the rows over which each group's mean is taken: catalogue (every catalogue row), subset (the
+# selection's catalogue rows), stacked (the set's stacked objects, after the point-source and outlier cuts);
+# sets: all, or subsets (selections only). 'catalogue' is the production convention (and catalogue_mean for a
+# selection), 'subset_mean' the production masscut convention.
+schemes:
+  - {name: catalogue, cap: false, dz: null, ref: catalogue, sets: all}
+  - {name: cap, cap: true, dz: null, ref: catalogue, sets: all}
+  - {name: cap_dz0.1, cap: true, dz: 0.1, ref: catalogue, sets: all}
+  - {name: cap_dz0.05, cap: true, dz: 0.05, ref: catalogue, sets: all}
+  - {name: stacked, cap: false, dz: null, ref: stacked, sets: all}
+  - {name: stacked_cap, cap: true, dz: null, ref: stacked, sets: all}
+  - {name: stacked_cap_dz0.1, cap: true, dz: 0.1, ref: stacked, sets: all}
+  - {name: stacked_cap_dz0.05, cap: true, dz: 0.05, ref: stacked, sets: all}
+  - {name: subset_mean, cap: false, dz: null, ref: subset, sets: subsets}
+  - {name: subset_cap_dz0.1, cap: true, dz: 0.1, ref: subset, sets: subsets}
+references: ['catalogue', 'subset_mean'] # differences are reported against each (subset_mean: selections only)
+recompute: # the bootstrap with this scheme's group means recomputed inside every resample (a stacked_* scheme)
+  scheme: stacked_cap_dz0.1
+  sets: ['full', 'mstar-bin0of3', 'mstar-bin1of3', 'mstar-bin2of3']
+boot_passes: # sets bootstrapped together (the same draws in every pass; passes only bound the memory)
+  - ['full']
+  - ['mstar-bin0of3', 'mstar-bin1of3', 'mstar-bin2of3']
+  - ['mstar-pct0-20', 'mstar-pct20-40', 'mstar-pct40-60', 'mstar-pct60-80', 'mstar-pct80-90', 'mstar-pct90-100']
+diagnostic_dz: 0.1 # the cap x slice grid of the diagnostics (from z_lo)
+outer_r_min: 2.875 # ksz_sum_outer6: the six bins R0 >= 2.875'
+outer_n_bins: 6
+n_boot: 10000 # as the production kSZ bootstrap
+seed: 20261123 # as hole_ksz_*.yaml
+boot_batch: 32
+n_vshuffle: 200 # as the stellar-mass-third kSZ stacks
+vshuffle_seed0: 0 # ThumbStack's seeds 0..n-1
+save_samples: true
+conversion: {T_CMB_K: 2.7255, v_los_km_s: 300.0, c_km_s: 299792.458} # as hole_ksz_*.yaml
+samples:
+  # z_lo, z_hi: the sample's redshift range (catalogue-prep zbins; BGS 0.01 < z < 0.5); cap_reference: a CSV with a
+  # GC column whose rows are matched to the catalogue on (RA, Dec, Z) rounded to 1e-9; expect_cap_zeroed: the
+  # catalogue was zeroed per cap (LRG, prepare_cat_LRG_zeroV.yaml), so its per-cap row means must be ~0.
+  BGS: {cat: DESIY3_BGS, sub: 'CIGALE/', r_V: 0.64, z_lo: 0.01, z_hi: 0.5, expect_cap_zeroed: false,
+        catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/DESIY3_BGS/catalog_full_no_src_with_cluster_mask.txt,
+        cap_reference: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_catalogues/full_catalog_Y3_no_src_with_cluster_mask.csv,
+        extra_schemes: [{name: cap_dz0.1_origin0, cap: true, dz: 0.1, origin: 0.0, ref: catalogue, sets: all}]} # the 2026-11-20 scratch check's slices
+  LRG_z1: {cat: DESIY3_LRG_z1, sub: '', r_V: 0.65, z_lo: 0.4, z_hi: 0.6, expect_cap_zeroed: true,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z1/catalog_full_no_src_with_cluster_mask.txt,
+           cap_reference: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/full_zbin1_no_src_with_cluster_mask.csv}
+  LRG_z2: {cat: DESIY3_LRG_z2, sub: '', r_V: 0.65, z_lo: 0.6, z_hi: 0.8, expect_cap_zeroed: true,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z2/catalog_full_no_src_with_cluster_mask.txt,
+           cap_reference: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/full_zbin2_no_src_with_cluster_mask.csv}
+  LRG_z3: {cat: DESIY3_LRG_z3, sub: '', r_V: 0.65, z_lo: 0.8, z_hi: 0.95, expect_cap_zeroed: true,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z3/catalog_full_no_src_with_cluster_mask.txt,
+           cap_reference: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/full_zbin3_no_src_with_cluster_mask.csv}
+  LRG_z4: {cat: DESIY3_LRG_z4, sub: '', r_V: 0.65, z_lo: 0.95, z_hi: 1.1, expect_cap_zeroed: true,
+           catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z4/catalog_full_no_src_with_cluster_mask.txt,
+           cap_reference: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/full_zbin4_no_src_with_cluster_mask.csv}
