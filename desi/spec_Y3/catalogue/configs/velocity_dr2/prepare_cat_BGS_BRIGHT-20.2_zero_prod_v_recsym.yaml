@@ -1,0 +1,33 @@
+# BGS_BRIGHT-20.2 (the production CIGALE objects of the v2.1 BGS stacks) with Liam Parker's RecSym velocities (v_recsym; b = 1.5, f = 0.69, R = 15 Mpc/h, reconstructed from
+# BGS_BRIGHT-21.35).
+# Velocities: galaxies_BGS_BRIGHT-20.2.npz of Liam Parker's BGS share (ksz_bgs_dr2_20261119, added 2026-11-23): his
+# BGS_BRIGHT-21.35 RecSym and LiFT fields read at every BGS_BRIGHT-20.2 galaxy with 0.1 <= z < 0.4.
+# Zeroing as production: none in the catalogue; make_stacks_yaml.py removes the mean of each stacked sample.
+# Bins 1-3 are the production bins; bin 4 (bin 0 in figures) is 0.1 < z <= 0.4 cut from the production full-range file.
+source:
+  production_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_CIGALE/BGS_catalogues/' # objects and order
+  production_files:
+    4: 'full_catalog_Y3_{filter_type}.csv' # cut to 0.1 < z <= 0.4
+  velocity_npz: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/velocity_recon/ksz_bgs_dr2_20261119/desi/galaxies_BGS_BRIGHT-20.2.npz'
+  match: 'coordinates' # exact (RA, DEC, Z); also gives the cap (GC), which the CIGALE catalogues lack
+  official_column: 'vR'
+  production_zeroed: false # the CIGALE vR is not zeroed in the catalogue
+  velocity_column: 'v_recsym'
+
+processing:
+  cat_type: 'BGS'
+  filter_type: 'no_src_with_cluster_mask'
+  renorm: true # multiply by D(z)/D(z_eff), as for v_recsym on BGS_BRIGHT-21.35 and the LRG RecSym
+  z_eff: 0.780 # D(z)/D(z_eff), as production RecSym
+  zeroV: false # as the production CIGALE catalogues
+  fields: ['full', 'NGC', 'SGC'] # full-sky stacks and the NGC/SGC consistency test
+  caps_from_full: true # the production CIGALE catalogues are full-sky only
+  zbins:
+    - [0.1, 0.2]
+    - [0.2, 0.3]
+    - [0.3, 0.4]
+    - [0.1, 0.4] # bin 0: the whole range covered by the velocity share
+
+save:
+  save_dir: '/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/BGS_catalogues_zeroV_vel_dr2/BGS_BRIGHT-20.2/zero_prod/v_recsym/'
+  save_format: 'csv'
