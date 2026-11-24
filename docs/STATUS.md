@@ -11,7 +11,7 @@ comparison with simulations at 5′ (2026-11-22), and the mass-tail test of the 
 complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
-## Follow-up work in progress (started 2026-11-23, delegated; decisions U34–U45, S66–S68)
+## Follow-up work in progress (started 2026-11-23, delegated; decisions U34–U45, S66–S86)
 
 **Read this block first when resuming.** Three plans approved by the user after the advisor's comments (a negative
 CIB/dust residual is degenerate with a tSZ deficit; smoothing spreads the central CIB into every aperture):
@@ -30,49 +30,76 @@ Rules for this work: delegated, commits by the orchestrator after a code-reviewe
 for the user; the zero-diff rule is lifted for filter types in `thumbstack.py` on `tsz` (U37, S67); one interactive
 node, allocations under 1 h 50; Opus subagents write and test the code.
 
+Results so far are written up in three documents (LRG complete, BGS pending): `docs/tsz_hole_filter_results.md`,
+`docs/tsz_mass_differential_results.md`, `docs/tsz_followup_checks.md`. Decisions since the plans: S69–S86 in
+`docs/tsz_decisions.md`.
+
 | Unit | State | Where |
 |---|---|---|
 | Hole-filter weights | committed `8947ed4` | `dsigma_lensing_hole.py`, `tests/test_dsigma_lensing_hole.py` |
 | Mass-differential quick fit (thirds) | committed `8d87280`; ran | `desi/spec_Y3/tsz_mass_differential.py`; `$TSZ/mass_differential/quick/` |
-| Offline kSZ for the hole filters | committed `33a4729`; production checks pass for LRG 1–4 and BGS; LRG bin 1 run | `desi/spec_Y3/tsz_hole_ksz.py`, `configs/tsz/hole_ksz_{LRG,BGS}.yaml`; `$TSZ/hole/ksz/` |
+| Offline kSZ for the hole filters | committed `33a4729`; LRG 1–4 run, BGS pending | `desi/spec_Y3/tsz_hole_ksz.py`, `configs/tsz/hole_ksz_{LRG,BGS}.yaml`; `$TSZ/hole/ksz/` |
 | Six mass bins and dust-proxy selections | committed `f6b83f9`; run | `desi/spec_Y3/make_tsz_extra_selections.py`; selections `mstar-pct*`, `dust-{w3w1,dn4000,dn4000model}[-m40]-q*`; `$TSZ/selections/summary/extra/`, `$TSZ/external/fastspecfit_loa_v2.0_slim/` |
-| Filter type in `thumbstack.py`, driver, offline stack, configs, launcher | committed `0b5499a`; smoke test and LRG bin 1 pilot passed | `thumbstack.py`, `make_tsz_stacks_yaml.py`, `tsz_stack.py`, `configs/tsz/hole_*.yaml`, `more_randoms_hole_*.yaml`, `hole_stack_*.yaml`, `slurm/tsz_hole_filter.sh` (stages `smoke pilot lrg234 lrg234-s2a lrg234-s2b bgs-data bgs-s1 bgs-s2a bgs-s2b bgs-s2c`), `checks/tsz_hole_smoke_check.py` |
+| Filter type in `thumbstack.py`, driver, offline stack, configs, launcher | committed `0b5499a`; LRG 1–4 filtered (data, `random-s1`, `random-s2`); BGS: `bgs-data` running, four stages to go | `thumbstack.py`, `make_tsz_stacks_yaml.py`, `tsz_stack.py`, `configs/tsz/hole_*.yaml`, `more_randoms_hole_*.yaml`, `hole_stack_*.yaml`, `slurm/tsz_hole_filter.sh` (stages `smoke pilot lrg234 lrg234-s2a lrg234-s2b bgs-data bgs-s1 bgs-s2a bgs-s2b bgs-s2c`), `checks/tsz_hole_smoke_check.py` |
 | y-map family, dust spectrum from the dust-dominated bands, beta gradient | committed `f9da857`; ran | `tsz_ymap_family.py`, variants in `tsz_planck_dust.py` / `tsz_sed.py`; `$TSZ/ymap_family/`, `$TSZ/planck_dust_spectrum_only/` |
-| kSZ zeroing schemes; temperature-figure guard | committed `8e24e3b`; LRG bin 1 full, BGS preview only | `tsz_ksz_zeroing.py`, `configs/tsz/ksz_zeroing.yaml`; `$TSZ/ksz_zeroing/`; figures `*_fitguard3` in `$TSZ/ksz_ratio/figures/` |
-| Data-against-simulation comparison for the three filters | written, review fixes in progress; LRG bin 1 data side run | `tsz_hole_compare.py`, `configs/tsz/hole_compare.yaml`; `$TSZ/hole/compare/` |
+| kSZ zeroing schemes; temperature-figure guard | committed `8e24e3b`; LRG bin 1 full, BGS preview only; full run for BGS and LRG 2–4 queued | `tsz_ksz_zeroing.py`, `configs/tsz/ksz_zeroing.yaml`; `$TSZ/ksz_zeroing/`; figures `*_fitguard3` in `$TSZ/ksz_ratio/figures/` |
+| Data-against-simulation comparison for the three filters | committed `64db62a`, `4815007`; LRG 1–4 run with `--joint-jk` | `tsz_hole_compare.py`, `configs/tsz/hole_compare.yaml`; `$TSZ/hole/compare/` |
+| Six-bin and dust-group tSZ/kSZ stacks with joint covariance | committed `3358a96`; LRG 1–4 run (three filters), BGS v2 filter only | `tsz_stack.py` joint groups, `tsz_joint_io.py`, `slurm/tsz_massdiff_stack.sh` (stages `v2 ksz hole-lrg1 hole-lrg234 hole-bgs`), `configs/tsz/massdiff_stack_*.yaml`, `massdiff_ksz_*.yaml`; `$TSZ/stacks/massdiff_*`, `$TSZ/massdiff/ksz/` |
+| Full mass-differential fit | committed `cbad840`; run for LRG 1–4 with the six-bin lensing (2026-11-23 22:47) | `tsz_mass_differential_full.py`, `configs/tsz/mass_differential_full.yaml`; `$TSZ/mass_differential/full/` |
+| Dust split (tSZ, bands, kSZ, lensing in the same groups) | committed `2191813`, `a28c917`; run for LRG 1–4 | `tsz_dust_split.py`, `configs/tsz/dust_split.yaml`; `$TSZ/dust_split/` |
+| Central-hole CAP (`diskring_hole`), 5–15′ at native resolution | committed `06e64fb` (filter, driver, filtering configs) and `c80bb71` (stacks, kSZ, comparison, launcher); nothing run on real maps yet | `thumbstack.py`, `make_tsz_stacks_yaml.py`, `configs/tsz/wide_hole_*.yaml`, `stack_wide_hole_*.yaml`, `wide_hole_ksz_*.yaml`, `tsz_wide_hole_compare.py`, `slurm/tsz_wide_hole_filter.sh` (stages `smoke a b c`, one-round variants `a1 a2 b1 b2 c1 c2`); outputs will be `$TSZ/spec_Y3_diskring*_r5-15-n6/{native map tags}/`, `$TSZ/stacks/wide_hole_*`, `$TSZ/wide_hole/` |
 | SimulationStacker: hole filter | committed `2a7b8f8` (SimulationStacker `tsz`) | `src/filters.py`, `src/stacker.py` |
-| SimulationStacker: HOD variants, per-halo restack with three filters, per-target summary | committed `5b73916`; jobs running | `scripts/tsz/hole_restack.py`, `scripts/configs/tsz/hole_restack.yaml`, `scripts/tsz/runINT_hole.sh` (stages `hod_fit`, `all` with `TARGETS=... SUMMARY=1`); outputs `$TSZ/sims/hole/` |
-| Lensing v2.1 in the six mass bins | committed `e9db4cc` (DESIxHSC-Lensing `main`); validation and rows runs not yet run | `scripts/configs/v2.1/masscut_pct_rows/` (rows of the unbinned tables: parent radial bins) and `masscut_pct/` (fresh; BGS needs about 410 GB: the user's decision); commands in that repo's `scratch/masspct/run_commands.sh`; products `hsc/products/spec_Y3_v2.1_masspct_rows/` |
+| SimulationStacker: HOD variants, per-halo restack with three filters, per-target summary | committed `5b73916`; LRG run (LRG_z1, LRG_z2, LRG_z34), BGS pending | `scripts/tsz/hole_restack.py`, `scripts/configs/tsz/hole_restack.yaml`, `scripts/tsz/runINT_hole.sh` (stages `hod_fit`, `all` with `TARGETS=... SUMMARY=1`); outputs `$TSZ/sims/hole/` |
+| SimulationStacker: central-hole CAP at 5–15′ | committed `34e8d8f`; not run on a compute node | `src/filters.py`, `scripts/tsz/cap_filter.py`, `scripts/tsz/wide_hole_restack.py`, `scripts/tsz/runINT_wide_hole.sh`; outputs `$TSZ/sims/wide_hole/` |
+| Lensing v2.1 in the six mass bins and the dust groups | committed `e9db4cc`, `7a9afdf` (DESIxHSC-Lensing `main`); validated; rows runs done for LRG 1–4 and BGS, with joint covariances | `scripts/configs/v2.1/masscut_pct_rows/`, `dustsplit_rows/`; products `hsc/products/spec_Y3_v2.1_masspct_rows/`, `spec_Y3_v2.1_dustsplit_rows/`; commands in that repo's `scratch/masspct/run_commands.sh`. The fresh variant (`masscut_pct/`) is not run: BGS needs about 410 GB, the user's decision; the BGS rows are provisional (S75) |
 | Summary revision, first pass | committed `439aa00` on `main` | `docs/tsz_project_summary.md` (main checkout) |
-| Not started | | six-bin tSZ and kSZ stacks with joint covariance; the full mass-differential fit; the dust-split stacks; wide apertures with a hole (ring-ring CAP); results docs; second summary pass |
+| Not done | | BGS: hole filtering (four stages left), hole stacks, kSZ, comparison, simulations, mass-differential and six-bin fits; the central-hole CAP runs (data and simulations); the kSZ zeroing full run; the NVSS-clean selection in the simulations; second summary pass |
 
-Jobs of this work (interactive QOS, one node, account `desi`, unless said): 61892481 (xfer: FastSpecFit dark-time files copied to
+Jobs of this work (interactive QOS, one node, account `desi`, unless said), all COMPLETED 0:0 unless said:
+61892481 (xfer: FastSpecFit dark-time files copied to
 `/pscratch/sd/r/rhliu/projects/Weak_lensing/desi/fastspecfit_loa_v2.0/catalogs/`, 96 GB, checksums OK, read-only);
-61895488 (smoke test of the hole filtering, 20,000 objects, `$TSZ/hole_smoke/`, COMPLETED 0:0, 1 min 32 s);
-61895554 (LRG bin 1 pilot filtering, COMPLETED 0:0, 43 min 55 s); 61898469 (pilot stacks, tSZ both holes and kSZ,
-COMPLETED 0:0, 3 min); 61898664 (LRG bins 2–4 data and `random-s1` filtering, COMPLETED 0:0, 54 min 43 s).
-Still to run, in order: simulation `hod_fit`, simulation LRG `all` with its summary; `lrg234-s2a`, `lrg234-s2b`;
-lensing validation and rows runs; `bgs-data`, `bgs-s1`, `bgs-s2a`, `bgs-s2b`, `bgs-s2c`; simulation BGS `all`; the
-kSZ zeroing full run (BGS, LRG 2–4); then the hole stacks, the kSZ and `tsz_hole_compare.py --joint-jk` per sample.
+61895488 (smoke test of the hole filtering, 20,000 objects, `$TSZ/hole_smoke/`, 1 min 32 s);
+61895554 (LRG bin 1 pilot filtering, 43 min 55 s); 61898469 (pilot stacks, tSZ both holes and kSZ, 3 min);
+61898664 (`lrg234`: LRG bins 2–4 data and `random-s1`, 54 min 43 s); 61901332 (simulations `hod_fit`, 8 min 30 s);
+61901639 (simulations LRG `all` and summary, 60 tasks OK); 61902886 (`lrg234-s2a`, 41 min 35 s);
+61903746 (`tsz_massdiff_stack.sh v2` and kSZ, 12 min 22 s); 61904159 (`lrg234-s2b`, 1 h 00 min);
+61905096 (`hole-lrg1 hole-lrg234`, plain hole stacks and kSZ of LRG 2–4, 21 min 16 s);
+61905446 and 61905916 (lensing in the dust groups, 22 min 36 s and 15 min 41 s);
+61906383 (lensing validation and six-bin rows for LRG, 33 min 48 s); 61907088 (six-bin rows for BGS, 33 min 48 s);
+61907590 (`bgs-data`, running at the time of this update, from `06e64fb`).
+Still to run, in order: `bgs-s1`, `bgs-s2a`, `bgs-s2b`, `bgs-s2c`; the BGS hole stacks, `tsz_massdiff_stack.sh hole-bgs`,
+the BGS kSZ with all three filters together, `tsz_hole_compare.py --joint-jk --samples BGS`; simulations BGS `all` with
+its summary; the kSZ zeroing full run (BGS, LRG 2–4); `tsz_wide_hole_filter.sh smoke`, then `a b c` (or the one-round
+variants), the wide-aperture stacks, kSZ and comparison; simulations `runINT_wide_hole.sh all` for LRG, then BGS; then the
+mass-differential fit, the dust split and the comparisons rerun with BGS.
 
-First results (LRG bin 1, provisional; `$TSZ/hole/compare/`): sums over R0 ≥ 2.875′, `nilc-fid`: v2 filter
-1.447e-7 ± 1.04e-8, hole 1.96′ 9.69e-8 ± 7.8e-9 (kept 0.669 ± 0.019), hole 2.59′ 5.64e-8 ± 5.9e-9 (0.390 ± 0.023);
-220 GHz kept 0.285 ± 0.054 and 0.169 ± 0.053; three-band y under the 1.96′ hole 8.4e-8 ± 1.45e-8; τ kept 0.50 ± 0.10
-(denominator at 2.9σ). Point-source leak past the hole agrees between ThumbStack's and SimulationStacker's stamp
-paths (0.0399 against 0.0397 at 1.96′, 1.6′ beam). Data against simulations: not yet.
+Findings so far (provisional; numbers and sources in the three results documents):
 
-Findings so far (provisional): the mass-independent offset of LRG bin 1 is reproduced (α 0.81–0.95, c 0.95–1.15 of
-the full-sample y; `$TSZ/mass_differential/quick/`), flat with radius beyond 2.9′ on both y maps, and not caused by
-the shared random correction (4% of c); ThumbStack's bilinear stamp interpolation raises the hole filter's response
-to compact profiles (point-source leak past the 1.96′ hole about 2.2% at a 1.6′ beam, not 1.6%); the kSZ patch
-jackknife gives errors 1.1–1.3 times the production bootstrap; the velocity-shuffle mean is not null for the
-stellar-mass thirds. HOD parameters (Yuan et al. 2024) read from the paper: the arXiv and MNRAS tables differ in σ
-by about √2 in the w_p-fitted columns (MNRAS values used, arXiv ones carried).
+- Central-hole v2 filter, LRG bin 1, `nilc-fid`, sums over R0 ≥ 2.875′: the 1.96′ hole keeps 0.669 ± 0.019 of the
+  v2-filter y, the 2.59′ hole 0.390 ± 0.023; more than any simulated variant keeps (0.28–0.52), while the τ retained
+  fraction (0.50 ± 0.10) matches the simulations. Data over FLAMINGO L1_m9 `lensfit`: 0.38 → 0.54 → 0.53 (v2 filter,
+  1.96′, 2.59′); the part removed by the 1.96′ hole is at 0.23 ± 0.02 of the simulation in y and 0.87 ± 0.14 in τ.
+- Mass-differential test: the offset model is rejected with six bins for LRG 1 (χ² 23.9 for 4 degrees of freedom,
+  `lensfit`); data over simulation is 0.14–0.20 below the 60th percentile of stellar mass and 0.53–0.58 above; the
+  lensing of the `lensfit` sample is itself off across mass (0.71–0.72 below the 40th percentile, 1.07–1.23 above);
+  with `hod_fit` the lensing offset vanishes and y keeps α 0.47 ± 0.03 and c 0.31 ± 0.10 of the full signal. LRG 2–4
+  show no offset. The LRG 1 offset on `nilc-fid` falls as 1/R0² and is flat only under the 1.96′ hole (S85).
+- Follow-up checks: moment-deprojected y maps give the same deficit (β ≥ 1.6); the Planck-only dust spectrum moves the
+  ACT-resolution y by under 7% (LRG 1–2) and 17–23% (LRG 3–4, BGS); the dust-proxy halves differ in halo mass
+  (lensing), and the extra dust leakage of `nilc-fid` over `nilc-cib` is 0.10 (LRG 1) to 0.19 (LRG 2) of y; BGS
+  per-cap zeroing raises its kSZ by 1.102 ± 0.029 (preview).
+- Technical: ThumbStack's bilinear stamp interpolation raises the response of the hole filters to compact profiles
+  (point-source leak past the 1.96′ hole at a 1.6′ beam and R0 = 2.875′: 0.040 through the stamp, 0.028 for the beam
+  alone; data and simulation stamp paths agree, 0.0399 against 0.0397); the kSZ patch jackknife gives errors 1.25–1.35
+  times the production bootstrap on the summed τ; the velocity-shuffle mean is not null for the stellar-mass thirds
+  under the catalogue-mean convention. HOD parameters (Yuan et al. 2024) read from the paper: the arXiv and MNRAS
+  tables differ in σ by about √2 in the w_p-fitted columns (MNRAS values used, arXiv ones carried).
 
 Moved to trash by this work: the unprefixed quick-fit figures (10 files in the main checkout's
 `desi/figures/2026-11/11-23/` to `~/trash/projects/repos/ThumbStack_kSZ/desi/figures/2026-11/11-23/`, 10 in
-`$TSZ/mass_differential/quick/figures/` to `/pscratch/sd/r/rhliu/trash/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_differential/quick/figures/`)
-and five fake-input `check_smoke_*.json` records from `$TSZ/hole/ksz/checks/` to the mirrored scratch trash folder.
+`$TSZ/mass_differential/quick/figures/` to `/pscratch/sd/r/rhliu/trash/projects/Weak_lensing/tsz_measurements/ACTxDESI/mass_differential/quick/figures/`);
+five fake-input `check_smoke_*.json` records from `$TSZ/hole/ksz/checks/` to the mirrored scratch trash folder; and
+`$TSZ/dust_split/dev_lensing_check` to `/pscratch/sd/r/rhliu/trash/projects/Weak_lensing/tsz_measurements/ACTxDESI/dust_split/dev_lensing_check`.
 
 ## Scope
 
