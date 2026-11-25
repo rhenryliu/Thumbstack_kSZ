@@ -145,6 +145,27 @@ def main():
     fig.tight_layout()
     fig.savefig(os.path.join(fig_dir, 'mstarweight_grid_snr.png'), dpi=150)
 
+    # every full-sky sample: unweighted, M*^(2/3) and M*^(2/3) + M_min^(2/3) (lowest 10 %)
+    full = [('full', n) for n in FULL if ('full', n) in st]
+    if full:
+        fig, axes = plt.subplots(1, len(full), figsize=(3.3 * len(full), 3.6), squeeze=False)
+        curves = ((U, 'k', 'U'), ('ksz_mstar_p0p67', 'C1', 'M*^(2/3)'),
+                  ('ksz_mstar_p0p67_floor10', 'C2', 'M*^(2/3) + M_min^(2/3)'))
+        for ax, key in zip(axes[0], full):
+            for j, (e, c, lab) in enumerate(curves):
+                if e not in st[key]:
+                    continue
+                x = st[key][e]
+                ax.errorbar(x['r'] + 0.06 * (j - 1), x['d'], x['sig'], fmt='o-', color=c, ms=3, capsize=2,
+                            label=f"{lab}: SNR {x['det']['snr']:.1f}")
+            ax.axhline(0, color='gray', lw=0.8)
+            ax.set_title(key[1].replace('DESIY3_', ''))
+            ax.set_xlabel(r'$R$ [arcmin]')
+            ax.legend(fontsize=7)
+        axes[0][0].set_ylabel('kSZ stack, v2 filter [map units]')
+        fig.tight_layout()
+        fig.savefig(os.path.join(fig_dir, 'mstarweight_grid_full.png'), dpi=150)
+
     # LRG z2 by cap: unweighted and the advisor's two weightings
     if all((f, 'DESIY3_LRG_z2') in st for f in ('full',) + CAPS):
         show = [e for e in (U, 'ksz_mstar_p0p67', 'ksz_mstar_p0p67_floor10')
