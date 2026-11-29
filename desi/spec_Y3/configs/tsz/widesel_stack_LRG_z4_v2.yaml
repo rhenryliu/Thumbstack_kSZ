@@ -1,0 +1,193 @@
+# The wide-aperture subset test at 1-6', the v2 filter (`DSigma_lensing`), DESIY3_LRG_z4: do the objects kept by the 5-15' stacks
+# (wide-kept: abs(filtmask[:, -1]) < 1 on the CAP filtering at R = 5-15', no masked pixel within 21.2') give the same
+# 1-6' signal as the rest (wide-dropped) and as the full sample? Selection files: make_tsz_wide_selections.py
+# (configs/tsz/wide_selections.yaml). Generated from massdiff_stack_LRG_z4_v2.yaml: the same catalogues, union
+# random-s1+s2, maps, outlier and error settings (10,000 bootstraps, 200 k-means jackknife patches, samples saved), point-source nulling;
+# only the selections differ, so the full sample (null) stacks exactly the objects of the massdiff run.
+# Random corrections, in one run:
+#   A (low noise, not mask-matched): wide-kept and wide-dropped at the data end only, corrected by the full sample's
+#     random-s1+s2 stack: rc_differences DESIY3_LRG_z4_data-rc-random-s1+s2_wide-{kept,dropped}-minus-all_none.npz and the
+#     joint group 'wide' (DESIY3_LRG_z4_data-rc-random-s1+s2_joint-wide_none.npz: both members and the full sample on
+#     common jackknife patches; reader tsz_joint_io.py).
+#   B (mask-matched, one random set): wide-kept at both ends, data minus random-s1 with random-s1 restricted by its
+#     own wide-kept selection: differences DESIY3_LRG_z4_data-minus-random-s1_wide-kept_none.npz (jackknife of the
+#     difference on shared patches).
+#   B - A = r(all, random-s1+s2) - r(wide-kept, random-s1): the pair [random-s1, random-s1+s2] gives
+#     DESIY3_LRG_z4_random-s1-rc-random-s1+s2_wide-kept-minus-all_none.npz, whose profile_b = r(wide-kept, s1) - r(all, s1+s2)
+#     = A - B, with the b block of cov_jk_joint its jackknife covariance (the three random stacks' joint
+#     leave-one-patch-out samples).
+# Comparison: checks/tsz_wide_subset_check.py.
+#   python tsz_stack.py -p configs/tsz/widesel_stack_LRG_z4_v2.yaml --nproc P [--dry-run]
+stack_tag: widesel_LRG_z4_DSigma_lensing
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/widesel/tsz/{stack_tag}'
+  selection_template: '{tsz_root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz'
+data:
+  filterType: DSigma_lensing
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_LRG_z4
+  positions:
+  - data
+  - random-s1+s2
+  - random-s1
+  unions:
+    random-s1+s2:
+    - random-s1
+    - random-s2
+  differences:
+  - - data
+    - random-s1+s2
+  - - data
+    - random-s1
+  - - random-s1
+    - random-s1+s2
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+    random-s2: '{tsz_root}/catalogues/random-s2/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: nilc-fid
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0
+  route: N
+  unit: y
+- tag: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  multi_map:
+  - per_map
+  drop_nonfinite: true
+  extra:
+  - null
+  - wide-kept
+  - wide-dropped
+  positions:
+    wide-kept:
+    - data
+    - random-s1
+    wide-dropped:
+    - data
+  differences:
+  - - null
+    - wide-kept
+  - - null
+    - wide-dropped
+  joint_groups:
+    wide:
+    - wide-kept
+    - wide-dropped
+errors:
+  boot_batch: 8
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_iter: 50
+    n_patch: 200
+    n_sample: 200000
+    seed: 1
+  n_boot: 10000
+  nproc: 1
+  save_samples: true
+  seed: 20261109
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  coefficient_sets:
+  - nominal
+  - nilc_nominal
+  - passband
+  nominal_ghz:
+    f090: 90.0
+    f150: 150.0
+    f220: 220.0
+  nilc_nominal_ghz:
+    f090: 93.0
+    f150: 148.0
+    f220: 225.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays:
+    f090: pa5
+    f150: pa5
+    f220: pa4
+  passband_convention: rj
+  T_d_grid:
+  - 10.7
+  - 20.0
+  - 24.0
+  covariance: boot
+  hartlap: true
+  level0:
+    r_min: 3.0
+    covariance:
+    - joint
+    - independent
+    beta_grid:
+      start: 0.01
+      stop: 10.0
+      step: 0.01
+  level1:
+    r_min: 0.0
+    beta_grid:
+      start: 0.5
+      stop: 3.5
+      step: 0.01
+nulling:
+  ref_bin: 0
+  weight_cov: jk
+  responses:
+    by_tag:
+      nilc-fid:
+        source: gaussian
+        fwhm: 1.6
+        sampling: stamp
+        pixwin: true
+      nilc-cib_b1.6_T24.0:
+        source: gaussian
+        fwhm: 1.6
+        sampling: stamp
+        pixwin: true
+      sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400_beam.txt'
+        pixwin: true
+      sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400_beam.txt'
+        pixwin: true
+      sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400:
+        source: sidecar
+        path: '{tsz_root}/maps/common_beam/sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400_beam.txt'
+        pixwin: true

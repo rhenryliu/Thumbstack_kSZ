@@ -1,0 +1,53 @@
+# The objects kept by the 5-15' stacks ("wide-kept") and the rest ("wide-dropped"), as row-aligned selection files
+# for the 1-6' stacks (make_tsz_wide_selections.py; tsz_stack.py reads them through selection.extra). wide-kept: the
+# object passes tsz_stack.py's point-source / mask test on the last aperture of the CAP (`diskring`) filtering at
+# R = 5-15', abs(filtmask[:, -1]) < 1 (no masked pixel of the kSZ mask within sqrt(2) x 15' = 21.2'); wide-dropped:
+# its complement over the catalogue rows (the 1-6' stack applies its own keep rule on top). Light (reads the
+# per-object mask flags and two catalogue columns); from desi/spec_Y3/ in rhliu_tSZ:
+#   python -u make_tsz_wide_selections.py -p configs/tsz/wide_selections.yaml --dry-run
+#   python -u make_tsz_wide_selections.py -p configs/tsz/wide_selections.yaml --root $TSZ/selections_rehearsal_wide
+#   python -u make_tsz_wide_selections.py -p configs/tsz/wide_selections.yaml
+# Output: {root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/wide-{kept,dropped}.npz (never overwritten)
+# and {root}/selections/summary/wide/wide_selections.{csv,md}.
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  summary_dir: 'selections/summary/wide'     # relative to the root written to (output.root, or --root)
+
+paths:
+  tsz_root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'   # inputs, read only
+
+data:
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+  cat_names: ['DESIY3_LRG_z1', 'DESIY3_LRG_z2', 'DESIY3_LRG_z3', 'DESIY3_LRG_z4', 'DESIY3_BGS']
+
+# selections written per positions set (random-s2 has no 5-15' filtering)
+positions:
+  data: ['wide-kept', 'wide-dropped']
+  random-s1: ['wide-kept']
+
+filtering:
+  # the source of the flag: the CAP at 5-15', fiducial y map
+  wide: '{tsz_root}/spec_Y3_diskring_r5-15-n6/nilc-fid/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/diskring_filtering.npz'
+  # check (ii): the same filtmask (every aperture) in these files
+  crosscheck:
+    cap_cib: '{tsz_root}/spec_Y3_diskring_r5-15-n6/nilc-cib_b1.6_T24.0/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/diskring_filtering.npz'
+    hole1.96_fid: '{tsz_root}/spec_Y3_diskring_hole1.96_r5-15-n6/nilc-fid/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/diskring_hole1.96_filtering.npz'
+    hole2.59_fid: '{tsz_root}/spec_Y3_diskring_hole2.59_r5-15-n6/nilc-fid/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/diskring_hole2.59_filtering.npz'
+  # checks (i) and (iv): the 1-6' filtering the selections are applied to (the v2 filter, `DSigma_lensing`; the
+  # central-hole v2 filter reuses its filtmask exactly, docs/tsz_hole_filter_results.md section 2.1)
+  narrow: '{tsz_root}/spec_Y3_DSigma_lensing/nilc-fid/kszmask/{positions}/{field}_{filter_cut}/{cat_name}/DSigma_lensing_filtering.npz'
+
+# the rest of the stacks' keep rule (configs/tsz/stack_wide_hole_*.yaml and massdiff_stack_*.yaml), for the counts of
+# checks (iii) and (iv): Mvir and z ranges read from the catalogue, rows with a non-finite filter value dropped
+stack_rule:
+  mvir_range: [0.0, .inf]
+  z_range: [0.0, 100.0]
+  catalogue_columns: {ra: 0, dec: 1, z: 2, mvir: 20}
+  drop_nonfinite: true
+
+# check (iii): the objects kept by the 5-15' stacks (docs/tsz_wide_hole_results.md section 4.2, from the stack logs
+# tsz_wide_hole_stack_{sample}_{filter}_20261124-082950.log)
+expected_kept:
+  data: {DESIY3_LRG_z1: 98458, DESIY3_LRG_z2: 151002, DESIY3_LRG_z3: 121106, DESIY3_LRG_z4: 48871, DESIY3_BGS: 373054}
+  random-s1: {DESIY3_LRG_z1: 102143, DESIY3_LRG_z2: 156704, DESIY3_LRG_z3: 125395, DESIY3_LRG_z4: 50993, DESIY3_BGS: 390091}
