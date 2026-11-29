@@ -347,3 +347,22 @@ def test_load_mstar_weights_with_floor(tmp_path):
     with pytest.raises(ValueError, match='no value for DESIY3_BGS'):
         weight_utils.load_mstar_weights({**base, 'floor_logmstar': {'DESIY3_LRG_z1': 11.}},
                                         cat, 'DESIY3_BGS', 'BGS', '', 'full', 'x')
+
+
+def test_load_mstar_weights_with_floor_inside(tmp_path):
+    df, cat = write_mass_table(tmp_path / 'cat.csv')
+    ok = df['LOGMSTAR'].values > 0
+    base = {'file': str(tmp_path / 'cat.csv'), 'power': '2/3', 'floor_logmstar': {'DESIY3_BGS': 10.5}}
+    w = weight_utils.load_mstar_weights({**base, 'floor_inside': True}, cat, 'DESIY3_BGS', 'BGS', '', 'full', 'x')
+    want = (10.**df['LOGMSTAR'].values[ok] + 10.**10.5)**(2. / 3.)
+    np.testing.assert_allclose(w[ok], want, rtol=1e-13)
+    assert np.all(np.isnan(w[~ok]))
+    w_out = weight_utils.load_mstar_weights(base, cat, 'DESIY3_BGS', 'BGS', '', 'full', 'x')
+    np.testing.assert_allclose(w_out[ok], 10.**(2. / 3. * df['LOGMSTAR'].values[ok]) + 10.**(2. / 3. * 10.5), rtol=1e-13)
+    w_false = weight_utils.load_mstar_weights({**base, 'floor_inside': False}, cat, 'DESIY3_BGS', 'BGS', '', 'full', 'x')
+    np.testing.assert_array_equal(w_false, w_out)
+    with pytest.raises(ValueError, match='true or false'):
+        weight_utils.load_mstar_weights({**base, 'floor_inside': 'false'}, cat, 'DESIY3_BGS', 'BGS', '', 'full', 'x')
+    with pytest.raises(ValueError, match='floor_inside needs floor_logmstar'):
+        weight_utils.load_mstar_weights({'file': str(tmp_path / 'cat.csv'), 'power': 1, 'floor_inside': True},
+                                        cat, 'DESIY3_BGS', 'BGS', '', 'full', 'x')

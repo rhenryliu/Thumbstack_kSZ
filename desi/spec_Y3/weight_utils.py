@@ -142,7 +142,8 @@ def load_weights(weights_config: dict, catalog, cat_name: str, cat_type: str, ca
 def load_mstar_weights(mstar_config: dict, catalog, cat_name: str, cat_type: str, cat_dir: str,
                        field: str, filter_cut: str) -> np.ndarray:
     """Stellar-mass weight of each catalogue object, w = (M*)^power, or with a floor
-    w = (M*)^power + (M_min)^power, as configured in ``stack.mstar_weights`` or in one entry of
+    w = (M*)^power + (M_min)^power, or w = (M* + M_min)^power with ``floor_inside``, as
+    configured in ``stack.mstar_weights`` or in one entry of
     ``stack.mstar_weightings``.
 
     M* is the linear mass, 10^col. The normalisation of w cancels in the weighted estimator, so the
@@ -154,7 +155,8 @@ def load_mstar_weights(mstar_config: dict, catalog, cat_name: str, cat_type: str
             ``col`` (log10 stellar mass column, default LOGMSTAR); ``file`` (optional table row
             aligned with the catalogue, default the intermediate CSV given by get_csv_path);
             ``floor_logmstar`` (optional log10 M_min: a number, or a dict keyed by catalogue
-            name; without it, no floor).
+            name; without it, no floor); ``floor_inside`` (optional, default False: True adds the
+            floor to the mass before the power, w = (M* + M_min)^power).
         catalog: ThumbStack Catalog the weights are for.
         cat_name, cat_type, cat_dir, field, filter_cut: As for get_csv_path.
 
@@ -163,7 +165,8 @@ def load_mstar_weights(mstar_config: dict, catalog, cat_name: str, cat_type: str
 
     Raises:
         ValueError: If the table is not row aligned with the catalogue, no object has a valid
-            stellar mass, or ``floor_logmstar`` has no value for *cat_name*.
+            stellar mass, ``floor_logmstar`` has no value for *cat_name*, or ``floor_inside`` is
+            not a boolean or is set without ``floor_logmstar``.
     """
     power = float(Fraction(str(mstar_config['power'])))
     floor = mstar_config.get('floor_logmstar')
@@ -180,10 +183,19 @@ def load_mstar_weights(mstar_config: dict, catalog, cat_name: str, cat_type: str
     if not found.any():
         raise ValueError(f"[mstar weights] no object has a valid {col} in {path}")
     w = np.full(len(logm), np.nan)
-    w[found] = 10.**(power * logm[found])
-    if floor is not None:
-        w[found] += 10.**(power * float(floor))
-    floor_str = '' if floor is None else f" + M_min^{power:.6g}, log10 M_min {float(floor):.4f}"
-    print(f"[mstar weights] {cat_name}: M*^{power:.6g}{floor_str} from {col} of {path}; {found.sum()} of {len(w)} objects "
+    inside = mstar_config.get('floor_inside', False)
+    if not isinstance(inside, bool):
+        raise ValueError(f"[mstar weights] floor_inside must be true or false, got {inside!r}")
+    if inside and floor is None:
+        raise ValueError("[mstar weights] floor_inside needs floor_logmstar")
+    if inside:
+        w[found] = (10.**logm[found] + 10.**float(floor))**power
+        form = f"(M* + M_min)^{power:.6g}, log10 M_min {float(floor):.4f}"
+    else:
+        w[found] = 10.**(power * logm[found])
+        if floor is not None:
+            w[found] += 10.**(power * float(floor))
+        form = f"M*^{power:.6g}" + ('' if floor is None else f" + M_min^{power:.6g}, log10 M_min {float(floor):.4f}")
+    print(f"[mstar weights] {cat_name}: {form} from {col} of {path}; {found.sum()} of {len(w)} objects "
           f"with {col} > 0, N_eff/N {np.sum(w[found])**2 / np.sum(w[found]**2) / found.sum():.4f}")
     return w

@@ -6,6 +6,7 @@
 #   P (the default):  ksz_uniformweight ksz_mstar_p0p67 ksz_mstar_p0p67_floor10
 #   A: --estimators ksz_mstar_p0p33 ksz_mstar_p1p00 ksz_mstar_p0p33_floor10
 #   B: --estimators ksz_mstar_p0p67_floor05 ksz_mstar_p0p67_floor25 ksz_mstar_p1p00_floor10
+#   C (2026-11-25): --estimators ksz_mstar_p0p67_sum10
 # SNR and nulls: checks/mstarweight_grid_snr.py; known answer: checks/mstarweight_known_answer.py --grid
 stack:
   save: false # filtering read from filtering_dir
@@ -48,6 +49,12 @@ stack:
       power: '1'
       floor_logmstar: # floor10
         DESIY3_LRG_z2: 10.9359
+    p0p67_sum10: # (M* + M_min)^(2/3), the floor inside the power
+      col: 'LOGMSTAR'
+      power: '2/3'
+      floor_logmstar: # floor10
+        DESIY3_LRG_z2: 10.9359
+      floor_inside: true
   vshuffle: true # velocities shuffled among the stacked objects (after the catalogue mask)
   n_vshuffle: 1000
   save_samples: true

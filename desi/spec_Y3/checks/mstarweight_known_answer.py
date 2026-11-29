@@ -17,9 +17,11 @@ alone: 0 out, 0 in" for every sample), so the run checks the estimators but cann
 cuts apart, and the "objects dropped" line equals the total difference by construction. The "mean T of
 dropped / mean T of all" ratio is ill-conditioned where the mean temperature is near zero.
 With --grid: the outputs of configs/mstarweight_grid/ instead, every 'ksz_mstar_{label}' present compared with
-the offline weighted estimator, its weights rebuilt from the config (w = M*^p, or M*^p + M_min^p).
+the offline weighted estimator, its weights rebuilt from the config (w = M*^p, M*^p + M_min^p, or (M* + M_min)^p
+with floor_inside).
 Recorded --grid run: job 61712037 (log /pscratch/sd/r/rhliu/logs/mstarweight-grid-ka-20261120-191217.log), every
-grid estimator within 5.2e-13 relative of the offline one.
+grid estimator within 5.2e-13 relative of the offline one. Rerun after group C (ksz_mstar_p0p67_sum10): job 61996541
+(log /pscratch/sd/r/rhliu/logs/mstarweight-gridC-ka-20261125-125507.log), every grid estimator within 5.2e-13.
 """
 import argparse
 import glob
@@ -82,8 +84,10 @@ def grid_weightings(name):
 
 
 def grid_weight(logm, weighting, cat_name):
-    """w = (10^logm)^p, plus (10^floor)^p with a floor."""
+    """w = (10^logm)^p, plus (10^floor)^p with a floor, or (10^logm + 10^floor)^p with floor_inside."""
     p = float(Fraction(str(weighting['power'])))
+    if weighting.get('floor_inside', False):
+        return (10.**logm + 10.**float(weighting['floor_logmstar'][cat_name]))**p
     w = 10.**(p * logm)
     if 'floor_logmstar' in weighting:
         w = w + 10.**(p * float(weighting['floor_logmstar'][cat_name]))

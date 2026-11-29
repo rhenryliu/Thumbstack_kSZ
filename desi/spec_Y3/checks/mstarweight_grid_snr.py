@@ -15,7 +15,8 @@ every weighting 'ksz_mstar_{label}' present in the output folders against the un
 Writes the report and figures to desi/figures/YYYY-MM/MM-DD/ (the run date).
 Usage: python checks/mstarweight_grid_snr.py  (login node; reads text files only)
 Recorded run: 2026-11-20, after groups P, A and B (jobs 61703898, 61707251, 61710099);
-desi/figures/2026-11/11-20/mstarweight_grid_snr.txt.
+desi/figures/2026-11/11-20/mstarweight_grid_snr.txt. Rerun 2026-11-25, after group C (job 61995495);
+desi/figures/2026-11/11-25/mstarweight_grid_snr.txt.
 """
 import datetime
 import glob
@@ -32,7 +33,7 @@ ROOT = ROOT_M.replace('spec_Y3_DSigma_lensing_mstarweight/', 'spec_Y3_DSigma_len
 U = 'ksz_uniformweight'
 # the grid, in display order: M*^(2/3) and M*^(2/3) + M_min^(2/3) (lowest 10 %) first
 ORDER = ['ksz_mstar_p0p67', 'ksz_mstar_p0p67_floor10', 'ksz_mstar_p0p33', 'ksz_mstar_p1p00', 'ksz_mstar_p0p33_floor10',
-         'ksz_mstar_p0p67_floor05', 'ksz_mstar_p0p67_floor25', 'ksz_mstar_p1p00_floor10']
+         'ksz_mstar_p0p67_floor05', 'ksz_mstar_p0p67_floor25', 'ksz_mstar_p1p00_floor10', 'ksz_mstar_p0p67_sum10']
 SAMPLES = [('full', n) for n in FULL] + [(cap, 'DESIY3_LRG_z2') for cap in CAPS]
 
 
@@ -71,7 +72,7 @@ def main():
                            date.strftime('%Y-%m'), date.strftime('%m-%d'))
     os.makedirs(fig_dir, exist_ok=True)
     lines = [f"# Stellar-mass weighting grid, {FT} (the v2 filter); outputs {ROOT}",
-             "# w = M*^p (M* linear) or M*^p + M_min^p; objects with LOGMSTAR <= 0 dropped from every estimator"]
+             "# w = M*^p (M* linear), M*^p + M_min^p or (M* + M_min)^p; objects with LOGMSTAR <= 0 dropped from every estimator"]
     st = {}
     for field, name in SAMPLES:
         d = grid_dir(name, field)
@@ -140,17 +141,20 @@ def main():
     ax.set_xticks(range(len(ests)))
     ax.set_xticklabels(labels, rotation=30, ha='right')
     ax.set_ylabel('SNR / SNR unweighted')
-    ax.set_title(r'kSZ SNR by stellar-mass weighting ($w = M_*^p$ or $M_*^p + M_{\min}^p$), v2 filter')
+    ax.set_title(r'kSZ SNR by stellar-mass weighting ($w = M_*^p$, $M_*^p + M_{\min}^p$ or $(M_* + M_{\min})^p$), v2 filter')
     ax.legend(fontsize=8, ncol=2)
     fig.tight_layout()
     fig.savefig(os.path.join(fig_dir, 'mstarweight_grid_snr.png'), dpi=150)
 
-    # every full-sky sample: unweighted, M*^(2/3) and M*^(2/3) + M_min^(2/3) (lowest 10 %)
+    # every full-sky sample: unweighted, M*^(2/3) and one floored weighting (M_min of the lowest 10 %)
     full = [('full', n) for n in FULL if ('full', n) in st]
-    if full:
+    floored = (('ksz_mstar_p0p67_floor10', 'M*^(2/3) + M_min^(2/3)', 'mstarweight_grid_full.png'),
+               ('ksz_mstar_p0p67_sum10', '(M* + M_min)^(2/3)', 'mstarweight_grid_full_sum10.png'))
+    for e_floor, lab_floor, fig_name in floored:
+        if not full or not any(e_floor in st[key] for key in full):
+            continue
         fig, axes = plt.subplots(1, len(full), figsize=(3.3 * len(full), 3.6), squeeze=False)
-        curves = ((U, 'k', 'U'), ('ksz_mstar_p0p67', 'C1', 'M*^(2/3)'),
-                  ('ksz_mstar_p0p67_floor10', 'C2', 'M*^(2/3) + M_min^(2/3)'))
+        curves = ((U, 'k', 'U'), ('ksz_mstar_p0p67', 'C1', 'M*^(2/3)'), (e_floor, 'C2', lab_floor))
         for ax, key in zip(axes[0], full):
             for j, (e, c, lab) in enumerate(curves):
                 if e not in st[key]:
@@ -164,7 +168,7 @@ def main():
             ax.legend(fontsize=7)
         axes[0][0].set_ylabel('kSZ stack, v2 filter [map units]')
         fig.tight_layout()
-        fig.savefig(os.path.join(fig_dir, 'mstarweight_grid_full.png'), dpi=150)
+        fig.savefig(os.path.join(fig_dir, fig_name), dpi=150)
 
     # LRG z2 by cap: unweighted and the advisor's two weightings
     if all((f, 'DESIY3_LRG_z2') in st for f in ('full',) + CAPS):
