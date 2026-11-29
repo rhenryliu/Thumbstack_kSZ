@@ -1,7 +1,7 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-24. **Phase 0, decision tests T1–T9 and T15,
+to resume from this file alone. Last update: 2026-11-29 (the first block below; the rest is as of 2026-11-24). **Phase 0, decision tests T1–T9 and T15,
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
 lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
 provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3), that comparison with
@@ -12,9 +12,60 @@ comments (central-hole filters, mass-differential test, further checks; 2026-11-
 complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
+## Work of 2026-11-29 (delegated; from `docs/tsz_handoff.md` in the main checkout: task 4 and task 1, stage 1)
+
+**Read this block first when resuming.** Three units, each written and tested by a subagent, checked by the
+orchestrator against the output files, reviewed (code-reviewer, no Critical findings) and committed on `tsz`. Nothing is
+running or queued. Every number is provisional. `$FIG` = the main checkout's `desi/figures/2026-11/11-29/` (git-ignored).
+
+| Unit | State | Where |
+|---|---|---|
+| Task 4b: the CIB-deprojected minus the fiducial y map at 5–15′ with paired errors | committed `3ba49a3`; ran (login node) | `desi/spec_Y3/checks/tsz_ymap_diff_wide.py`; `$TSZ/wide_hole/ymap_diff/`; `$FIG/tsz_ymap_diff_wide_*` |
+| Task 4a: the objects kept at 5–15′ stacked at 1–6′ (`wide-kept`, `wide-dropped`) | committed `0850c1a`; selections written, stacks run (job 62221132, interactive, 13 min 25 s, COMPLETED 0:0), comparison run | `make_tsz_wide_selections.py`, `configs/tsz/wide_selections.yaml`, `configs/tsz/widesel_stack_*.yaml`, `slurm/tsz_widesel_stack.sh`, `checks/tsz_wide_subset_check.py`, `tests/test_tsz_wide_selections.py`; `$TSZ/selections/{data,random-s1}/…/wide-{kept,dropped}.npz`, `$TSZ/stacks/widesel_*`, `$TSZ/widesel/compare/`; `$FIG/tsz_wide_subset_*` |
+| Task 1, stage 1: mock-sample reweighting machinery (no prior, no fit to the data) | committed `d8b87e2`; `--check` and `--diagnostic` run (login node) | `desi/spec_Y3/tsz_mock_reweight.py`, `configs/tsz/mock_reweight.yaml`, `tests/test_tsz_mock_reweight.py`; `$TSZ/mock_reweight/{checks,diagnostic}/`; `$FIG/tsz_mock_reweight_*` |
+
+Findings (sources: the tables named above):
+
+- **4b.** At `random-s1` positions the two y maps do not differ: the summed CAP (`diskring`) difference is within about
+  1σ of zero in every sample (LRG 1: +0.07 ± 0.23 against +0.98 ± 0.23 at galaxy minus random positions, 1e-12 sr; paired
+  jackknife errors). The six-aperture χ² of the random-position difference against zero is 4.1–11.6 for 6 in the LRG bins
+  and 22.7 for BGS (PTE 0.0009). At galaxy positions the difference first exceeds 3σ at R = 7′ in every sample and filter
+  (1.7–3.4 physical Mpc across the samples). Three slips in `docs/tsz_wide_hole_results.md` (not edited): the LRG 1
+  CIB-deprojected random sum of section 5.5 is −0.51, not −0.52 (the table used bootstrap means); "5.5–6.4σ" at 7′ is
+  5.5–6.3σ; "fid − cib between −0.27 and +0.13" has the sign label inverted.
+- **4a.** The objects kept at 5–15′ do not carry more y at 1–6′ than the full sample. Kept over full, the v2 filter
+  (`DSigma_lensing`), fiducial y map: 0.82–0.89 (LRG 1–4) and 0.50 (BGS) with the full sample's `random-s1+s2` correction,
+  0.95–1.12 and 1.17 with the mask-matched one (`random-s1` restricted by its own `wide-kept`); the mask-matched minus the
+  full-sample correction is positive in all 20 (sample, filter, y map) cases, at 0.3–2.6σ. Data over FLAMINGO L1_m9
+  (`widemask_lensfit`), LRG 1, fiducial y map, kept objects at 1–6′ with mask-matched randoms: 0.431 ± 0.079 (v2 filter)
+  and 0.570 ± 0.131 (central-hole v2 filter, 1.96′), against 0.405 ± 0.029 and 0.591 ± 0.048 for the full sample and
+  0.914 ± 0.170 and 1.131 ± 0.236 for the same objects at 5–15′. So the rise from 1–6′ to 5–15′ is not the object
+  selection. Limit: the simulated wide mask models only the cluster holes.
+- **Task 1, stage 1.** The forward model reproduces `$TSZ/sims/hole/summary/` for every target, simulation and variant
+  (largest scaled difference 2.5e-14) and the stored six-bin lensing fits of `$TSZ/mass_differential/full/` to their six
+  digits. The closure test with noise FAILS as defined (1 FAIL of 1323 rows): with a simple test weight family the
+  lensing constrains about three directions (Fisher eigenvalues 64.9, 14.2, 3.0, 0.015); τ and ΔΣ are recovered, y and the
+  host-mass tail fractions are not, and the bin edges make the objective piecewise constant so a least-squares fit stops
+  early. A posterior needs a sampler with an explicit prior, not a minimiser with linearised errors. Response table
+  (`lensfit`, LRG 1, FLAMINGO L1_m9): satellites in hosts of M500c ≥ 10^14 M☉ carry 47% of the summed y and 18% of the
+  summed ΔΣ. Simulated stellar masses are heavily tied (5,772 distinct values among 944,575 galaxies), so the six-bin
+  rank cuts fall inside tie groups and the existing six-bin simulated y depends on the order within ties (up to 1.4% for
+  LRG 1 `centrals`, 13.7% in one BGS bin; `tie_order` in the config).
+
+Not done, waiting on the user: the prior for task 1, stage 2 (what a weight may depend on, its flexibility in host mass,
+hard limits, the stellar-mass mapping); task 2 (foreground bound); task 3 (external cluster catalogue, needs approval);
+a ring-filter run for true differential annuli of the y-map difference (only if wanted).
+
+Moved to trash (all created by this work, superseded by reruns): `$TSZ/widesel/compare` (pre-stack tables) and
+`$TSZ/mock_reweight/{checks,diagnostic}` (pre-fix runs) to the same paths under
+`/pscratch/sd/r/rhliu/trash/projects/Weak_lensing/tsz_measurements/ACTxDESI/`; the pre-stack
+`tsz_wide_subset_summary.md` and the pre-fix `tsz_mock_reweight_*` files of `$FIG` to
+`~/trash/projects/repos/ThumbStack_kSZ/desi/figures/2026-11/11-29/`. Rehearsal folders kept: `$TSZ/selections_rehearsal_wide/`,
+`$TSZ/widesel_rehearsal/`.
+
 ## Follow-up work in progress (2026-11-23/24, delegated; decisions U34–U45, S66–S88)
 
-**Read this block first when resuming.** Three plans approved by the user after the advisor's comments (a negative
+Three plans approved by the user after the advisor's comments (a negative
 CIB/dust residual is degenerate with a tSZ deficit; smoothing spreads the central CIB into every aperture):
 
 1. **Central-hole v2 filter (`DSigma_lensing_hole`)**: ΔΣ_h(R) = Σ̄(r_h < r < R) − Σ(R) averaged over the lensing
