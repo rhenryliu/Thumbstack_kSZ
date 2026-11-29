@@ -1,0 +1,90 @@
+# Mock-sample reweighting machinery (tsz_mock_reweight.py): a simulated mock sample as weights on the simulated galaxies of
+# the hole-restack per-galaxy files; forward model of y, tau (the v2 filter (`DSigma_lensing`) and the central-hole v2
+# filter (`DSigma_lensing_hole`)) and of the lensing Delta Sigma in the six stellar-mass bins; the lensing v2.1 likelihood;
+# checks and a diagnostic for choosing a prior. Machinery only: NO prior is chosen here (the user's decision) and nothing is
+# fitted to the real lensing to produce a result for y. Every writer refuses an existing file. Provisional.
+#   python desi/spec_Y3/tsz_mock_reweight.py -p desi/spec_Y3/configs/tsz/mock_reweight.yaml --check
+#   python desi/spec_Y3/tsz_mock_reweight.py -p desi/spec_Y3/configs/tsz/mock_reweight.yaml --diagnostic
+#   (rhliu_tSZ; from the repository root; OMP_NUM_THREADS=1)
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  per_halo: '{tsz_root}/sims/hole/per_halo/{target}/{sim}.npz'    # + .json sidecar (hole_restack.py --assemble)
+  summary_dir: '{tsz_root}/sims/hole/summary'                     # hole_restack.py --summary: check 1 reproduces it
+# The lensing readers (tables, joint covariance, n_jk), the sample -> simulation target mapping (through its
+# hole_compare_config: LRG_z3 and LRG_z4 share LRG_z34), cond_max and gamma_max are this config's (read, not changed)
+mass_differential_config: configs/tsz/mass_differential_full.yaml
+output:
+  checks_dir: '{tsz_root}/mock_reweight/checks'
+  diagnostic_dir: '{tsz_root}/mock_reweight/diagnostic'
+  figure_dir: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/2026-11/11-29   # git-ignored checkout
+  figure_prefix: tsz_mock_reweight_
+
+# The filters of the per-galaxy files (hole_restack.yaml), in order
+filters:
+  - {name: v2, filter_type: DSigma_lensing}
+  - {name: hole2, filter_type: DSigma_lensing_hole, hole_edge_index: 2}     # r_hole = 1.956'
+  - {name: hole3, filter_type: DSigma_lensing_hole, hole_edge_index: 3}     # r_hole = 2.589'
+r_min_arcmin: 2.875            # sums over R0 >= r_min (bins 3-8, valid for both holes), as the summary
+percentiles: [0, 20, 40, 60, 80, 90, 100]   # the six stellar-mass bins (weighted percentiles of the proxy)
+
+# SCIENCE CHOICES of the union path (a weight per union galaxy; not used by the members path that reproduces the summary):
+# union_proxy: the mass proxy the reweighted sample's stellar-mass bins are cut on. 'log10_mstar' = log10 of the true
+#   simulated stellar mass (the proxy__ of every abundance-matched and HOD variant except scatter0.2, whose proxy carries
+#   0.2 dex scatter). No photometric-mass errors are forward-modelled.
+# tie_order: the simulated stellar masses are quantised (many exact ties); a percentile cut inside a tie block is decided
+#   by the order of the tied galaxies: 'input' = union order (sorted subhalo index), 'random' = a seeded permutation.
+union_proxy: log10_mstar
+tie_order: input
+tie_seed: 20261129
+
+stats:
+  host_mass_column: host_m500c_msun      # Msun (the other host columns are Msun/h)
+  thresholds_log10: [13.5, 14.0, 14.3]   # weighted fractions of the sample above these host masses
+
+lensing:
+  cond_max: 1.0e+5             # as mass_differential_full.yaml: a covariance with a larger condition number is refused
+
+check:
+  targets: [LRG_z1, LRG_z2, LRG_z34, BGS]
+  rtol: 1.0e-10                # check 1: max |a - b| / max |b| over the radial bins of a profile (|b| for the sums)
+  fits_csv: '{tsz_root}/mass_differential/full/fits.csv'
+  lensing_bins_csv: '{tsz_root}/mass_differential/full/lensing_bins.csv'
+  fits_rtol: 2.0e-5            # check 2: relative, the stored tables hold 6 significant figures
+  lensing_bins_sims: [FLAMINGO_L1_m9]   # lensing_bins.csv rows compared for these simulations (prefixes)
+  tie_variants: [lensfit, cap2e14, centrals]   # union path against members path (information rows)
+  lensing_samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]   # condition numbers and Hartlap factors of every form
+
+# Check 3. The fixture family is a TEST FIXTURE for closure tests, NOT a proposed prior.
+closure:
+  target: LRG_z1
+  sim: FLAMINGO_L1_m9_67
+  sample: LRG_z1
+  form: sum6
+  fixture:
+    host_column: host_m500c_msun
+    host_edges_log10: [13.0, 13.5, 14.0]   # four host bins
+    fixed_bin: 0                           # its factor is 1 (normalisation)
+    satellite: true                        # free satellite/central factor
+  truth: [0.2, -0.3, 0.5, -0.4]            # ln factors of host bins 1, 2, 3 and ln satellite factor (closure only)
+  base: lensfit
+  n_realisations: 30
+  seed: 20261129
+  diff_step: 0.05              # finite-difference step in ln factor (bin edges move by whole galaxies: a smaller step
+                               # makes the Jacobian noisy)
+  bound: 6.0                   # |ln factor| <= bound
+  noise_free_tol: 0.1          # max |predicted - true| / predicted error, noise-free closure
+  pull_bias_tol: 3.0           # max |mean pull| / (pull std / sqrt(n)) over the predictions
+  recovery_targets: [cap2e14, centrals]
+  recovery_bases: [union, lensfit]
+
+diagnostic:
+  target: LRG_z1
+  sim: FLAMINGO_L1_m9_67
+  sample: LRG_z1
+  host_column: host_m500c_msun
+  host_edges_log10: [12.5, 13.0, 13.5, 14.0, 14.3, 14.6]
+  mstar_edges_log10: [10.5, 10.75, 11.0, 11.25, 11.5, 11.75, 12.0]
+  reference_variants: [lensfit, hod_fit]
+  epsilon: 0.2                 # central differences in ln w_cell (0.05: edge shot noise up to ~10% of the largest
+                               # derivative; 0.2: smaller noise, O(eps^2) nonlinearity)
+  ymap: nilc-fid               # the data y error (v2 filter, six-bin joint stack)
