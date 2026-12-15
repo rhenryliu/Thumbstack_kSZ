@@ -587,3 +587,107 @@ def test_outer_sums_and_overlap(tmp_path):
             assert row['n_stacked_only_standard'] == int(np.sum(m0 & ~m))
     with pytest.raises(ValueError, match='bins R0'):
         H.run_sample(dict(cfg, outer_r_min=1.25), 'S', cfg['samples']['S'], n_boot=5, write=False, guard=False)
+
+
+##################################################################################
+# jackknife.centres_file: patches assigned to given centres (e.g. the tSZ joint jackknife's)
+
+def _outputs(root):
+    """{relative path: (arrays dict without meta, meta dict)} of every .npz under root/hole/ksz."""
+    out = {}
+    base = os.path.join(root, 'hole', 'ksz')
+    for dp, _, fns in os.walk(base):
+        for fn in fns:
+            if fn.endswith('.npz'):
+                with np.load(os.path.join(dp, fn)) as f:
+                    out[os.path.relpath(os.path.join(dp, fn), base)] = (
+                        {k: f[k] for k in f.files if k != 'meta'}, json.loads(str(f['meta'])))
+    return out
+
+
+VOLATILE = ('timestamp', 'timing_s', 'git_commit', 'git_dirty', 'script')
+
+
+def test_given_centres_reproduce_fitted_patches_and_absent_key_adds_nothing(tmp_path):
+    n = 1200
+    keep = np.arange(n) % 2 == 0
+    cfg, _, _ = write_inputs(tmp_path, n=n, sels={'half': keep})
+    cfg['n_vshuffle'] = 5
+    spec = cfg['samples']['S']
+    # A: no centres_file (the default path): fitted centres, nothing new in the outputs
+    resA = H.run_sample(cfg, 'S', spec, n_boot=40, write=True, guard=False)
+    outA = _outputs(str(tmp_path))
+    assert resA['jk_centres'].shape == (8, 3) and resA['jk_centres_record'] is None
+    for arrays, meta in outA.values():
+        assert 'jk_centres' not in arrays and 'jackknife_centres' not in meta
+        assert 'ASSIGNED to the given centres' not in meta['what']
+    # B: the fitted centres given back through centres_file: bit-identical arrays, the centres recorded
+    cfile = os.path.join(str(tmp_path), 'centres', 'S.npz')
+    os.makedirs(os.path.dirname(cfile))
+    np.savez(cfile, my_centres=resA['jk_centres'])
+    cfgB = json.loads(json.dumps(cfg))
+    cfgB['output']['dir'] = '{tsz_root}/hole/ksz_B'
+    cfgB['jackknife'].update(centres_file='{tsz_root}/centres/{sample}.npz', centres_key='my_centres')
+    resB = H.run_sample(cfgB, 'S', spec, n_boot=40, write=True, guard=False)
+    os.rename(os.path.join(str(tmp_path), 'hole', 'ksz'), os.path.join(str(tmp_path), 'hole', 'ksz_A'))
+    os.rename(os.path.join(str(tmp_path), 'hole', 'ksz_B'), os.path.join(str(tmp_path), 'hole', 'ksz'))
+    outB = _outputs(str(tmp_path))
+    assert sorted(outA) == sorted(outB)
+    for rel, (arrA, metaA) in outA.items():
+        arrB, metaB = outB[rel]
+        assert set(arrB) == set(arrA) | {'jk_centres'}
+        for k, v in arrA.items():
+            np.testing.assert_array_equal(arrB[k], v, err_msg=f"{rel} {k}")
+        np.testing.assert_array_equal(arrB['jk_centres'], resA['jk_centres'])
+        rec = metaB['jackknife_centres']
+        assert rec['path'] == os.path.realpath(cfile) and rec['key'] == 'my_centres'
+        assert 'Jackknife patches: the union objects ASSIGNED' in metaB['what']
+        for k in set(metaA) | set(metaB):
+            if k not in VOLATILE + ('jackknife_centres', 'what', 'config'):
+                assert metaA.get(k) == metaB.get(k), (rel, k)
+    # C: other centres: the same profiles, other jackknife errors
+    other = np.random.default_rng(3).normal(size=(8, 3))
+    other /= np.linalg.norm(other, axis=1)[:, None]
+    np.savez(cfile.replace('S.npz', 'S2.npz'), centres=other)
+    cfgC = json.loads(json.dumps(cfg))
+    cfgC['jackknife']['centres_file'] = '{tsz_root}/centres/{sample}2.npz'
+    resC = H.run_sample(cfgC, 'S', spec, n_boot=40, write=False, guard=False)
+    for fn in cfg['filters']:
+        np.testing.assert_array_equal(resC['arrays'][fn]['profile_uK'], resA['arrays'][fn]['profile_uK'])
+        assert not np.allclose(resC['arrays'][fn]['err_jk_uK'], resA['arrays'][fn]['err_jk_uK'])
+    np.testing.assert_array_equal(resC['jk_centres'], other)
+    # refusals: wrong number of centres, missing key, not unit vectors
+    with pytest.raises(ValueError, match='expected'):
+        H.run_sample(dict(cfgC, jackknife=dict(cfgC['jackknife'], n_patch=9)), 'S', spec, n_boot=5, write=False,
+                     guard=False)
+    with pytest.raises(ValueError, match='no array'):
+        H.run_sample(dict(cfgC, jackknife=dict(cfgC['jackknife'], centres_key='nope')), 'S', spec, n_boot=5,
+                     write=False, guard=False)
+    np.savez(cfile.replace('S.npz', 'S3.npz'), centres=2 * other)
+    with pytest.raises(ValueError, match='unit vectors'):
+        H.run_sample(dict(cfgC, jackknife=dict(cfgC['jackknife'], centres_file='{tsz_root}/centres/{sample}3.npz')),
+                     'S', spec, n_boot=5, write=False, guard=False)
+
+
+def test_given_centres_never_overwrite_existing_outputs(tmp_path):
+    cfg, _, _ = write_inputs(tmp_path, n=600)
+    cfg['n_vshuffle'] = 0
+    spec = cfg['samples']['S']
+    res = H.run_sample(cfg, 'S', spec, n_boot=20, write=True, guard=False)        # no key: the production layout
+    H.run_sample(cfg, 'S', spec, n_boot=20, write=True, guard=False)              # without the key: rewritten as before
+    cfile = os.path.join(str(tmp_path), 'centres.npz')
+    np.savez(cfile, centres=res['jk_centres'])
+    base = os.path.join(str(tmp_path), 'hole', 'ksz', 'S')
+    files = sorted(os.path.join(dp, f) for dp, _, fns in os.walk(base) for f in fns)
+    before = {p: open(p, 'rb').read() for p in files}
+    cfgK = json.loads(json.dumps(cfg))
+    cfgK['jackknife']['centres_file'] = cfile                                    # a copied config, same output.dir
+    with pytest.raises(FileExistsError, match='nothing is overwritten'):
+        H.run_sample(cfgK, 'S', spec, n_boot=20, write=True, guard=False)
+    after = sorted(os.path.join(dp, f) for dp, _, fns in os.walk(base) for f in fns)
+    assert after == files and all(open(p, 'rb').read() == before[p] for p in files)
+    # a new output.dir is written once, then refused
+    cfgK['output']['dir'] = '{tsz_root}/hole/ksz_new'
+    H.run_sample(cfgK, 'S', spec, n_boot=20, write=True, guard=False)
+    with pytest.raises(FileExistsError):
+        H.run_sample(cfgK, 'S', spec, n_boot=20, write=True, guard=False)

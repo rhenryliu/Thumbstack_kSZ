@@ -1,0 +1,49 @@
+# The kSZ stack of hole_ksz_LRG.yaml (the v2 filter (`DSigma_lensing`) and the central-hole v2 filter
+# (`DSigma_lensing_hole1.96`, `_hole2.59`); tsz_hole_ksz.py) RE-RUN with the jackknife patches of the tSZ joint jackknife:
+# the union objects are assigned to the k-means centres of $TSZ/hole/compare/joint_jk/{sample}.npz (jackknife.centres_file),
+# so that the kSZ and the tSZ leave-one-out samples share patch ids (the joint y-tau jackknife of tsz_hole_teff_joint.py).
+# Profiles are unchanged (the guard and tsz_hole_teff_joint.py check them against $TSZ/hole/ksz/); only the jackknife
+# changes. Cheap on purpose: full sample only (selections: []), no velocity shuffles (n_vshuffle: 0) and a small
+# bootstrap (n_boot: 200; its errors are not used here, the production ones are in $TSZ/hole/ksz/). New output folder.
+#   python -u desi/spec_Y3/tsz_hole_ksz.py -p desi/spec_Y3/configs/tsz/hole_ksz_LRG_tszpatches.yaml [--samples ...]
+output:
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI'
+  dir: '{tsz_root}/hole/ksz_tszpatches'  # NEW folder (production: {tsz_root}/hole/ksz)
+filtering: # the driver's layout; {limit} is '' or '_limitN'
+  template: '{tsz_root}/spec_Y3_{filter}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}{limit}/{cat}/{filter}_filtering.npz'
+  map_tag: 'hilc-fullres-tt-17000' # /pscratch/sd/b/boryanah/ACTxDESI/ACT/hilc_fullRes_TT_17000.fits, uK
+  mask_tag: 'kszmask' # the kSZ mask, as the Phase 1 configs (wide_mask_GAL070_apod_1.50_deg_wExtended_srcfree_Will.fits)
+  positions: 'data'
+  field: 'full'
+  filter_cut: 'no_src_with_cluster_mask'
+filters: ['DSigma_lensing', 'DSigma_lensing_hole1.96', 'DSigma_lensing_hole2.59']
+filter_sources: # the hILC filtering runs write only the hole filters: the v2 filter comes from the production text
+  DSigma_lensing: production # DSigma_lensing_filtmap.txt / _filtmask.txt under production.template (read only)
+common_mask: false # each filter keeps the objects of its own catalogMask (production); true: the intersection
+ps_flag_max_differing_rows: 0 # point-source flags of a hole .npz against the v2 filter's text, every row: fail above this
+outer_r_min: 2.875 # tau_sum_outer6 / ksz_sum_outer6: the bins R0 >= 2.875', valid for both holes
+outer_n_bins: 6
+production: # read only: the v2 filter's per-object text files, the guard and --check production
+  root: '/pscratch/sd/r/rhliu/projects/Weak_lensing/ksz_measurements/ACTxDESI'
+  template: '{ksz_root}/spec_Y3_DSigma_lensing/{sub}full_no_src_with_cluster_mask_zeroV/{cat}/'
+  tol: 1.0e-10
+selection_template: '{tsz_root}/selections/data/full_no_src_with_cluster_mask/{cat}/{sel}.npz'
+selections: [] # full sample only (hole_ksz_LRG.yaml: the stellar-mass thirds)
+n_boot: 200 # small: not used by tsz_hole_teff_joint.py (production: 10000)
+seed: 20261123
+boot_batch: 8 # resamples per matrix product (memory per worker ~ 2 x batch x N_union x 8 bytes)
+n_vshuffle: 0 # no velocity shuffles (production: 200)
+vshuffle_seed0: 0 # ThumbStack's seeds 0..n-1
+jackknife: {enabled: true, method: kmeans, n_patch: 100, seed: 1, n_iter: 50, n_sample: 200000, centres_file: '{tsz_root}/hole/compare/joint_jk/{sample}.npz', centres_key: centres} # the tSZ patches (seed, n_iter, n_sample unused)
+save_samples: true
+conversion: {T_CMB_K: 2.7255, v_los_km_s: 300.0, c_km_s: 299792.458} # as configs/tsz/ksz_noclusters_offline.yaml
+check: # --check production
+  selection_driver: '{ksz_root}/spec_Y3_DSigma_lensing_mstar/{sel}/{sub}full_no_src_with_cluster_mask_zeroV/{cat}/' # catalogue_mean runs
+  subset_mean_driver: '{ksz_root}/spec_Y3_DSigma_lensing/{sub}full_no_src_with_cluster_mask_zeroV_{name}/{cat}/' # production masscut
+  subset_mean_driver_names: {mstar-bin0of3: mbin0of3, mstar-bin1of3: mbin1of3, mstar-bin2of3: mbin2of3}
+  n_boot_thumbstack: 5 # ThumbStack's own first bootstrap resamples, re-coded, against the driver's samples
+samples: # r_V and catalogues as configs/tsz/ksz_noclusters_offline.yaml (production LRG_dsigma_lensing_full_zeroV.yaml)
+  LRG_z1: {cat: DESIY3_LRG_z1, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z1/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z2: {cat: DESIY3_LRG_z2, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z2/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z3: {cat: DESIY3_LRG_z3, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z3/catalog_full_no_src_with_cluster_mask.txt}
+  LRG_z4: {cat: DESIY3_LRG_z4, sub: '', r_V: 0.65, catalogue: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/DESIY3_LRG_z4/catalog_full_no_src_with_cluster_mask.txt}

@@ -53,7 +53,12 @@ Errors.
   patches); a patch empty for a set is left out of that set's jackknife, as tsz_stack.py does. In the jackknife (and
   in the bootstrap) the mean velocity removed, the stacked mask (outlier cut) and the patches are fixed; std(v) and
   the sums are recomputed. The joint jackknife covariance of many sets (p = sets x bins) has rank <= n_patch - 1 and
-  is not invertible with 100 patches; use it per set or for small blocks.
+  is not invertible with 100 patches; use it per set or for small blocks. Optional ``jackknife.centres_file`` (a
+  template with {tsz_root} and {sample}) and ``centres_key`` (default 'centres'): the union objects are assigned to
+  those (n_patch, 3) centres instead (e.g. the tSZ joint jackknife's, so that the tSZ and kSZ leave-one-out samples
+  share patch ids); the outputs then carry jk_centres and meta jackknife_centres (file, key, sha256), and an existing
+  ksz_hole.npz or joint_filters_full.npz of the sample is refused (FileExistsError, nothing written). Without the key
+  nothing changes.
 - Saved covariances are raw: bootstrap np.cov (ddof = 1), jackknife (n - 1) / n sum, shuffle np.cov (ddof = 1), no
   Hartlap factor. The summary's chi2_boot, chi2_jk, null_chi2 and chi2_vs_shuffle apply the Hartlap factor;
   frac_shuffles_ge does not (and 0 means < 1 / (n_vshuffle + 1)).
@@ -510,6 +515,38 @@ def joint_bootstrap(n_union: int, blocks: Dict, n_boot: int, seed: int, nproc: i
     return out
 
 
+def load_centres(cfg: Dict, sample: str, n_patch: int) -> Tuple[Optional[np.ndarray], Optional[Dict]]:
+    """The jackknife patch centres given by the config (``jackknife.centres_file``), or (None, None) without the key.
+
+    ``centres_file`` is a template with ``{tsz_root}`` (output.root) and ``{sample}``; ``centres_key`` (default
+    'centres') names the (n_patch, 3) array of unit vectors in that .npz (e.g. the tSZ joint jackknife's
+    $TSZ/hole/compare/joint_jk/{sample}.npz). The objects are then assigned to these centres (tsz_stack.kmeans_patches
+    with centres=) instead of k-means being fitted, so that patch id i is the same sky patch as in that file.
+
+    Returns:
+        (centres, record): record holds the path (real), key, size, mtime and sha256 of the file and of the array.
+
+    Raises:
+        ValueError: If the array is not (n_patch, 3) of finite unit vectors.
+    """
+    jk_cfg = cfg.get('jackknife') or {}
+    if not jk_cfg.get('centres_file'):
+        return None, None
+    path = jk_cfg['centres_file'].format(tsz_root=cfg['output']['root'], sample=sample)
+    key = jk_cfg.get('centres_key', 'centres')
+    with np.load(path, allow_pickle=False) as f:
+        if key not in f.files:
+            raise ValueError(f"{path}: no array {key!r} (keys {f.files})")
+        c = np.asarray(f[key], dtype=np.float64)
+    if c.shape != (n_patch, 3) or not np.all(np.isfinite(c)) or \
+            not np.allclose(np.linalg.norm(c, axis=1), 1., rtol=0, atol=1e-9):
+        raise ValueError(f"{path}[{key}]: shape {c.shape}, expected ({n_patch}, 3) finite unit vectors "
+                         "(jackknife.n_patch must equal the number of given centres)")
+    rec = dict(file_info(path), key=key, file_sha256=sha256(path),
+               array_sha256=hashlib.sha256(np.ascontiguousarray(c).tobytes()).hexdigest())
+    return c, rec
+
+
 def jackknife_sums(blocks: Dict, labels: np.ndarray, n_patch: int) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
     """Leave-one-patch-out sums of every block.
 
@@ -821,18 +858,24 @@ def run_sample(cfg: Dict, sample: str, spec: Dict, source: str = 'npz', n_boot: 
     # jackknife
     jk_cfg = cfg.get('jackknife') or {}
     do_jk = bool(jk_cfg.get('enabled', True))
-    jk_raw, n_patch = None, None
+    jk_raw, n_patch, jk_centres, centres_rec = None, None, None, None
     if do_jk:
         import tsz_stack
         t2 = time.time()
         n_patch = int(jk_cfg.get('n_patch', 100))
+        given, centres_rec = load_centres(cfg, sample, n_patch)
         cat = tsz_stack.read_catalogue(spec['catalogue'], {'ra': 0, 'dec': 1})
         ra, dec = cat['ra'][:n_rows][U], cat['dec'][:n_rows][U]
-        labels, _ = tsz_stack.kmeans_patches(ra, dec, n_patch, seed=int(jk_cfg.get('seed', 1)),
-                                             n_iter=int(jk_cfg.get('n_iter', 50)),
-                                             n_sample=int(jk_cfg.get('n_sample', 200000)))
+        if given is None:
+            labels, jk_centres = tsz_stack.kmeans_patches(ra, dec, n_patch, seed=int(jk_cfg.get('seed', 1)),
+                                                          n_iter=int(jk_cfg.get('n_iter', 50)),
+                                                          n_sample=int(jk_cfg.get('n_sample', 200000)))
+        else:   # assigned to the given centres (e.g. the tSZ joint jackknife's), not fitted
+            labels, jk_centres = tsz_stack.kmeans_patches(ra, dec, n_patch, centres=given)
         jk_raw = jackknife_sums(blocks, labels, n_patch)
-        print(f"[hole-ksz] {sample}: jackknife on {n_patch} patches in {time.time() - t2:.1f} s", flush=True)
+        print(f"[hole-ksz] {sample}: jackknife on {n_patch} patches "
+              f"({'fitted' if given is None else 'given centres ' + centres_rec['path']}) in {time.time() - t2:.1f} s",
+              flush=True)
 
     # shuffles
     t3 = time.time()
@@ -860,7 +903,8 @@ def run_sample(cfg: Dict, sample: str, spec: Dict, source: str = 'npz', n_boot: 
     res = {'sample': sample, 'filters': filters, 'recs': recs, 'sets': sets, 'per': per, 'sels': sels,
            'sel_info': sel_info, 'n_boot': n_boot, 'n_patch': n_patch, 'n_shuffle': n_sh, 'n_union': len(U),
            'tau_per_uK': factor, 'checks': checks, 'mu_cat': mu_cat,
-           'timing_s': {'total': time.time() - t0, 'bootstrap': t_boot},
+           'timing_s': {'total': time.time() - t0, 'bootstrap': t_boot}, 'jk_centres': jk_centres,
+           'jk_centres_record': centres_rec,
            'overlap': {(fn, sel): (int(np.sum(sets[(fn, sel, 'catalogue_mean')]['mask']
                                               & ~sets[(std, sel, 'catalogue_mean')]['mask'])),
                                    int(np.sum(sets[(std, sel, 'catalogue_mean')]['mask']
@@ -1043,10 +1087,22 @@ def write_outputs(cfg: Dict, res: Dict, spec: Dict) -> None:
         r_min = float(cfg.get('outer_r_min', 2.875))
         meta.update(standard=std, what=WHAT.replace(NOTE, '') + cap_note(r_min))
         note_x = cap_note(r_min)
+    extra = {}
+    if res.get('jk_centres_record') is not None:   # jackknife.centres_file: patches assigned to given centres
+        # never overwrite (e.g. a rerun, or a copied config pointing at $TSZ/hole/ksz/): checked before any write
+        for p in [os.path.join(out_dir, res['sample'], fn, 'ksz_hole.npz') for fn in res['arrays']] + \
+                [os.path.join(out_dir, res['sample'], 'joint_filters_full.npz')]:
+            if os.path.exists(p):
+                raise FileExistsError(f"{p} exists: with jackknife.centres_file nothing is overwritten (choose a "
+                                      "new output.dir)")
+        meta['jackknife_centres'] = res['jk_centres_record']
+        meta['what'] = CENTRES_NOTE + meta['what']
+        note_x = CENTRES_NOTE + note_x
+        extra['jk_centres'] = res['jk_centres']
     for fn, a in res['arrays'].items():
         d = os.path.join(out_dir, res['sample'], fn)
         tsz_stack.save_npz_atomic(os.path.join(d, 'ksz_hole.npz'), root,
-                                  meta=np.array(json.dumps(dict(meta, filter=fn), default=str)), **a)
+                                  meta=np.array(json.dumps(dict(meta, filter=fn), default=str)), **a, **extra)
         note = (f"kSZ, ksz_uniformweight, {fn} (r_hole = {res['filters'][fn]['r_hole']:g}'), {res['sample']} "
                 f"(tsz_hole_ksz.py, {datetime.date.today().isoformat()}): valid bins only; errors from {res['n_boot']} "
                 f"joint bootstrap resamples (and a {res['n_patch']}-patch jackknife); {res['n_shuffle']} velocity shuffles "
@@ -1058,7 +1114,7 @@ def write_outputs(cfg: Dict, res: Dict, spec: Dict) -> None:
     tsz_stack.save_npz_atomic(os.path.join(out_dir, res['sample'], 'joint_filters_full.npz'), root,
                               meta=np.array(json.dumps(dict(meta, what='full sample across (filter, bin). ' + meta['what']),
                                                        default=str)),
-                              **jf)
+                              **jf, **extra)
     print(f"[hole-ksz] {res['sample']}: wrote {os.path.join(out_dir, res['sample'])}", flush=True)
 
 
@@ -1068,6 +1124,8 @@ NOTE = ("Saved covariances are raw (bootstrap and shuffle np.cov ddof = 1, jackk
         "comparable between filters; ksz_sum_outer6 / tau_sum_outer6 (R0 >= 2.875', six bins valid for every filter) "
         "are. n_stacked_only_this_filter / n_stacked_only_standard: objects in this filter's stacked mask and not in "
         "the v2 filter's, and the reverse, for the same selection.")
+CENTRES_NOTE = ("Jackknife patches: the union objects ASSIGNED to the given centres of jackknife.centres_file (meta "
+                "jackknife_centres, array jk_centres), not fitted by k-means. ")
 WHAT = ("ksz_uniformweight on the valid bins; sets labelled selection|convention; covariances joint over (set, bin) "
         "in set_labels order. In the bootstrap and the jackknife the mean velocity removed, the stacked mask and the "
         "patches are fixed (std(v) and the sums are recomputed); the joint jackknife covariance across many sets has "

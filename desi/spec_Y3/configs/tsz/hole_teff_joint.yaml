@@ -1,0 +1,38 @@
+# tsz_hole_teff_joint.py: k_B T_eff = m_e c^2 sum(y) / sum(tau) over the six bins R0 >= 2.875' with a JOINT y-tau
+# jackknife on the tSZ joint jackknife's patches, for the v2 filter (`DSigma_lensing`) and the central-hole v2 filter
+# (`DSigma_lensing_hole1.96`, `DSigma_lensing_hole2.59`). Needs the kSZ rerun on those patches first
+# (configs/tsz/hole_ksz_{LRG,BGS}_tszpatches.yaml). Provisional. From the worktree root, rhliu_tSZ, seconds:
+#   python desi/spec_Y3/tsz_hole_teff_joint.py -p desi/spec_Y3/configs/tsz/hole_teff_joint.yaml [--samples ...] [--tag T]
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+inputs:
+  joint_jk: '{tsz_root}/hole/compare/joint_jk/{sample}.npz'                       # tSZ (tsz_hole_compare.py --joint-jk)
+  ksz_new: '{tsz_root}/hole/ksz_tszpatches/{sample}/{filter}/ksz_hole.npz'          # kSZ on the tSZ patches
+  ksz_old: '{tsz_root}/hole/ksz/{sample}/{filter}/ksz_hole.npz'                     # production kSZ (own patches)
+  data_sums: '{tsz_root}/hole/compare/data_sums.csv'                               # checks: y sums and errors
+  data_tau: '{tsz_root}/hole/compare/data_tau.csv'                                 # checks: tau sums and errors
+  hole_compare_config: configs/tsz/hole_compare.yaml   # tsz_hole_compare.load_joint re-verifies the joint_jk file
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]
+filters: [DSigma_lensing, DSigma_lensing_hole1.96, DSigma_lensing_hole2.59]   # the joint_jk files' order
+v2: DSigma_lensing
+inner_holes: [DSigma_lensing_hole1.96, DSigma_lensing_hole2.59]   # inner part = v2-filter sum minus the hole's
+ymaps: [nilc-fid, nilc-cib_b1.6_T24.0]
+r_min: 2.875
+n_outer: 6
+m_e_c2_keV: 510.99895          # CODATA 2018, as configs/tsz/ksz_ratio_more_randoms.yaml and derived_numbers.py
+low_snr: 3.0                   # low_tau_snr flag: |sum tau| / its joint jackknife error below this
+tolerances:
+  ksz_profile_rtol: 1.0e-10    # the kSZ profile on the tSZ patches against production (patches change errors only)
+  csv_rtol: 1.0e-5             # data_sums.csv / data_tau.csv are written to 6 significant figures
+checks:
+  mode_a_map: nilc-fid
+  # the existing derived numbers (scratch/tsz_summary_figs/derived_numbers.py, independent errors), keV, as quoted
+  mode_a:
+    LRG_z1: {DSigma_lensing: ['0.46', '0.16'], DSigma_lensing_hole1.96: ['0.61', '0.33']}
+    LRG_z3: {DSigma_lensing: ['0.41', '0.16'], DSigma_lensing_hole1.96: ['0.46', '0.26']}
+    BGS: {DSigma_lensing: ['0.21', '0.06'], DSigma_lensing_hole1.96: ['0.41', '0.13']}
+figure_ylim: [-1.0, 3.0]
+output:
+  out_dir: '{tsz_root}/hole/teff_joint'
+  figure_dir: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/2026-12/12-14   # git-ignored checkout
+  figure_prefix: tsz_teff_joint_
