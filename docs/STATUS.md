@@ -78,7 +78,7 @@ folder kept: `$TSZ/radio21_rehearsal/`.
 
 ## Work of 2026-11-29 (delegated; from `docs/tsz_handoff.md` in the main checkout: task 4 and task 1, stage 1)
 
-**Three units, each written and tested by a subagent, checked by the
+Three units, each written and tested by a subagent, checked by the
 orchestrator against the output files, reviewed (code-reviewer, no Critical findings) and committed on `tsz`. Nothing is
 running or queued. Every number is provisional. `$FIG` = the main checkout's `desi/figures/2026-11/11-29/` (git-ignored).
 
