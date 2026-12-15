@@ -1,0 +1,179 @@
+# The radio-clean restack at 1-6' with the 2.1' NVSS cut (the aperture of Moore et al. 2026, arXiv:2609.08939),
+# the cut applied to data and random positions alike (decision U47 (3), docs/tsz_decisions.md), DESIY3_LRG_z1, the v2 filter (`DSigma_lensing`).
+# Generated from hole_stack_LRG_z1_1.96.yaml (the same catalogues, the five maps nilc-fid, nilc-cib_b1.6_T24.0 and the night tapered 1.6'
+# trio, outlier none, errors: 10,000 bootstraps seed 20261109, 100 k-means jackknife patches seed 1, samples saved),
+# so the full sample and radio-clean_nvss_r1.0 reproduce $TSZ/stacks/more_randoms_LRG_z1_DSigma_lensing/; no nulling section
+# (refused for the central-hole filters; not needed here). Selections stacked jointly: the full sample (null),
+# radio-clean_nvss_r1.0, radio-clean_nvss_r2.1 and its complement radio-matched_nvss_r2.1 (selection files of
+# tsz_selections.py / tsz_radio.py; matched = not clean, nothing outside the NVSS coverage).
+# Two unions of the SAME random positions (random-s1 + random-s2, 5 x N_data):
+#   random-s1+s2      the full sample only (no radio selection at the random end): the radio selections are corrected
+#                     by the full sample's random stack (rc_differences DESIY3_LRG_z1_data-rc-random-s1+s2_<sel>-minus-all_none.npz)
+#                     and the joint group 'radio' (the three radio selections and the full sample on common jackknife
+#                     patches, DESIY3_LRG_z1_data-rc-random-s1+s2_joint-radio_none.npz; reader tsz_joint_io.py). Here
+#                     clean - full = d_clean - d_all (the random term cancels).
+#   random-s1+s2-cut  every radio selection at the random end too (mask-matched randoms, as the existing r1.0 stacks):
+#                     differences DESIY3_LRG_z1_data-minus-random-s1+s2-cut_<sel>_none.npz and the double differences
+#                     DESIY3_LRG_z1_data-minus-random-s1+s2-cut_<b>-minus-<a>_none.npz (jackknife from the four stacks'
+#                     leave-one-patch-out samples on shared patches), for [null, each radio selection] and
+#                     [radio-clean_nvss_r1.0, radio-clean_nvss_r2.1].
+# Both unions stack the same full-sample random positions, so their full-sample stacks are identical (checked by
+# checks/tsz_radio21_check.py, with the reproduction of the existing stacks). Outputs: $TSZ/stacks/radio21_LRG_z1_DSigma_lensing/.
+#   python tsz_stack.py -p configs/tsz/radio21_stack_LRG_z1_v2.yaml --nproc P [--dry-run]
+stack_tag: radio21_LRG_z1_DSigma_lensing
+output:
+  root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+paths:
+  tsz_root: /pscratch/sd/r/rhliu/projects/Weak_lensing/tsz_measurements/ACTxDESI
+  filtering_template: '{tsz_root}/spec_Y3_{filterType}/{map_tag}/{mask_tag}/{positions}/{field}_{filter_cut}/{cat_name}/{filterType}_filtering.npz'
+  output_dir: '{tsz_root}/stacks/{stack_tag}'
+  summary_dir: '{tsz_root}/radio21/tsz/{stack_tag}'
+  selection_template: '{tsz_root}/selections/{positions}/{field}_{filter_cut}/{cat_name}/{sel_name}.npz'
+data:
+  filterType: DSigma_lensing
+  mask_tag: kszmask
+  field: full
+  filter_cut: no_src_with_cluster_mask
+  cat_names:
+  - DESIY3_LRG_z1
+  positions:
+  - data
+  - random-s1+s2
+  - random-s1+s2-cut
+  unions:
+    random-s1+s2:
+    - random-s1
+    - random-s2
+    random-s1+s2-cut:
+    - random-s1
+    - random-s2
+  differences:
+  - - data
+    - random-s1+s2
+  - - data
+    - random-s1+s2-cut
+  catalogue:
+    data: /pscratch/sd/r/rhliu/projects/Weak_lensing/desi/spec_Y3/LRG_catalogues_zeroV/{cat_name}/catalog_{field}_{filter_cut}.txt
+    random-s1: '{tsz_root}/catalogues/random-s1/{cat_name}/catalog_{field}_{filter_cut}.txt'
+    random-s2: '{tsz_root}/catalogues/random-s2/{cat_name}/catalog_{field}_{filter_cut}.txt'
+  catalogue_columns:
+    ra: 0
+    dec: 1
+    z: 2
+    mvir: 20
+maps:
+- tag: nilc-fid
+  route: N
+  unit: y
+- tag: nilc-cib_b1.6_T24.0
+  route: N
+  unit: y
+- tag: sf-actplanck-night-f090-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f090
+- tag: sf-actplanck-night-f150-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f150
+- tag: sf-actplanck-night-f220-srcfree-coadd-cb1.6-t8400-11400
+  route: S
+  unit: uK
+  band: f220
+selection:
+  mvir_range:
+  - 0.0
+  - .inf
+  z_range:
+  - 0.0
+  - 100.0
+  outlier:
+  - none
+  multi_map:
+  - per_map
+  drop_nonfinite: true
+  extra:
+  - null
+  - radio-clean_nvss_r1.0
+  - radio-clean_nvss_r2.1
+  - radio-matched_nvss_r2.1
+  positions:
+    radio-clean_nvss_r1.0:
+    - data
+    - random-s1+s2-cut
+    radio-clean_nvss_r2.1:
+    - data
+    - random-s1+s2-cut
+    radio-matched_nvss_r2.1:
+    - data
+    - random-s1+s2-cut
+  differences:
+  - - null
+    - radio-clean_nvss_r1.0
+  - - null
+    - radio-clean_nvss_r2.1
+  - - null
+    - radio-matched_nvss_r2.1
+  - - radio-clean_nvss_r1.0
+    - radio-clean_nvss_r2.1
+  joint_groups:
+    radio:
+    - radio-clean_nvss_r1.0
+    - radio-clean_nvss_r2.1
+    - radio-matched_nvss_r2.1
+errors:
+  n_boot: 10000
+  seed: 20261109
+  boot_batch: 8
+  nproc: 1
+  save_samples: true
+  jackknife:
+    enabled: true
+    method: kmeans
+    n_patch: 100
+    seed: 1
+    n_iter: 50
+    n_sample: 200000
+sed:
+  constants: codata
+  dust_convention: eq13
+  nu_ref_ghz: 220.0
+  coefficient_sets:
+  - nominal
+  - nilc_nominal
+  - passband
+  nominal_ghz:
+    f090: 90.0
+    f150: 150.0
+    f220: 220.0
+  nilc_nominal_ghz:
+    f090: 93.0
+    f150: 148.0
+    f220: 225.0
+  passband_dir: /global/cfs/cdirs/cmb/data/act_dr6/dr6.02/passbands/processed
+  passband_arrays:
+    f090: pa5
+    f150: pa5
+    f220: pa4
+  passband_convention: rj
+  T_d_grid:
+  - 10.7
+  - 20.0
+  - 24.0
+  covariance: boot
+  hartlap: true
+  level0:
+    r_min: 3.0
+    covariance:
+    - joint
+    - independent
+    beta_grid:
+      start: 0.01
+      stop: 10.0
+      step: 0.01
+  level1:
+    r_min: 0.0
+    beta_grid:
+      start: 0.5
+      stop: 3.5
+      step: 0.01
