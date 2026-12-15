@@ -60,6 +60,19 @@ Findings (sources: the tables named above):
   covariances (condition numbers 2e5 to 2e7, the trap of S78); with 3 × 3 blocks the LRG 1 three-band y over the
   simulation is 0.36–0.37 with the v2 filter (documented 0.366) and 0.41–0.42 under the 1.96′ hole (documented 0.469).
 
+**Added 2026-12-15 (delegated): the paper outline.** `docs/tsz_paper_outline.md` in the main checkout (`da604c7` on
+`main`) is the stand-alone outline of the paper, with nine figures in `docs/tsz_paper_outline_figs/` made by
+`desi/spec_Y3/tsz_paper_outline_figures.py` (`36fb523`; plotting only, 112 known-answer checks, record in the main
+checkout's `desi/figures/2026-12/12-15/tsz_paper_outline/paper_outline_figures.txt`). Two things in it are new and not in
+the summary: (i) the inner-part τ (the v2-filter sum minus the 1.96′-hole sum, joint jackknife) is detected at 6.0, 4.4,
+4.8 and 2.7σ for LRG 1–4, and is at 0.87 ± 0.14, 0.43 ± 0.10, 0.45 ± 0.10 and 0.41 ± 0.15 of FLAMINGO L1_m9 `lensfit`;
+(ii) the inner-part temperature, 511 keV × y/τ of that part, is 0.305 ± 0.053, 0.474 ± 0.111, 0.362 ± 0.080 and
+0.504 ± 0.192 keV against 1.13, 0.98, 0.89 and 0.84 keV simulated (`$TSZ/hole/teff_joint/teff_sums_r2.csv` and
+`$TSZ/hole/compare/sims.csv`). Simulated temperatures compared with the data's ratio of sums must be ratios of sums of
+the lensing-calibrated samples (`sims.csv`), not the fitted `kT_sim_keV` of `$TSZ/ksz_ratio/sims/`, which is 13–26%
+higher and from mock samples at the companion paper's density. Rule adopted in the outline: quantities with τ in the
+denominator are quoted only where that τ is above 1.5σ.
+
 Session's choices (S-type; revert by the config key named): the bound is quoted from the six-bin sums
 (`bound_route: sum`), the per-bin route being a cross-check whose goodness of fit uses two radial halves
 (`perbin_residual_groups`); the radio limit is taken at the six-band spectrum and held fixed over the dust index; the
