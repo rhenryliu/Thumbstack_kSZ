@@ -1,7 +1,7 @@
 # tSZ work: status
 
 *Edited only by the orchestrating session, after every milestone. A fresh session should be able
-to resume from this file alone. Last update: 2026-11-29 (the first block below; the rest is as of 2026-11-24). **Phase 0, decision tests T1–T9 and T15,
+to resume from this file alone. Last update: 2026-12-14 (the first block below; the second is of 2026-11-29, the rest as of 2026-11-24). **Phase 0, decision tests T1–T9 and T15,
 Phase 1, the tSZ stack on the HSC lensing galaxies ("Next", item 6), the tSZ and kSZ stacks on the DES
 lensing galaxies (item 7), the routes at one beam and the larger random set (items 1 and 2), a first,
 provisional tSZ/kSZ ratio (item 4), its comparison with simulations (item 3), that comparison with
@@ -12,9 +12,73 @@ comments (central-hole filters, mass-differential test, further checks; 2026-11-
 complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
+## Work of 2026-12-14 (delegated; decisions U46–U48: the mock spread as the systematic, four pre-draft checks)
+
+**Read this block first when resuming.** The user returned to the project on 2026-12-14 and decided that the paper quotes
+the spread over the lensing-consistent mock samples as the systematic: no prior from published HODs, no posterior from
+`tsz_mock_reweight.py` (U46). Four pre-draft checks followed, each written and tested by a subagent, checked by the
+orchestrator against the output tables, code-reviewed (no Critical finding; Warnings applied) and committed on `tsz`.
+Nothing is running or queued. Every number is provisional. `$FIG` = the main checkout's `desi/figures/2026-12/12-14/`
+(git-ignored). The results are written into the main checkout's `docs/tsz_project_summary.md` (sections 4.5, 4.7, 5.5,
+Appendix D; marked 2026-12-14); there is no separate results document.
+
+| Unit | State | Where |
+|---|---|---|
+| Decisions U46–U48 | committed `da43ce1` | `docs/tsz_decisions.md` |
+| Temperature with a joint y–τ jackknife | committed `1bf580d`; kSZ rerun on the tSZ patch centres (login node) and the temperature run (`--tag r2`, 227 checks pass) | `tsz_hole_ksz.py` (optional `jackknife.centres_file`), `configs/tsz/hole_ksz_{LRG,BGS}_tszpatches.yaml`, `tsz_hole_teff_joint.py`, `configs/tsz/hole_teff_joint.yaml`, tests; `$TSZ/hole/ksz_tszpatches/`, `$TSZ/hole/teff_joint/*_r2.*`; `$FIG/tsz_teff_joint_*_r2.*` |
+| Clean-room reproduction of the LRG 1 and LRG 3 headline numbers | committed `fd289e5`; ran (login node, 308 s) | `checks/tsz_headline_reproduction.py`; `$TSZ/reproduction/2026-12-14/`; `$FIG/tsz_headline_reproduction_summary.md` |
+| Audit of the summary's abstract and section 6 against the tables | read-only; corrections applied to the summary | `$FIG/tsz_summary_audit.{csv,md}` |
+| Radio-clean restack with no NVSS source within 2.1′ | committed `467496c`; stacks run (job 63199405, interactive, 33 min 47 s, COMPLETED 0:0), comparison run (525 checks pass) | `configs/tsz/radio21_stack_*.yaml`, `slurm/tsz_radio21_stack.sh`, `checks/tsz_radio21_check.py`, `tests/test_tsz_radio21.py`; `$TSZ/stacks/radio21_*`, `$TSZ/radio21/compare/`; `$FIG/tsz_radio21_*` |
+| Foreground bound inside the central hole | committed `6aaed7f`; ran (login node, about 8 min, 142 checks pass) | `tsz_foreground_bound.py`, `configs/tsz/foreground_bound.yaml`, `tests/test_tsz_foreground_bound.py`; `$TSZ/foreground_bound_r2/`; `$FIG/tsz_foreground_bound_r2_*` |
+
+Findings (sources: the tables named above):
+
+- **Joint y–τ jackknife.** The tSZ and kSZ jackknives already used the same 100 patches (bit-identical centres; the rerun's
+  kSZ samples equal the existing ones), so the earlier statement that they were not known to share patches is superseded.
+  The summed y and τ are nearly uncorrelated (|ρ| ≤ 0.23), and the ratio's joint error is within 10% of the independent
+  one: LRG 1 0.459 ± 0.157 keV with the v2 filter (`DSigma_lensing`) and 0.612 ± 0.326 keV under the 1.96′ hole
+  (fiducial y map). The difference hole minus v2 filter is +0.15 ± 0.17 keV (LRG 1), +0.05 ± 0.11 (LRG 3) and
+  +0.21 ± 0.07 (BGS), against ± 0.37, 0.31 and 0.14 with independent errors.
+- **Clean-room reproduction.** All 42 central values of LRG 1 and LRG 3 agree with the pipeline's tables to a few parts in
+  a million; errors agree to 4 parts in a million on the pipeline's patches and to about 10% over ten independent
+  patchings. Not covered: the filtering itself, the three-band route, the simulations, LRG 2, LRG 4, BGS. The summed τ of
+  the full sample changes by +1.9% (LRG 1) and +2.5% (LRG 3) if the stacked objects' own mean velocity is removed instead
+  of the catalogue's; pooling against averaging the two random sets changes the LRG 3 summed y by 3.2%.
+- **Audit.** Of 83 numbers, 76 match, 3 differ in rounding, 4 were wrong or attributed too widely (the hole radius in Mpc;
+  the simulated temperature range; two statements made for all samples that hold for LRG 1–4 or LRG 1 only). Corrected in
+  the summary, listed in its Appendix D. The CIB-deprojected over fiducial row of its section 4.3 uses `random-s1` only.
+- **Radio-clean at 2.1′.** The cut removes 19.5–21.1% of the stacked galaxies and 17.5–17.7% of the random positions. With
+  the cut at data and random positions alike, the y falls: LRG 1 by 13% (3.0σ) with the v2 filter and 22% (4.5σ) under
+  the 1.96′ hole on the fiducial map; BGS by 18% (4.9σ) under the hole. With the full sample's randoms the same cut would
+  appear to raise the v2-filter y by 5–16σ: the cut changes the random-position stack (19–24σ). The existing 1′ stacks
+  had the cut at both random sets already (decision S21).
+- **Foreground bound** (y of the inner part over FLAMINGO L1_m9 `lensfit`, sum route): tSZ plus one modified blackbody
+  gives at most 0.50 (LRG 1) and 0.31 (LRG 3) within the dust index the bands allow, 0.71 and 0.47 at any index in
+  0–3.5; with radio fixed at its 2σ limit 0.78–0.81 and 0.72–0.80; with the radio amplitude free (no degrees of freedom)
+  the bands set no limit (LRG 1 reaches 1.03). The BGS dust bound is not usable (best-fit PTE 0.004). Outside the hole the
+  bands do not constrain the dust index. The documented three-band (`L1six`) route inverts 18 × 18 to 27 × 27 jackknife
+  covariances (condition numbers 2e5 to 2e7, the trap of S78); with 3 × 3 blocks the LRG 1 three-band y over the
+  simulation is 0.36–0.37 with the v2 filter (documented 0.366) and 0.41–0.42 under the 1.96′ hole (documented 0.469).
+
+Session's choices (S-type; revert by the config key named): the bound is quoted from the six-bin sums
+(`bound_route: sum`), the per-bin route being a cross-check whose goodness of fit uses two radial halves
+(`perbin_residual_groups`); the radio limit is taken at the six-band spectrum and held fixed over the dust index; the
+2.1′ radius only (U47); the beam difference of the bands (1.88′ against 1.6′) is stated and not corrected.
+
+Not done, waiting on the user: the cluster-membership fraction (external catalogue, neither approved nor rejected); a
+radio-clean sample in the simulations; how Moore et al. 2026 treat random positions under their radio cut (to be read in
+the paper); the three-band numbers of the earlier documents recomputed with small covariance blocks; the choice of y map,
+the scope of the paper, the BGS velocity zeroing and the exact BGS six-bin lensing (as before).
+
+Moved to trash (all created by this work, superseded by reruns after review): the first-run tables of
+`$TSZ/hole/teff_joint/` and the folder `$TSZ/foreground_bound/` to the same paths under
+`/pscratch/sd/r/rhliu/trash/projects/Weak_lensing/tsz_measurements/ACTxDESI/`; the first-run `tsz_teff_joint_*` and
+`tsz_foreground_bound_*` files of `$FIG` to `~/trash/projects/repos/ThumbStack_kSZ/desi/figures/2026-12/12-14/`. Rehearsal
+folder kept: `$TSZ/radio21_rehearsal/`.
+
 ## Work of 2026-11-29 (delegated; from `docs/tsz_handoff.md` in the main checkout: task 4 and task 1, stage 1)
 
-**Read this block first when resuming.** Three units, each written and tested by a subagent, checked by the
+**Three units, each written and tested by a subagent, checked by the
 orchestrator against the output files, reviewed (code-reviewer, no Critical findings) and committed on `tsz`. Nothing is
 running or queued. Every number is provisional. `$FIG` = the main checkout's `desi/figures/2026-11/11-29/` (git-ignored).
 
