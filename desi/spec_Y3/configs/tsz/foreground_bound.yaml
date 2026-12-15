@@ -1,0 +1,118 @@
+# tsz_foreground_bound.py: a bound on the foreground inside the central hole, from the three tapered bands (f090, f150,
+# f220; effective 1.88' beam) of the v2 filter (`DSigma_lensing`) and the central-hole v2 filter (`DSigma_lensing_hole`,
+# 1.96' and 2.59'), per radial bin and on six-bin sums (R0 >= 2.875'), over the model families listed below, against the
+# simulations (1.6' beam). Provisional. From desi/spec_Y3/ in rhliu_tSZ:
+#   python tsz_foreground_bound.py -p configs/tsz/foreground_bound.yaml [--samples LRG_z1] [--out-dir DIR] [--no-figures]
+output:
+  out_dir: '{tsz_root}/foreground_bound_r2'       # must not exist (the run refuses to overwrite); r2: after review
+  figure_dir: /global/u2/r/rhliu/projects/repos/ThumbStack_kSZ/desi/figures/2026-12/12-14   # git-ignored
+  figure_prefix: tsz_foreground_bound_r2_
+  figure_samples: [LRG_z1, LRG_z3]
+
+# The data, the band responses, the joint jackknife and the simulations are located through the hole comparison's config
+# (filters, maps, passbands, r_min, six-band dust spectra, joint_jk.file).
+hole_compare_config: configs/tsz/hole_compare.yaml
+
+samples: [LRG_z1, LRG_z2, LRG_z3, LRG_z4, BGS]
+selection: full
+
+# A part is a linear combination of filters (joint jackknife segments), summed over the six bins R0 >= r_min.
+parts:
+  v2: {DSigma_lensing: 1}
+  hole1.96: {DSigma_lensing_hole1.96: 1}
+  hole2.59: {DSigma_lensing_hole2.59: 1}
+  inner: {DSigma_lensing: 1, DSigma_lensing_hole1.96: -1}   # the part of the outer-bin sum from inside the 1.96' hole
+
+# sum: one 3 x 3 block on the six-bin band sums; its covariance does not depend on beta, so Delta chi2 over beta is a
+# likelihood ratio: the route of every quoted bound. perbin: one 3 x 3 band block per radial bin (amplitudes free per bin,
+# a common spectrum), y summed; its chi2 is a quadratic form of a grouped residual statistic that changes with beta, so
+# its Delta chi2 over beta is not a likelihood ratio: a cross-check only.
+routes: [perbin, sum]
+bound_route: sum
+
+stats:
+  cond_max: 1.0e+3          # largest condition number of the CORRELATION matrix of any covariance inverted; above it the
+                            # fit is refused (flagged, not regularised). Measured: 3 x 3 band blocks 2-40; the full 18 x 18
+                            # band covariance of six bins 1e5-3e6 (never inverted here)
+  fisher_cond_max: 1.0e+6   # largest condition number of the diagonal-normalised Fisher matrix; above it: 'degenerate'
+  # The per-bin route's chi2 uses each bin's residual projection summed over these groups of the six bins (two radial
+  # halves, R0 2.875-4.125' and 4.75-6'): with all six the residual covariance has a correlation condition number of
+  # 1.5e3-2e3 (v2 filter, hole) and 1e5 (inner part, whose residuals correlate at 0.8-0.99 across bins); halves give
+  # 1.4-26 (LRG 1, LRG 3). The all-six chi2 is reported beside it (chi2_allbins) where it passes cond_max.
+  perbin_residual_groups: [[0, 1, 2], [3, 4, 5]]
+  dchi2_levels: [1.0, 4.0]
+  pte_min: 0.01           # a dust bound is usable only if its best fit's PTE (dof after beta) exceeds this
+  dchi2_levels_2d: [2.30, 6.18]   # family b only: the joint (beta_in, beta_out) region; not a bound on y
+
+grids:
+  beta: {start: 0.0, stop: 3.5, step: 0.05}
+  beta_2d: {start: 0.0, stop: 3.5, step: 0.1}     # family b (beta inside x beta outside)
+  T_d: [six, 20.0, 24.0]                          # observer frame; 'six' = the sample's six-band value
+  alpha: [-1.0, -0.9, -0.8, -0.7, -0.6, -0.5, -0.4, -0.3, -0.2, -0.1, 0.0]   # radio S_nu ~ nu^alpha
+  alpha_key: [-0.7, 0.0]                          # the indices quoted in the key table
+
+# The model families. components: tsz (non-relativistic, band-averaged), dust (one modified blackbody, eq13, D = uK at a
+# 220 GHz delta band), radio (power law in flux, band-averaged, R = uK in the f090 band), cmb (flat in CMB temperature:
+# response 1 in every band, c in uK). radio_shape: free (an amplitude per bin, as every other component) or point_source
+# (ONE amplitude, the radial response of each part to a central source at the bands' beam, point_source_csv; per-bin
+# route only). radio_fixed: the radio amplitude fixed at R + 2 sigma (profile, Hartlap) of the three-component exact
+# solve of the six-bin band sums at the six-band spectrum, clamped at >= 0, held fixed over the beta scan (the Estimate 6
+# recipe, not a worst case profiled over beta), spread over the bins as a central point source on the per-bin route,
+# subtracted, then the rest fitted. The same limit is used on both routes.
+families:
+  a_dust:          {components: [tsz, dust], scan: [beta, T_d],
+                    description: 'tSZ + one modified blackbody, beta and T_d scanned'}
+  b_two_beta:      {components: [tsz, dust], scan: [beta_in, beta_out, T_d], parts: [inner, hole1.96],
+                    description: 'as a_dust with beta inside the hole (inner part) and outside it (1.96-arcmin hole) free separately, fitted jointly'}
+  c_cmb:           {components: [tsz, dust, cmb], scan: [beta, T_d],
+                    description: 'tSZ + dust + a CMB-like term common to the three bands'}
+  d_radio:         {components: [tsz, dust, radio], radio_shape: free, scan: [beta, T_d, alpha],
+                    description: 'tSZ + dust + radio power law, amplitude free in every bin'}
+  d_radio_ps:      {components: [tsz, dust, radio], radio_shape: point_source, routes: [perbin], scan: [beta, T_d, alpha],
+                    description: 'tSZ + dust + radio from a central point source (one amplitude, fixed radial shape)'}
+  d_radio_fixed:   {components: [tsz, dust], radio_fixed: true, scan: [beta, T_d], alphas: alpha_key,
+                    description: 'tSZ + dust with the radio term fixed at its 2-sigma upper limit at the six-band spectrum'}
+  e_radio_cmb:     {components: [tsz, dust, radio, cmb], radio_shape: free, scan: [beta, T_d, alpha],
+                    description: 'tSZ + dust + radio + CMB-like: four amplitudes, three bands (not fitted: degeneracy reported)'}
+  e_radio_fixed_cmb: {components: [tsz, dust, cmb], radio_fixed: true, scan: [beta, T_d], alphas: alpha_key,
+                    description: 'tSZ + dust + CMB-like with the radio term fixed at its 2-sigma upper limit'}
+
+point_source:
+  csv: '{tsz_root}/hole/compare/point_source.csv'
+  fwhm_arcmin: 1.88       # the tapered bands
+  dec_deg: 0
+  columns: {DSigma_lensing: v2_stamp, DSigma_lensing_hole1.96: hole1.96_stamp, DSigma_lensing_hole2.59: hole2.59_stamp}
+
+sims:
+  sims_csv: '{tsz_root}/hole/compare/sims.csv'
+  headline_csv: '{tsz_root}/hole/compare/headline.csv'
+  headline_variants_csv: '{tsz_root}/hole/compare/headline_variants.csv'
+  standard_sim: FLAMINGO_L1_m9      # prefix of the sim label
+  standard_variant: lensfit         # the standard lensing-calibrated mock sample ('_<sample>' added on shared targets)
+  group: full
+
+# Beam caveat (stated in every table, no correction applied): what exists at the bands' beam.
+beam:
+  point_leak: {1.6: 0.040, 1.88: 0.095}   # summary section 3.4; checked against point_source.csv, quoted in every table
+  ymaps_cb_stack: '{tsz_root}/stacks/ymaps_cb_{sample}_DSigma_lensing/DESIY3_{sample}_data-minus-random-s1_none.npz'
+  hole_stacks: ['{tsz_root}/stacks/hole_{sample}_DSigma_lensing_hole1.96/DESIY3_{sample}_data-minus-random-s1+s2_none.npz',
+                '{tsz_root}/stacks/hole_{sample}_DSigma_lensing_hole2.59/DESIY3_{sample}_data-minus-random-s1+s2_none.npz']
+  native_tags: [nilc-fid, nilc-cib_b1.6_T24.0]
+  band_beam_suffix: '-cb1.6-t8400-11400'   # the tapered trio's reconvolution, applied to a y map: the bands' beam
+
+# Enforced reproduction of documented and exploratory numbers (values as quoted; tolerance half a unit of the last digit).
+# Sources: data_sums.csv / retained_data.csv / headline.csv (hole/compare, documented); Estimate 6 (est6_key.csv, key
+# table) and Estimate 2 (est2_table.csv) of scratch/tsz_paper_gaps/estimates.md (exploratory, main checkout).
+reproduction:
+  data_sums_csv: '{tsz_root}/hole/compare/data_sums.csv'
+  retained_csv: '{tsz_root}/hole/compare/retained_data.csv'
+  est6_grid: {start: 0.0, stop: 3.5, step: 0.25}
+  est6:
+    LRG_z1:
+      inner_ratio_beta0: {six: '0.655', '20': '0.627', '24': '0.617'}
+      inner_ratio_max_allowed_dchi2_4: {six: '0.403', '20': '0.392', '24': '0.427'}
+      inner_dchi2_beta0_six: '6.9'
+      inner_radio2sig_max_allowed: {'-0.7': '0.776', '0.0': '0.802'}
+  est2:
+    LRG_z1:
+      inner_R_upper_2sig_am0.7: '0.054'     # uK in the f090 band
