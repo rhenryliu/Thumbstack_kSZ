@@ -12,9 +12,49 @@ comments (central-hole filters, mass-differential test, further checks; 2026-11-
 complete and waiting for review; nothing is running. Several decisions
 are waiting on the user ("Waiting on the user", below).***
 
+## Work of 2026-12-17 (decisions U49–U57: the paper is the measurement outside the hole)
+
+**Read this block first when resuming.** The user reviewed the outline of 2026-12-15 and rejected its framing. The
+central hole exists because the y maps are not trustworthy within about 2′ (dust and radio emission of the galaxies);
+the measurement outside the hole is the result, and nothing is claimed about the pressure or temperature of the gas
+inside (U49). The "gas colder than simulated inside the haloes" reading, the inner-part temperatures and the "three
+readings of the central deficit" of the 2026-12-15 outline are withdrawn as claims; the block of 2026-12-15 below
+records numbers, not conclusions. The same framing is still in the abstract and sections 6–7 of the main checkout's
+`docs/tsz_project_summary.md`, which was not edited. Do not promote the inner part again without the user asking.
+
+Further decisions: the fiducial y map carries the headline (U50); LRG 1 and BGS lead, all five samples reported (U51);
+the companion paper's kSZ conventions, with their effects as systematics (U52); no exact BGS lensing in stellar-mass
+bins (U53); no cluster-membership catalogue (U54); the reference mock sample is `lensfit` for every sample (U55).
+
+| Unit | State | Where |
+|---|---|---|
+| Decisions U49–U57 | committed with this block | `docs/tsz_decisions.md` |
+| Figure script refocused on the hole filter | committed `790fde6`; ran (login node, exit 0, 193 checks pass; test file 24 passed); one code-reviewer pass, no Critical finding, Warnings applied | `desi/spec_Y3/tsz_paper_outline_figures.py`, `tests/test_tsz_paper_outline_figures.py`; record in the main checkout's `desi/figures/2026-12/12-17/tsz_paper_outline/paper_outline_figures.txt` |
+| Outline rewritten | committed `7c3043e` on `main` (document; no review) | main checkout `docs/tsz_paper_outline.md`, `docs/tsz_paper_outline_figs/` (F7 unchanged) |
+
+New numbers in the outline (computed from stored tables and jackknife samples; provisional):
+
+- **The two y maps change order once the centre is removed.** CIB-deprojected over fiducial y outside the 1.96′ hole,
+  paired jackknife from `$TSZ/hole/compare/joint_jk/`: 0.879 ± 0.024, 0.878 ± 0.021, 0.810 ± 0.040, 0.901 ± 0.039 and
+  0.763 ± 0.030 (LRG 1–4, BGS), against 1.04–1.11 with the v2 filter (`DSigma_lensing`). The largest systematic of the
+  headline measurement itself.
+- **Outside the hole, against `lensfit` of FLAMINGO L1_m9** (`headline_variants.csv`, `sims.csv`, `teff_sums_r2.csv`):
+  y 0.54 ± 0.04 (LRG 1) and 0.31 ± 0.03 (BGS), ranges over lensing-consistent samples 0.54–0.95 and 0.37–1.16;
+  τ 0.82 ± 0.44 and 0.87 ± 0.27; temperature 0.61 ± 0.33 keV against 0.92 keV (range 0.63–1.07) and 0.41 ± 0.14 keV
+  against 1.17 keV (range 0.49–1.36). No deficit is claimed: every value lies within the range of the allowed samples.
+- **Detection outside the hole:** 12.4, 12.2, 8.3, 6.7 and 11.6σ (fiducial map).
+
+Open, listed in the outline's section 8: the checks made with the v2 filter only (cluster known answer, BGS velocity
+zeroing, family of y maps) repeated with the hole filter; the radio step from the 1′ to the 2.1′ cut (the excess of
+matched galaxies over chance is 3.4% and 3.6% of LRG 1, yet y falls from −13% to −22%; no error on the step); the LRG 2
+kSZ outside the hole (−0.1σ); what 1.96′ means for the BGS hosts; the citations.
+
+How the earlier framing arose (session log of 2026-12-14/15): the foreground bound of U47 (4) was treated as settling
+the centre, "report all the bins" was turned into a claim for all four LRG bins, and the document had no review.
+
 ## Work of 2026-12-14 (delegated; decisions U46–U48: the mock spread as the systematic, four pre-draft checks)
 
-**Read this block first when resuming.** The user returned to the project on 2026-12-14 and decided that the paper quotes
+The user returned to the project on 2026-12-14 and decided that the paper quotes
 the spread over the lensing-consistent mock samples as the systematic: no prior from published HODs, no posterior from
 `tsz_mock_reweight.py` (U46). Four pre-draft checks followed, each written and tested by a subagent, checked by the
 orchestrator against the output tables, code-reviewed (no Critical finding; Warnings applied) and committed on `tsz`.
