@@ -233,3 +233,14 @@ def test_samples_labels_and_colours():
 
 def test_module_does_not_import_thumbstack_at_top_level():
     assert not {'thumbstack', 'ts', 'dsigma_lensing', 'dl'} & set(vars(pof))
+
+
+def test_context_finish_uses_the_run_format(tmp_path):
+    """``Context.finish`` writes ``name`` with the suffix of the run's format (png by default, pdf on request)."""
+    import matplotlib.pyplot as plt
+    for fmt, expected in (('png', 'fig0_test.png'), ('pdf', 'fig0_test.pdf')):
+        ctx = pof.Context(str(tmp_path), tmp_path, fmt) if fmt != 'png' else pof.Context(str(tmp_path), tmp_path)
+        fig, ax = plt.subplots()
+        ax.plot([0, 1], [0, 1])
+        ctx.finish(fig, 'fig0_test.png')
+        assert (tmp_path / expected).is_file()

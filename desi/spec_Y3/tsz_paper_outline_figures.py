@@ -78,7 +78,7 @@ from the tables on 2026-12-17 (the check's note says which). The checks,
 the source files (size, mtime) and the values behind the main markers are printed and written to ``--record-dir``
 (``paper_outline_figures.txt`` for a full run, ``paper_outline_figures_only_<F..>.txt`` for ``--only``). The script
 stops at the first failed check, with a non-zero exit, and still writes the record, headed FAILED with the reason. It
-writes only its own ``fig*.png`` files in ``--out-dir`` and the one record file.
+writes only its own ``fig*.png`` files (``fig*.pdf`` with ``--format pdf``) in ``--out-dir`` and the one record file.
 
 Usage (rhliu_tSZ environment, from the repository root or anywhere)::
 
@@ -370,9 +370,10 @@ def record_name(only: Optional[Sequence[str]]) -> str:
 class Context:
     """Run state: the tables root, output folders, the sources each figure read."""
 
-    def __init__(self, tsz_root: str, out_dir: Path):
+    def __init__(self, tsz_root: str, out_dir: Path, fmt: str = 'png'):
         self.root = Path(tsz_root)
         self.out_dir = out_dir
+        self.fmt = fmt
         self.sources: List[Path] = []
 
     def path(self, rel: str) -> Path:
@@ -392,8 +393,8 @@ class Context:
         print(f'\n{"=" * 100}\n{tag}: {title}')
 
     def finish(self, fig, name: str, extra_sources: Sequence[Path] = ()):
-        """Save the figure, close it, and print its sources with size and mtime."""
-        out = self.out_dir / name
+        """Save the figure in the run's format (``name`` with its suffix replaced), close it, print its sources."""
+        out = (self.out_dir / name).with_suffix(f'.{self.fmt}')
         fig.savefig(out, dpi=150)
         plt.close(fig)
         print('  sources:')
@@ -1667,7 +1668,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     '(the central-hole v2 filter, DSigma_lensing_hole1.96) is the primary one in every figure; the '
                     'v2 filter (DSigma_lensing) is drawn as a reference, and what the hole removes only in F3.')
     parser.add_argument('--tsz-root', default=TSZ_ROOT, help='root of the tSZ tables ($TSZ)')
-    parser.add_argument('--out-dir', default=OUT_DIR, help='where the fig*.png files go')
+    parser.add_argument('--out-dir', default=OUT_DIR, help='where the fig*.png (or fig*.pdf) files go')
+    parser.add_argument('--format', default='png', choices=('png', 'pdf'),
+                        help='figure file format; pdf (vector) for the paper repository, with its own --out-dir')
     parser.add_argument('--record-dir', default=RECORD_DIR,
                         help=f'where {RECORD_NAME} (or the --only record) goes; an existing record of the same name '
                              'there is replaced, so give a new dated folder to keep an earlier one')
@@ -1678,7 +1681,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     rec_dir.mkdir(parents=True, exist_ok=True)
     which = sorted(args.only) if args.only else sorted(FIGURES)
     rec_path = rec_dir / record_name(args.only)
-    ctx = Context(args.tsz_root, out_dir)
+    ctx = Context(args.tsz_root, out_dir, args.format)
     buf = io.StringIO()
     reason = None
     now = datetime.now()
