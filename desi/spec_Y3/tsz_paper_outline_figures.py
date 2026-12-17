@@ -8,7 +8,9 @@ the filter-weight code of this repository; nothing is restacked and nothing need
 provisional. Filters: the v2 filter (``DSigma_lensing``), the central-hole v2 filter (``DSigma_lensing_hole1.96``;
 hole radius 1.96', the lensing bin edge 1.9556'; F2 also shows the 2.59' hole, ``DSigma_lensing_hole2.59``) at 1-6',
 and the CAP (``diskring``) and central-hole CAP (``diskring_hole1.96``) at 5-15'. All sums are over the six bins
-R0 >= 2.875'.
+R0 >= 2.875'. The primary measurement is the one outside the 1.96' hole (the central-hole v2 filter): the centre is
+masked because dust and radio emission at the galaxy contaminate y there. The v2 filter is drawn as a reference, in
+grey, and what the hole removes is shown only as evidence of that contamination (F3).
 
 Mock-sample bands (F4, F6): over the lensing-consistent mock samples (``lensing_consistent == 1`` in
 ``headline_variants.csv``) of the three FLAMINGO runs where any exists; otherwise over the calibrated samples
@@ -17,7 +19,8 @@ Mock-sample bands (F4, F6): over the lensing-consistent mock samples (``lensing_
 tau rule (one rule, every figure): a quantity with tau in the DENOMINATOR (F3 tau fraction kept; F6 temperatures) is
 drawn only if that tau has |S/N| >= 1.5 (TAU_DENOM_MIN_SNR), filled if |S/N| >= 3 and open below; otherwise a short
 "tau < 1.5 sigma" note stands in its place. A quantity with tau in the NUMERATOR (F4 data over simulation in tau) is
-drawn for every sample with its error, open if the data tau is below 3 sigma.
+drawn for every sample with its error, open if the data tau is below 3 sigma. In F6, where filled / open is taken by
+the tau rule, the two y maps are told apart by the marker (circle: fiducial; square: CIB-deprojected).
 
 - F1 ``fig1_filters.png``: radial weight profiles of the v2 filter and the central-hole v2 filter for the bins
   R0 = 2.875' and 6.0', and of the CAP and the central-hole CAP at R = 5', with the hole radius and a 1.6'-FWHM
@@ -26,39 +29,52 @@ drawn for every sample with its error, open if the data tau is below 3 sigma.
   of ``thumbstack.py``. Checks on the pixel weights the pipeline uses (``delta_sigma_lensing_weights``,
   ``delta_sigma_lensing_hole_weights``, ``thumbstack.diskringHoleFilterW``), including their agreement with the drawn
   curves on the plateaus, and on the continuous forms; checks that hold by construction are marked so.
-- F2 ``fig2_profiles.png``: y profiles against R0, one panel per sample, the v2 filter and the central-hole v2 filters
-  (1.96' and 2.59'), fiducial y map (top) and CIB-deprojected y map (bottom), jackknife errors; from
-  ``$TSZ/hole/compare/data_profiles.csv`` (the six summed bins) and ``data_sums.csv``; the bins inside 2.875' from the
-  stack tables that hole_compare read (``$TSZ/stacks/{more_randoms,hole}_*/..._data-minus-random-s1+s2_none_{map}.csv``),
-  checked against data_profiles.csv on the six common bins.
-- F3 ``fig3_fraction_kept.png``: fraction kept by the 1.96' hole, data (y on both maps, tau) against the range over
-  all simulated sample variants of each simulation; from ``$TSZ/hole/compare/retained_data.csv``,
-  ``retained_data_vs_sims.csv`` and ``sims.csv``.
-- F4 ``fig4_data_over_sim.png``: data over simulation (FLAMINGO L1_m9, standard lensing-calibrated sample ``lensfit``)
-  for the v2 filter, outside the 1.96' hole and the inner part, in y (both maps) and tau (all five samples), with the
-  mock-sample band (fiducial map) outside the hole; from ``$TSZ/hole/compare/headline.csv``, ``headline_variants.csv``,
-  ``ratio_sums.csv``; the inner-part tau also recomputed from ``$TSZ/hole/teff_joint/teff_sums_r2.csv`` and
-  ``$TSZ/hole/compare/sims.csv`` and checked against headline.csv.
+- F2 ``fig2_profiles.png``: y profiles against R0, one panel per sample, the central-hole v2 filter at 1.96' (strong
+  line), the v2 filter (thin, grey) and the 2.59' hole (thin), fiducial y map (top) and CIB-deprojected y map
+  (bottom), jackknife errors; from ``$TSZ/hole/compare/data_profiles.csv`` (the six summed bins) and
+  ``data_sums.csv``; the bins inside 2.875' from the stack tables that hole_compare read
+  (``$TSZ/stacks/{more_randoms,hole}_*/..._data-minus-random-s1+s2_none_{map}.csv``), checked against
+  data_profiles.csv on the six common bins.
+- F3 ``fig3_fraction_kept.png``: what the hole removes: the fraction kept outside the 1.96' hole (central-hole v2
+  filter sum over v2 filter sum), data for the five samples, in three panels: y (fiducial filled, CIB-deprojected
+  open) against the range over all simulated sample variants of each simulation; the 220 GHz signal (route
+  ``T:f220``), data only; tau (the tau rule) against the simulated ranges. From
+  ``$TSZ/hole/compare/retained_data.csv``, ``retained_data_vs_sims.csv`` and ``sims.csv``.
+- F4 ``fig4_data_over_sim.png`` (the main figure): data over simulation outside the 1.96' hole, y (fiducial filled,
+  CIB-deprojected open; left) and tau (right), five samples each, with the v2-filter values in light grey beside
+  them and the mock-sample band outside the hole (y: fiducial map). The reference simulation is FLAMINGO L1_m9 with
+  the lensing-matched abundance-matching sample ``lensfit`` for all five samples, BGS included, although for BGS
+  ``lensfit`` is not among the lensing-consistent samples (the record says which samples this holds for). From
+  ``$TSZ/hole/compare/headline.csv``, ``headline_variants.csv`` (the y band from its column
+  ``y:nilc-fid hole1.96``, the tau band from ``tau hole1.96`` of the same mock samples; the tau band is not drawn
+  where the data tau outside the hole is below 1.5 sigma), ``ratio_sums.csv``; the tau S/N from
+  ``$TSZ/hole/teff_joint/teff_sums_r2.csv``; detection S/N from ``data_sums.csv``.
 - F5 ``fig5_scale.png``: data over simulation in y (fiducial map) against radius: 1-6' bins (v2 filter, 1.96' hole;
   ``$TSZ/hole/compare/ratio_bins.csv``) and 5-15' apertures (CAP, central-hole CAP;
   ``$TSZ/wide_hole/compare_widemask/ratio_bins.csv``), each against the like-for-like mock sample. Ported from
   ``scratch/tsz_summary_figs/fig21_scale_LRG1_BGS.py`` of the main checkout.
-- F6 ``fig6_temperature.png``: k_B T_eff = m_e c^2 sum(y) / sum(tau) for the v2 filter, outside the 1.96' hole and
-  the inner part, fiducial map, joint-jackknife errors (``err_b``), from ``$TSZ/hole/teff_joint/teff_sums_r2.csv``;
+- F6 ``fig6_temperature.png``: k_B T_eff = m_e c^2 sum(y) / sum(tau), joint-jackknife errors (``err_b``), from
+  ``$TSZ/hole/teff_joint/teff_sums_r2.csv``: outside the 1.96' hole (left, primary) and with the v2 filter (right,
+  reference, in grey), fiducial map (circles) and CIB-deprojected map (squares), the tau rule on each part's own tau;
   against the same ratio of sums in the simulations from ``$TSZ/hole/compare/sims.csv`` (FLAMINGO L1_m9 ``lensfit`` as
   a line, the mock-sample band as in F4).
 - F7 ``fig7_foreground_bound.png``: inner-part and outside-the-hole y over the simulation under each foreground model
   (sum route); from ``$TSZ/foreground_bound_r2/key_table.csv``.
 - F8 ``fig8_radio_clean.png``: fractional change of y, radio-clean minus full sample, divided by the full-sample sum
-  (the denominator's error is not propagated), fiducial map, v2 filter and 1.96' hole; from
+  (the denominator's error is not propagated), fiducial map, 1.96' hole (left) and v2 filter (right); from
   ``$TSZ/radio21/compare/differences.csv`` and ``sums.csv``.
 - F9 ``fig9_validation.png``: each validation check as a factor on data over simulation against the factor that would
-  close the v2-filter gap. Ported from ``scratch/tsz_summary_figs/fig25_checks.py`` (which reads no table: its numbers
-  are quoted from ``docs/tsz_project_summary.md``); here the cluster row is read from
-  ``$TSZ/cluster_check/cluster_check_summary.csv`` and the two hole rows from ``headline.csv`` /
-  ``headline_variants.csv``; the other rows and the gap band stay quoted constants, each with its summary section.
+  bring the y outside the 1.96' hole up to the simulation (1 / data over FLAMINGO L1_m9 ``lensfit``, fiducial map,
+  LRG 1-3; ``headline_variants.csv``). Ported from ``scratch/tsz_summary_figs/fig25_checks.py`` (which reads no table:
+  its numbers are quoted from ``docs/tsz_project_summary.md``); here the cluster row is read from
+  ``$TSZ/cluster_check/cluster_check_summary.csv``, the lensing-consistent row from ``headline.csv`` /
+  ``headline_variants.csv``, the CIB-deprojected over fiducial y outside the hole from the joint jackknife
+  (``$TSZ/hole/compare/joint_jk/{sample}.npz``, paired delete-one ratio) and the 2.1' radio cut outside the hole (a
+  change of the sample, not a contamination correction) from ``$TSZ/radio21/compare``; the other rows stay quoted
+  constants, each with its summary section, and the rows measured with the v2 filter only say so in their labels.
 
-Each figure has a known-answer check against a number quoted in the outline, the summary or the review. The checks,
+Each figure has a known-answer check against a number quoted in the outline, the summary or the review, or pinned
+from the tables on 2026-12-17 (the check's note says which). The checks,
 the source files (size, mtime) and the values behind the main markers are printed and written to ``--record-dir``
 (``paper_outline_figures.txt`` for a full run, ``paper_outline_figures_only_<F..>.txt`` for ``--only``). The script
 stops at the first failed check, with a non-zero exit, and still writes the record, headed FAILED with the reason. It
@@ -125,13 +141,19 @@ CAP, CAPH = 'diskring', 'diskring_hole1.96'
 FILT_LABEL = {V2: 'v2 filter', H196: 'central-hole v2 filter (1.96′)', H259: 'central-hole v2 filter (2.59′)',
               CAP: 'CAP', CAPH: 'central-hole CAP (1.96′)'}
 YFID, YCIB = 'y:nilc-fid', 'y:nilc-cib_b1.6_T24.0'
+F220 = 'T:f220'                   # the 220 GHz route of retained_data.csv (F3)
 MAP_LABEL = {'nilc-fid': 'fiducial y map', 'nilc-cib_b1.6_T24.0': 'CIB-deprojected y map'}
 #: filter colours inside a per-sample panel (fig21's Okabe-Ito choice)
-FILT_COLOUR = {V2: '#000000', H196: '#D55E00', H259: '#0072B2', CAP: '#000000', CAPH: '#D55E00'}
+FILT_COLOUR = {V2: '0.55', H196: '#D55E00', H259: '#0072B2', CAP: '0.55', CAPH: '#D55E00'}
 FILT_MARKER = {V2: 'o', H196: 's', H259: '^', CAP: 'o', CAPH: 's'}
-#: the three parts of F4 and F6: key, teff_sums_r2 part, title
+#: the three parts: key, teff_sums_r2 part, title (F4 and F6 draw PARTS_DRAWN; the inner part only enters the tau S/N
+#: line of the record)
 PARTS = (('v2', V2, 'v2 filter'), ('hole', H196, 'outside the 1.96′ hole'),
          ('inner', INNER, 'inner part (v2 filter − hole)'))
+PARTS_DRAWN = (PARTS[1], PARTS[0])   # the primary part first
+PART_TITLE = {key: title for key, _, title in PARTS}
+#: colour of the v2-filter reference points and lines where the central-hole v2 filter is the primary measurement
+REF_GREY = '0.62'
 
 R_MIN_SUM = 2.875                 # arcmin: every sum is over the six bins R0 >= this
 R0_GRID = (1.0, 6.0, 9)           # the v2 filter's aperture radii (np.linspace)
@@ -142,8 +164,11 @@ ME_C2_KEV = 510.99895             # m_e c^2 [keV], as tsz_hole_teff_joint.py (ru
 TAU_DENOM_MIN_SNR = 1.5
 TAU_SNR_FILLED = 3.0
 #: the samples whose v2-filter tau the summary calls "not quotable" (LRG 2) or "not meaningful" (LRG 4); F3 checks that
-#: the rule leaves out exactly these fractions kept
+#: the rule leaves out exactly these fractions kept, and F6 that it leaves out the same temperatures in both parts
 TAU_FRACTION_NOT_DRAWN_EXPECTED = ('LRG_z2', 'LRG_z4')
+
+#: note of the checks whose expected values were pinned from the tables themselves (not quoted from a document)
+PINNED_NOTE = "{}, pinned from the tables 2026-12-17 (orchestrator's separate script)"
 
 TOL_3DP = 6e-4                    # a value quoted to three decimals, with its rounding
 TOL_2DP = 6e-3                    # two decimals
@@ -201,15 +226,6 @@ def is_true(value) -> bool:
 def teff_kev(y: float, tau: float) -> float:
     """k_B T_eff = m_e c^2 y / tau [keV] (the ratio of sums)."""
     return ME_C2_KEV * y / tau
-
-
-def ratio_with_error(data: float, data_err: float, sim: float, sim_err: float) -> Tuple[float, float]:
-    """Data over simulation with the data and simulation errors in quadrature (as hole_compare's headline).
-
-    Returns:
-        (data / sim, sqrt((data_err / sim)^2 + (data sim_err / sim^2)^2)).
-    """
-    return data / sim, float(np.hypot(data_err / sim, data * sim_err / sim**2))
 
 
 def sims_variant(variant: str, sample: str, names: Iterable[str]) -> str:
@@ -298,6 +314,49 @@ def value_range(values: Iterable[float]) -> Tuple[float, float]:
     v = np.asarray(list(values), dtype=float)
     v = v[np.isfinite(v)]
     return (float(v.min()), float(v.max())) if v.size else (np.nan, np.nan)
+
+
+def jackknife_ratio(num: np.ndarray, den: np.ndarray) -> Tuple[float, float]:
+    """Mean and jackknife error of the ratio of two quantities measured on the same delete-one samples (paired).
+
+    Args:
+        num: The numerator on each of the n delete-one samples.
+        den: The denominator on the same samples, same order.
+
+    Returns:
+        (mean of x_i = num_i / den_i, sqrt((n - 1) / n * sum((x_i - mean)^2))).
+    """
+    x = np.asarray(num, dtype=float) / np.asarray(den, dtype=float)
+    n = x.size
+    mean = float(x.mean())
+    return mean, float(np.sqrt((n - 1) / n * np.sum((x - mean)**2)))
+
+
+def outer_sum(values: np.ndarray, radii: np.ndarray) -> np.ndarray:
+    """Sum over the bins R0 >= R_MIN_SUM along the last axis (the bins), any leading axes kept."""
+    return np.asarray(values)[..., np.asarray(radii) >= R_MIN_SUM - 1e-9].sum(axis=-1)
+
+
+def paired_sum_ratio(profile: np.ndarray, samples: np.ndarray, non_empty: np.ndarray, radii: np.ndarray,
+                     i_num: int, i_den: int) -> Tuple[float, float, float, float]:
+    """Ratio of two maps' sums over R0 >= R_MIN_SUM with its paired jackknife error (joint_jk arrays).
+
+    Args:
+        profile: Full-sample profiles, shape (map, bin).
+        samples: Delete-one profiles, shape (patch, map, bin).
+        non_empty: Per patch, whether it holds objects; the delete-one samples of the other patches are left out.
+        radii: R0 of the bins.
+        i_num: Map index of the numerator.
+        i_den: Map index of the denominator.
+
+    Returns:
+        (ratio of the full-sample sums, mean of the delete-one ratios, jackknife error over the non-empty patches,
+        full-sample sum of the denominator map).
+    """
+    full = outer_sum(profile, radii)
+    jk = outer_sum(np.asarray(samples)[np.asarray(non_empty, dtype=bool)], radii)
+    mean, err = jackknife_ratio(jk[:, i_num], jk[:, i_den])
+    return float(full[i_num] / full[i_den]), mean, err, float(full[i_den])
 
 
 def record_name(only: Optional[Sequence[str]]) -> str:
@@ -594,8 +653,8 @@ def fig1_filters(ctx: Context):
     peak = 0.0
     for r0, ls in ((2.875, '-'), (6.0, '--')):
         a, b, w_v2, w_h = w_cont[r0]
-        ax.plot(r, w_v2, ls, color=FILT_COLOUR[V2], lw=2.6, label=f'v2 filter, $R_0$ = {r0:g}′')
-        ax.plot(r, w_h, ls, color=FILT_COLOUR[H196], lw=1.3, label=f'central-hole v2 filter, $R_0$ = {r0:g}′')
+        ax.plot(r, w_v2, ls, color=FILT_COLOUR[V2], lw=1.3, label=f'v2 filter, $R_0$ = {r0:g}′')
+        ax.plot(r, w_h, ls, color=FILT_COLOUR[H196], lw=2.6, label=f'central-hole v2 filter, $R_0$ = {r0:g}′')
         peak = max(peak, np.max(np.abs(w_v2)), np.max(np.abs(w_h)))
         print(f'  plotted: R0 = {r0}′, bin [{a:.4f}, {b:.4f}]′: v2 filter w(0) = {w_v2[0]:.5f}, '
               f'central-hole v2 filter w(r_h < r < a) = {dlh.hole_radial_weight(np.array([0.5 * (h + a)]), a, b, h)[0]:.5f}, '
@@ -606,8 +665,8 @@ def fig1_filters(ctx: Context):
     ax.set_ylabel(r'$w(r)$ [arcmin$^{-2}$]')
     ax.set_title('lensing bins (grey) at $R_0$ = 2.875′ and 6′', fontsize=10)
     ax = axes[1]
-    ax.plot(r, cap_radial_weight(r, R), '-', color=FILT_COLOUR[CAP], lw=2.6, label='CAP, $R$ = 5′')
-    ax.plot(r, cap_radial_weight(r, R, h), '-', color=FILT_COLOUR[CAPH], lw=1.3, label='central-hole CAP, $R$ = 5′')
+    ax.plot(r, cap_radial_weight(r, R), '-', color=FILT_COLOUR[CAP], lw=1.3, label='CAP, $R$ = 5′')
+    ax.plot(r, cap_radial_weight(r, R, h), '-', color=FILT_COLOUR[CAPH], lw=2.6, label='central-hole CAP, $R$ = 5′')
     ax.set_ylabel(r'$w(r)$ (dimensionless)')
     ax.set_ylim(-1.35, 1.35)
     ax.set_title('CAP: disk minus equal-area ring', fontsize=10)
@@ -635,8 +694,9 @@ def stack_profile_path(ctx: Context, sample: str, filt: str, ymap: str) -> Path:
 
 
 def fig2_profiles(ctx: Context):
-    """F2: y profiles of the five samples with the three filters, on the two y maps."""
-    ctx.start('F2', 'y profiles, v2 filter and central-hole v2 filters (1.96′, 2.59′), fiducial and CIB-deprojected')
+    """F2: y profiles of the five samples on the two y maps: 1.96' hole (strong), v2 filter and 2.59' hole."""
+    ctx.start('F2', 'y profiles, central-hole v2 filter (1.96′, strong line), v2 filter (thin, grey) and 2.59′ hole '
+                    '(thin), fiducial and CIB-deprojected')
     prof = ctx.table('hole/compare/data_profiles.csv')
     sums = ctx.table('hole/compare/data_sums.csv')
     r0s = np.linspace(*R0_GRID)
@@ -677,9 +737,10 @@ def fig2_profiles(ctx: Context):
                 if not within(p['value'].sum(), float(ssum.sum_outer), 1e-4, relative=True):
                     fails.append(f'{sample} {filt} {ymap}: six-bin sum {p["value"].sum():.6g} vs {ssum.sum_outer:.6g}')
                 dx = (k - 1) * 0.07
-                ax.errorbar(st.RApArcmin + dx, st['mean'] / 1e-8, st['err_jk'] / 1e-8, fmt=FILT_MARKER[filt],
-                            ms=3.5, lw=1.0, capsize=0, color=FILT_COLOUR[filt],
-                            label=FILT_LABEL[filt] if (row, col) == (0, 0) else None)
+                strong = filt == H196   # the primary measurement
+                ax.errorbar(st.RApArcmin + dx, st['mean'] / 1e-8, st['err_jk'] / 1e-8, fmt=FILT_MARKER[filt], ls='-',
+                            ms=4.5 if strong else 3.0, lw=2.0 if strong else 0.8, capsize=0, color=FILT_COLOUR[filt],
+                            zorder=3 if strong else 2, label=FILT_LABEL[filt] if (row, col) == (0, 0) else None)
                 print(f'  plotted: {LABEL[sample]:6s} {MAP_LABEL[ymap]:22s} {FILT_LABEL[filt]:32s} '
                       f'R0 = {np.round(st.RApArcmin.values, 3).tolist()}′; y/1e-8 = '
                       f'{np.round(st["mean"].values / 1e-8, 3).tolist()}; sum(R0>=2.875′) = {ssum.sum_outer:.4g} '
@@ -720,8 +781,9 @@ def print_tau_rule(snr: Dict[Tuple[str, str], float]):
 
 
 def fig3_fraction_kept(ctx: Context):
-    """F3: fraction kept by the 1.96' hole, data against the simulated ranges per simulation."""
-    ctx.start('F3', 'fraction kept by the 1.96′ hole (central-hole v2 filter sum / v2 filter sum)')
+    """F3: what the hole removes: fraction of y, of the 220 GHz signal and of tau kept outside the 1.96' hole."""
+    ctx.start('F3', 'what the hole removes: fraction kept outside the 1.96′ hole (central-hole v2 filter sum / '
+                    'v2 filter sum) in y, the 220 GHz signal and τ')
     ret = ctx.table('hole/compare/retained_data.csv')
     vs = ctx.table('hole/compare/retained_data_vs_sims.csv')
     sims = ctx.table('hole/compare/sims.csv')
@@ -730,7 +792,7 @@ def fig3_fraction_kept(ctx: Context):
     snr_v2 = {}
     data = {}
     for s in SAMPLES:
-        for route, conv in ((YFID, None), (YCIB, None), ('tau', 'catalogue_mean')):
+        for route, conv in ((YFID, None), (YCIB, None), (F220, None), ('tau', 'catalogue_mean')):
             kw = dict(sample=s, selection='full', filter=H196, route=route)
             r = one(ret, **kw) if conv is None else one(ret, convention=conv, **kw)
             data[(s, route)] = (float(r.fraction), float(r.fraction_err_joint))
@@ -747,6 +809,12 @@ def fig3_fraction_kept(ctx: Context):
     check('LRG 1 fraction kept error, y fiducial', data[('LRG_z1', YFID)][1], 0.019, TOL_3DP, note='outline table')
     check('LRG 1 fraction kept, tau', data[('LRG_z1', 'tau')][0], 0.50, TOL_2DP, note='summary section 4.5')
     check('LRG 1 fraction kept error, tau', data[('LRG_z1', 'tau')][1], 0.10, TOL_2DP, note='summary section 4.5')
+    for s, exp, ee in (('LRG_z1', 0.285, 0.054), ('LRG_z2', 0.322, 0.050), ('LRG_z3', 0.182, 0.094),
+                       ('LRG_z4', 0.089, 0.175), ('BGS', 0.008, 0.075)):
+        check(f'{LABEL[s]} fraction kept, 220 GHz', data[(s, F220)][0], exp, TOL_3DP,
+              note=PINNED_NOTE.format('retained_data.csv'))
+        check(f'{LABEL[s]} fraction kept error, 220 GHz', data[(s, F220)][1], ee, TOL_3DP,
+              note=PINNED_NOTE.format('retained_data.csv'))
 
     # simulated fractions: every variant of every simulation at the sample's snapshot
     sim_rng, fails, n = {}, [], 0
@@ -781,20 +849,24 @@ def fig3_fraction_kept(ctx: Context):
     check('LRG 1 simulated y fraction, minimum over simulations and variants', lo, 0.28, TOL_2DP, note='outline 5.2')
     check('LRG 1 simulated y fraction, maximum over simulations and variants', hi, 0.52, TOL_2DP, note='outline 5.2')
 
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.9), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.1), sharey=True)
     run_style = {run: (g, dx) for run, g, dx in zip(SIM_RUNS, ('0.1', '0.35', '0.6', '0.8'),
                                                        (-0.33, -0.25, -0.17, -0.09))}
-    for ax, q in zip(axes, ('y', 'tau')):
+    for ax, q in zip(axes, ('y', 'f220', 'tau')):
         for i, s in enumerate(SAMPLES):
-            for run in SIM_RUNS:
-                g, dx = run_style[run]
-                a, b = sim_rng[(s, q, run)]
-                ax.plot([i + dx, i + dx], [a, b], '-', color=g, lw=4, solid_capstyle='butt')
+            if q != 'f220':
+                for run in SIM_RUNS:
+                    g, dx = run_style[run]
+                    a, b = sim_rng[(s, q, run)]
+                    ax.plot([i + dx, i + dx], [a, b], '-', color=g, lw=4, solid_capstyle='butt')
             if q == 'y':
                 for route, mfc, dx in ((YFID, COLOUR[s], 0.08), (YCIB, 'white', 0.22)):
                     f, e = data[(s, route)]
                     ax.errorbar(i + dx, f, e, fmt='o', ms=5, mfc=mfc, mec=COLOUR[s], color=COLOUR[s], lw=1.2,
                                 capsize=0)
+            elif q == 'f220':
+                f, e = data[(s, F220)]
+                ax.errorbar(i, f, e, fmt='s', ms=5, mfc=COLOUR[s], mec=COLOUR[s], color=COLOUR[s], lw=1.2, capsize=0)
             else:
                 style = tau_style(snr_v2[s], denominator=True)
                 if style is None:
@@ -803,42 +875,50 @@ def fig3_fraction_kept(ctx: Context):
                     f, e = data[(s, 'tau')]
                     ax.errorbar(i + 0.15, f, e, fmt='D', ms=5, mfc=COLOUR[s] if style == 'filled' else 'white',
                                 mec=COLOUR[s], color=COLOUR[s], lw=1.2, capsize=0)
-            line = f'  plotted: {LABEL[s]:6s} {q:3s}: '
+            line = f'  plotted: {LABEL[s]:6s} {q:4s}: '
             if q == 'y':
                 line += (f'data fiducial {data[(s, YFID)][0]:.3f} ± {data[(s, YFID)][1]:.3f}, CIB-deprojected '
                          f'{data[(s, YCIB)][0]:.3f} ± {data[(s, YCIB)][1]:.3f}')
+            elif q == 'f220':
+                line += f'data {data[(s, F220)][0]:.3f} ± {data[(s, F220)][1]:.3f} (route {F220}; no simulated value)'
             else:
                 style = tau_style(snr_v2[s], denominator=True)
                 line += (f'not drawn ("τ < 1.5σ"), value {data[(s, "tau")][0]:.3f} ± {data[(s, "tau")][1]:.3f}'
                          if style is None else
                          f'data {data[(s, "tau")][0]:.3f} ± {data[(s, "tau")][1]:.3f} ({style})') + \
                     f' (v2-filter τ S/N {snr_v2[s]:.2f})'
-            line += '; simulated ' + ', '.join(f'{RUN_LABEL[run]} {sim_rng[(s, q, run)][0]:.3f}-'
-                                               f'{sim_rng[(s, q, run)][1]:.3f}' for run in SIM_RUNS)
+            if q != 'f220':
+                line += '; simulated ' + ', '.join(f'{RUN_LABEL[run]} {sim_rng[(s, q, run)][0]:.3f}-'
+                                                   f'{sim_rng[(s, q, run)][1]:.3f}' for run in SIM_RUNS)
             print(line)
         ratio_line(ax)
-        sample_axis(ax, 'fraction kept by the 1.96′ hole' if q == 'y' else '')
-    axes[0].set_title('Compton-$y$', fontsize=10)
-    axes[1].set_title(r'optical depth $\tau$', fontsize=10)
-    axes[0].set_ylim(0.0, 1.45)
+        ax.axhline(0.0, color='0.75', lw=0.6, zorder=0)
+        sample_axis(ax, 'fraction kept outside the 1.96′ hole' if q == 'y' else '')
+    axes[0].set_title('(a) Compton-$y$', fontsize=10)
+    axes[1].set_title('(b) 220 GHz signal (data only)', fontsize=10)
+    axes[2].set_title(r'(c) optical depth $\tau$', fontsize=10)
+    axes[0].set_ylim(-0.2, 1.45)
     handles = [Line2D([], [], color='0.3', marker='o', ls='none', ms=5, label='data, fiducial y map'),
                Line2D([], [], color='0.3', marker='o', mfc='white', ls='none', ms=5,
                       label='data, CIB-deprojected y map')]
     axes[0].legend(handles=handles, loc='upper left', frameon=False)
-    leg1 = axes[1].legend(handles=[Line2D([], [], color='0.3', marker='D', ls='none', ms=5,
+    axes[1].legend(handles=[Line2D([], [], color='0.3', marker='s', ls='none', ms=5, label='data, 220 GHz')],
+                   loc='upper left', frameon=False)
+    leg1 = axes[2].legend(handles=[Line2D([], [], color='0.3', marker='D', ls='none', ms=5,
                                           label='data, v2-filter τ sum ≥ 3σ'),
                                    Line2D([], [], color='0.3', marker='D', mfc='white', ls='none', ms=5,
                                           label='data, v2-filter τ sum 1.5–3σ')], loc='lower left', frameon=False)
-    axes[1].add_artist(leg1)
-    axes[1].legend(handles=[Line2D([], [], color=run_style[run][0], lw=4, label=RUN_LABEL[run]) for run in SIM_RUNS],
+    axes[2].add_artist(leg1)
+    axes[2].legend(handles=[Line2D([], [], color=run_style[run][0], lw=4, label=RUN_LABEL[run]) for run in SIM_RUNS],
                    loc='upper right', frameon=False, ncol=2, fontsize=7.5,
                    title='simulations: range over all sample variants', title_fontsize=8)
     for i, s in enumerate(SAMPLES):
         for route in (YFID, YCIB):
             f, e = data[(s, route)]
             report_outside(axes[0], f'{LABEL[s]} y {route}', i, f, e)
+        report_outside(axes[1], f'{LABEL[s]} 220 GHz', i, *data[(s, F220)])
         if tau_style(snr_v2[s], denominator=True) is not None:
-            report_outside(axes[1], f'{LABEL[s]} tau', i, *data[(s, 'tau')])
+            report_outside(axes[2], f'{LABEL[s]} tau', i, *data[(s, 'tau')])
     fig.tight_layout()
     ctx.finish(fig, 'fig3_fraction_kept.png')
 
@@ -846,18 +926,29 @@ def fig3_fraction_kept(ctx: Context):
 ##################################################################################
 # F4: data over simulation
 
+def reference_row(hv: pd.DataFrame, sample: str) -> pd.Series:
+    """The headline_variants.csv row of the reference simulation of a sample: FLAMINGO L1_m9, variant ``lensfit``."""
+    return one(hv, sample=sample, sim=f'FLAMINGO_L1_m9_{SNAP[sample]}', variant='lensfit')
+
+
 def fig4_data_over_sim(ctx: Context):
-    """F4: data over FLAMINGO L1_m9 (standard lensing-calibrated sample) for the three parts, y and tau."""
-    ctx.start('F4', 'data over simulation, FLAMINGO L1_m9 standard lensing-calibrated sample (lensfit)')
+    """F4: data over FLAMINGO L1_m9 (``lensfit``) outside the 1.96' hole, y and tau; the v2 filter in grey beside.
+
+    The bands are over the mock samples of ``mock_band``: column ``y:nilc-fid hole1.96`` of headline_variants.csv
+    for y and column ``tau hole1.96`` of the same samples for tau. The tau band is not drawn where the data tau
+    outside the hole is below the tau rule's threshold (every ratio of the band then shares a numerator
+    consistent with zero).
+    """
+    ctx.start('F4', 'data over simulation outside the 1.96′ hole (central-hole v2 filter), y and τ; reference: '
+                    'FLAMINGO L1_m9, lensing-matched abundance-matching sample (lensfit), all five samples; '
+                    'v2 filter in grey for reference')
     head = ctx.table('hole/compare/headline.csv')
     hv = ctx.table('hole/compare/headline_variants.csv')
     rs = ctx.table('hole/compare/ratio_sums.csv')
-    teff = ctx.table('hole/teff_joint/teff_sums_r2.csv')
-    sims = ctx.table('hole/compare/sims.csv')
+    sums = ctx.table('hole/compare/data_sums.csv')
     snr = tau_snr(ctx)
     print_tau_rule(snr)
-    cols = {'v2': ('ratio_v2', 'err_v2'), 'hole': ('ratio_hole1.96', 'err_hole1.96'),
-            'inner': ('inner_hole1.96_ratio', 'inner_hole1.96_err')}
+    cols = {'v2': ('ratio_v2', 'err_v2'), 'hole': ('ratio_hole1.96', 'err_hole1.96')}
     vals, calibrated, fails, n = {}, {}, [], 0
     for s in SAMPLES:
         sim = f'FLAMINGO_L1_m9_{SNAP[s]}'
@@ -876,86 +967,131 @@ def fig4_data_over_sim(ctx: Context):
                     fails.append(f'{s} {route} {filt}: {rr.ratio} vs {r[col]}')
     check_all('headline.csv ratios = ratio_sums.csv (v2 filter, 1.96′ hole; 5 samples, 3 routes; rel 1e-5)', fails, n,
               '')
-    # inner-part tau recomputed: data from teff_sums_r2.csv (Tau, sTau_joint), simulation from sims.csv
-    # (tau_inner_v2_minus_hole, tau_inner_err of the L1_m9 lensfit hole1.96 row), errors in quadrature
-    fails, inner_tau = [], {}
+    # the reference sample: lensfit of FLAMINGO L1_m9 for all five samples (the author's decision), whether or not
+    # it is among the lensing-consistent samples of the band
+    in_band = {}
     for s in SAMPLES:
-        d = one(teff, sample=s, ymap='nilc-fid', part=INNER)
-        m = sims[(sims.target == TARGET[s]) & (sims.group == 'full')]
-        sr = one(m, sim=f'FLAMINGO_L1_m9_{SNAP[s]}', variant=sims_variant('lensfit', s, m.variant), filter=H196)
-        q, e = ratio_with_error(float(d.Tau), float(d.sTau_joint), float(sr.tau_inner_v2_minus_hole),
-                                float(sr.tau_inner_err))
-        inner_tau[s] = (q, e)
-        hq, he = vals[(s, 'tau', 'inner')]
-        if not (within(q, hq, 1e-4, relative=True) and within(e, he, 1e-3, relative=True)):
-            fails.append(f'{s}: {q:.4f} ± {e:.4f} vs headline {hq:.4f} ± {he:.4f}')
-        print(f'  inner-part τ, recomputed: {LABEL[s]:6s} data {d.Tau:.4e} ± {d.sTau_joint:.2e} (S/N '
-              f'{d.tau_snr_joint:.2f}) / simulation {sr.tau_inner_v2_minus_hole:.4e} ± {sr.tau_inner_err:.2e} '
-              f'({sr.sim}/{sr.variant}) = {q:.4f} ± {e:.4f}; headline {hq:.4f} ± {he:.4f}')
-    check_all('inner-part tau data/sim recomputed from teff_sums_r2 + sims.csv = headline.csv (rel 1e-4, err 1e-3)',
-              fails, len(SAMPLES), '')
-    for g, exp, ee in (('v2', 0.377, 0.027), ('hole', 0.541, 0.044), ('inner', 0.234, 0.020)):
-        check(f'LRG 1 {g}, y fiducial', vals[('LRG_z1', YFID, g)][0], exp, TOL_3DP, note='summary section 5.2')
-        check(f'LRG 1 {g} error, y fiducial', vals[('LRG_z1', YFID, g)][1], ee, TOL_3DP, note='summary section 5.2')
-    for s, exp, ee in (('LRG_z1', 0.87, 0.14), ('LRG_z2', 0.43, 0.10), ('LRG_z3', 0.45, 0.10), ('LRG_z4', 0.41, 0.15),
-                       ('BGS', 0.74, 0.15)):
-        check(f'{LABEL[s]} inner part, tau data/sim', inner_tau[s][0], exp, TOL_2DP, note='review W1 / outline table')
-        check(f'{LABEL[s]} inner part, tau data/sim error', inner_tau[s][1], ee, TOL_2DP, note='review W1')
+        ref = reference_row(hv, s)
+        in_band[s] = is_true(ref.lensing_consistent)
+        print(f'  reference sample, {LABEL[s]:6s}: {ref.sim}/lensfit, calibrated {is_true(ref.calibrated)}; '
+              + ('among' if in_band[s] else 'NOT among') + ' the lensing-consistent samples'
+              + ('' if in_band[s] else ' (kept as the reference for all five samples: the author\'s decision)'))
+    check_true('BGS: the reference sample lensfit is not lensing-consistent, although BGS has lensing-consistent '
+               'samples (said here because the "1" line is still lensfit)',
+               not in_band['BGS'] and mock_band(hv, 'BGS')[0] == 'lensing-consistent',
+               f'lensfit lensing-consistent: {in_band["BGS"]}; band kind: {mock_band(hv, "BGS")[0]}')
+    # detection S/N of the summed y, fiducial map (data_sums.csv)
+    det = {(s, g): float(one(sums, sample=s, selection='full', filter=filt, route=YFID).snr)
+           for s in SAMPLES for g, filt in (('hole', H196), ('v2', V2))}
+    for g, exp in (('hole', (12.4, 12.2, 8.3, 6.7, 11.6)), ('v2', (14.0, 14.3, 11.0, 7.5, 7.0))):
+        for s, e in zip(SAMPLES, exp):
+            check(f'{LABEL[s]} detection S/N of the summed y, fiducial map, {PART_TITLE[g]}', det[(s, g)],
+                  e, TOL_1DP, note=PINNED_NOTE.format('data_sums.csv'))
+    check('LRG 1 v2 filter, y fiducial', vals[('LRG_z1', YFID, 'v2')][0], 0.377, TOL_3DP, note='summary section 5.2')
+    check('LRG 1 v2 filter error, y fiducial', vals[('LRG_z1', YFID, 'v2')][1], 0.027, TOL_3DP,
+          note='summary section 5.2')
+    known = PINNED_NOTE.format('headline_variants.csv')
+    for s, exp, ee, cib, tau, etau, tsnr in (
+            ('LRG_z1', 0.541, 0.044, 0.475, 0.815, 0.439, 1.86), ('LRG_z2', 0.614, 0.051, 0.539, -0.040, 0.333, -0.12),
+            ('LRG_z3', 0.539, 0.066, 0.437, 0.688, 0.385, 1.79), ('LRG_z4', 0.790, 0.119, 0.712, 0.600, 0.655, 0.92),
+            ('BGS', 0.309, 0.027, 0.236, 0.874, 0.267, 3.27)):
+        check(f'{LABEL[s]} y outside the 1.96′ hole, fiducial', vals[(s, YFID, 'hole')][0], exp, TOL_3DP, note=known)
+        check(f'{LABEL[s]} y outside the 1.96′ hole, fiducial, error', vals[(s, YFID, 'hole')][1], ee, TOL_3DP,
+              note=known)
+        check(f'{LABEL[s]} y outside the 1.96′ hole, CIB-deprojected', vals[(s, YCIB, 'hole')][0], cib, TOL_3DP,
+              note=known)
+        check(f'{LABEL[s]} τ outside the 1.96′ hole', vals[(s, 'tau', 'hole')][0], tau, TOL_3DP, note=known)
+        check(f'{LABEL[s]} τ outside the 1.96′ hole, error', vals[(s, 'tau', 'hole')][1], etau, TOL_3DP, note=known)
+        check(f'{LABEL[s]} τ S/N outside the 1.96′ hole', snr[(s, 'hole')], tsnr, TOL_2DP,
+              note=PINNED_NOTE.format('teff_sums_r2.csv'))
 
     bands = {}
     for s in SAMPLES:
         kind, used = mock_band(hv, s)
-        rng = value_range(used['y:nilc-fid hole1.96']) if len(used) else (np.nan, np.nan)
-        bands[s] = (kind, rng)
-        cib = value_range(used['y:nilc-cib_b1.6_T24.0 hole1.96']) if len(used) else (np.nan, np.nan)
         l1 = used[used.sim == f'FLAMINGO_L1_m9_{SNAP[s]}']
-        l1r = value_range(l1['y:nilc-fid hole1.96']) if len(l1) else (np.nan, np.nan)
-        print(f'  plotted band, outside the hole, {LABEL[s]}: {kind} samples (column "y:nilc-fid hole1.96" of '
-              f'headline_variants.csv), fiducial {rng[0]:.3f}-{rng[1]:.3f} (n = {len(used)}; L1_m9 only '
-              f'{l1r[0]:.3f}-{l1r[1]:.3f}); CIB-deprojected {cib[0]:.3f}-{cib[1]:.3f} (record only); variants: '
-              + variant_list(used, s))
-    lo, hi = bands['LRG_z1'][1]
-    check('LRG 1 lensing-consistent range outside the hole, minimum', lo, 0.54, TOL_2DP, note='outline 5.3')
-    check('LRG 1 lensing-consistent range outside the hole, maximum', hi, 0.95, TOL_2DP, note='outline 5.3')
+        for q, col in (('y', 'y:nilc-fid hole1.96'), ('tau', 'tau hole1.96')):
+            rng = value_range(used[col]) if len(used) else (np.nan, np.nan)
+            bands[(s, q)] = (kind, rng, len(used))
+            l1r = value_range(l1[col]) if len(l1) else (np.nan, np.nan)
+            extra = ''
+            if q == 'y':
+                cib = value_range(used['y:nilc-cib_b1.6_T24.0 hole1.96']) if len(used) else (np.nan, np.nan)
+                extra = f'; CIB-deprojected {cib[0]:.3f}-{cib[1]:.3f} (record only)'
+            print(f'  plotted band, outside the hole, {LABEL[s]} {q}: {kind} samples (column "{col}" of '
+                  f'headline_variants.csv), {rng[0]:.3f}-{rng[1]:.3f} (n = {len(used)}; L1_m9 only '
+                  f'{l1r[0]:.3f}-{l1r[1]:.3f}){extra}' + (f'; variants: {variant_list(used, s)}' if q == 'y' else ''))
+    for s, q, kind_exp, n_exp, lo_exp, hi_exp in (
+            ('LRG_z1', 'y', 'lensing-consistent', 15, 0.535, 0.947), ('LRG_z2', 'y', 'calibrated', None, 0.495, 1.078),
+            ('LRG_z3', 'y', 'calibrated', None, 0.465, 0.664), ('BGS', 'y', 'lensing-consistent', 9, 0.375, 1.160),
+            ('LRG_z1', 'tau', 'lensing-consistent', 15, 0.813, 1.071),
+            ('BGS', 'tau', 'lensing-consistent', 9, 0.956, 1.502)):
+        kind, (lo, hi), nb = bands[(s, q)]
+        check_true(f'{LABEL[s]} {q} band outside the hole: {kind_exp}'
+                   + (f', {n_exp} samples' if n_exp is not None else ' (fallback: no lensing-consistent sample)'),
+                   kind == kind_exp and (n_exp is None or nb == n_exp), f'{kind}, {nb}')
+        check(f'{LABEL[s]} {q} band outside the hole, minimum', lo, lo_exp, TOL_3DP, note=known)
+        check(f'{LABEL[s]} {q} band outside the hole, maximum', hi, hi_exp, TOL_3DP, note=known)
 
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.1), sharey=True)
-    ylim = (-0.45, 1.75)
-    axes[0].set_ylim(*ylim)
-    for ax, (g, _, title) in zip(axes, PARTS):
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.9), sharey=True)
+    axes[0].set_ylim(-0.45, 1.75)
+    # per panel: (route, marker, x offset of the hole point, x offset of the v2-filter reference point)
+    panels = (('y', ((YFID, 'o', -0.14, 0.2), (YCIB, 'o', 0.0, 0.31))), ('tau', (('tau', 'D', -0.08, 0.24),)))
+    for ax, (q, series) in zip(axes, panels):
         for i, s in enumerate(SAMPLES):
-            if g == 'hole':
-                kind, (a, b) = bands[s]
+            kind, (a, b), nb = bands[(s, q)]
+            weak_tau = q == 'tau' and tau_style(snr[(s, 'hole')], denominator=True) is None
+            if weak_tau:
+                print(f'  band not drawn: {LABEL[s]} τ outside the 1.96′ hole, data tau |S/N| '
+                      f'{abs(snr[(s, "hole")]):.2f} < {TAU_DENOM_MIN_SNR} (band kind {kind}, {a:.3f}-{b:.3f}, '
+                      f'n = {nb})')
+            else:
                 draw_band(ax, i, kind, a, b)
-                if kind == 'none':
-                    ax.text(i, 0.03, 'no calibrated\nmock sample', ha='center', va='bottom', fontsize=7.5,
-                            color='0.35')
-            for route, mk, dx in ((YFID, 'o', -0.15), (YCIB, 'o', 0.0), ('tau', 'D', 0.15)):
-                v, e = vals[(s, route, g)]
-                if route == 'tau':
-                    style = tau_style(snr[(s, g)], denominator=False)
-                    mfc = COLOUR[s] if style == 'filled' else 'white'
-                else:
-                    mfc = COLOUR[s] if route == YFID else 'white'
-                ax.errorbar(i + dx, v, e, fmt=mk, ms=5, mfc=mfc, mec=COLOUR[s], color=COLOUR[s], lw=1.2, capsize=0)
-                report_outside(ax, f'{LABEL[s]} {title} {route}', i + dx, v, e)
-            print(f'  plotted: {LABEL[s]:6s} {title:30s} y fiducial {vals[(s, YFID, g)][0]:.3f} ± '
-                  f'{vals[(s, YFID, g)][1]:.3f}, y CIB-deprojected {vals[(s, YCIB, g)][0]:.3f} ± '
-                  f'{vals[(s, YCIB, g)][1]:.3f}, τ {vals[(s, "tau", g)][0]:.3f} ± {vals[(s, "tau", g)][1]:.3f} '
-                  f'(data τ S/N {snr[(s, g)]:.2f}, {tau_style(snr[(s, g)], denominator=False)}); reference sample '
-                  f'calibrated: {calibrated[s]}')
+            if kind == 'none':
+                ax.text(i, -0.4, 'no calibrated\nmock sample', ha='center', va='bottom', fontsize=7.5, color='0.35')
+            for route, mk, dx, dx_ref in series:
+                for g, x, colour, ms in (('v2', i + dx_ref, REF_GREY, 4), ('hole', i + dx, COLOUR[s], 5.5)):
+                    v, e = vals[(s, route, g)]
+                    if route == 'tau':
+                        filled = tau_style(snr[(s, g)], denominator=False) == 'filled'
+                    else:
+                        filled = route == YFID
+                    ax.errorbar(x, v, e, fmt=mk, ms=ms, mfc=colour if filled else 'white', mec=colour, color=colour,
+                                lw=1.4 if g == 'hole' else 1.0, capsize=0, zorder=3 if g == 'hole' else 2)
+                    report_outside(ax, f'{LABEL[s]} {PART_TITLE[g]} {route}', x, v, e)
+            if q == 'y':
+                print(f'  plotted: {LABEL[s]:6s} y, outside the 1.96′ hole: fiducial '
+                      f'{vals[(s, YFID, "hole")][0]:.3f} ± {vals[(s, YFID, "hole")][1]:.3f}, CIB-deprojected '
+                      f'{vals[(s, YCIB, "hole")][0]:.3f} ± '
+                      f'{vals[(s, YCIB, "hole")][1]:.3f} (detection S/N of the fiducial sum {det[(s, "hole")]:.1f}); '
+                      f'v2 filter (grey): fiducial {vals[(s, YFID, "v2")][0]:.3f} ± {vals[(s, YFID, "v2")][1]:.3f}, '
+                      f'CIB-deprojected {vals[(s, YCIB, "v2")][0]:.3f} ± {vals[(s, YCIB, "v2")][1]:.3f} (detection '
+                      f'S/N {det[(s, "v2")]:.1f}); reference sample calibrated: {calibrated[s]}, lensing-consistent: '
+                      f'{in_band[s]}')
+            else:
+                print(f'  plotted: {LABEL[s]:6s} τ, outside the 1.96′ hole: {vals[(s, "tau", "hole")][0]:.3f} ± '
+                      f'{vals[(s, "tau", "hole")][1]:.3f} (data τ S/N {snr[(s, "hole")]:.2f}, '
+                      f'{tau_style(snr[(s, "hole")], denominator=False)}); v2 filter (grey): '
+                      f'{vals[(s, "tau", "v2")][0]:.3f} ± {vals[(s, "tau", "v2")][1]:.3f} (data τ S/N '
+                      f'{snr[(s, "v2")]:.2f}, {tau_style(snr[(s, "v2")], denominator=False)})')
         ratio_line(ax)
         ax.axhline(0.0, color='0.75', lw=0.6, zorder=0)
-        ax.set_title(title, fontsize=10)
-        sample_axis(ax, 'data / simulation' if g == 'v2' else '', not_calibrated_labels(calibrated))
-    handles = [Line2D([], [], color='0.3', marker='o', ls='none', ms=5, label='y, fiducial map'),
-               Line2D([], [], color='0.3', marker='o', mfc='white', ls='none', ms=5, label='y, CIB-deprojected map'),
-               Line2D([], [], color='0.3', marker='D', ls='none', ms=5, label=r'$\tau$, data $\tau$ ≥ 3σ'),
-               Line2D([], [], color='0.3', marker='D', mfc='white', ls='none', ms=5,
-                      label=r'$\tau$, data $\tau$ below 3σ')]
-    axes[0].legend(handles=handles, loc='upper left', frameon=False)
-    axes[1].legend(handles=band_legend_handles(''), loc='upper left', frameon=False, title='bands: y, fiducial map',
-                   title_fontsize=8)
-    fig.tight_layout()
+        ax.set_title('Compton-$y$ outside the 1.96′ hole' if q == 'y' else
+                     r'optical depth $\tau$ outside the 1.96′ hole', fontsize=10)
+        sample_axis(ax, 'data / simulation (FLAMINGO L1_m9, lensfit)' if q == 'y' else '',
+                    not_calibrated_labels(calibrated))
+    handles = [Line2D([], [], color='0.3', marker='o', ls='none', ms=5.5, label='y, fiducial map'),
+               Line2D([], [], color='0.3', marker='o', mfc='white', ls='none', ms=5.5,
+                      label='y, CIB-deprojected map'),
+               Line2D([], [], color='0.3', marker='D', ls='none', ms=5.5, label=r'$\tau$, data $\tau$ ≥ 3σ'),
+               Line2D([], [], color='0.3', marker='D', mfc='white', ls='none', ms=5.5,
+                      label=r'$\tau$, data $\tau$ below 3σ'),
+               Line2D([], [], color=REF_GREY, marker='o', ls='none', ms=4,
+                      label='grey, to the right: the same with the v2 filter (reference)')]
+    handles += band_legend_handles(' (y: fiducial map)')
+    handles.append(Line2D([], [], ls='none', label='τ bands: the same mock samples (column tau hole1.96); '
+                                                  'not drawn where the data τ is below 1.5σ'))
+    fig.legend(handles=handles, loc='lower center', ncol=2, frameon=False, fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout(rect=(0, 0.16, 1, 1))
     ctx.finish(fig, 'fig4_data_over_sim.png')
 
 
@@ -997,8 +1133,9 @@ def fig5_scale(ctx: Context):
             if open_:
                 dx *= 2
             col = FILT_COLOUR[filt]
-            ax.errorbar(p.R0_arcmin + dx, p.ratio, p.err, fmt=FILT_MARKER[filt], ls=ls, ms=4.5, lw=1.1, capsize=0,
-                        color=col, mfc='white' if open_ else col, mec=col)
+            ax.errorbar(p.R0_arcmin + dx, p.ratio, p.err, fmt=FILT_MARKER[filt], ls=ls, ms=4.5,
+                        lw=1.7 if filt in (H196, CAPH) else 1.0, capsize=0, color=col,
+                        mfc='white' if open_ else col, mec=col, zorder=3 if filt in (H196, CAPH) else 2)
             out[(s, filt)] = p
             cal = [is_true(x) for x in p.calibrated]
             print(f'  plotted: {LABEL[s]:6s} {FILT_LABEL[filt]:30s} vs {sim}/{var} (calibrated {sorted(set(cal))}): '
@@ -1037,54 +1174,70 @@ def fig5_scale(ctx: Context):
 def sim_teff(row_v2: pd.Series, row_h: pd.Series, part: str) -> float:
     """Simulated k_B T_eff [keV], ratio of sums, from the sims.csv rows of the v2 filter and the 1.96' hole.
 
-    v2: y_sum / tau_sum of the DSigma_lensing row; hole: the same of the DSigma_lensing_hole1.96 row; inner:
-    y_inner_v2_minus_hole / tau_inner_v2_minus_hole of the hole1.96 row.
+    Args:
+        row_v2: The sims.csv row of the v2 filter (``DSigma_lensing``).
+        row_h: The sims.csv row of the central-hole v2 filter (``DSigma_lensing_hole1.96``), same sample.
+        part: 'v2' (y_sum / tau_sum of ``row_v2``) or 'hole' (the same of ``row_h``).
+
+    Returns:
+        m_e c^2 y_sum / tau_sum [keV].
+
+    Raises:
+        ValueError: For any other part.
     """
     if part == 'v2':
         return teff_kev(float(row_v2.y_sum), float(row_v2.tau_sum))
     if part == 'hole':
         return teff_kev(float(row_h.y_sum), float(row_h.tau_sum))
-    return teff_kev(float(row_h.y_inner_v2_minus_hole), float(row_h.tau_inner_v2_minus_hole))
+    raise ValueError(f"sim_teff: part must be 'v2' or 'hole', not {part!r}")
 
 
 SIM_TEFF_COLUMNS = {'v2': 'sims.csv DSigma_lensing row: 510.99895 keV * y_sum / tau_sum',
-                    'hole': 'sims.csv DSigma_lensing_hole1.96 row: 510.99895 keV * y_sum / tau_sum',
-                    'inner': 'sims.csv DSigma_lensing_hole1.96 row: 510.99895 keV * y_inner_v2_minus_hole / '
-                             'tau_inner_v2_minus_hole'}
+                    'hole': 'sims.csv DSigma_lensing_hole1.96 row: 510.99895 keV * y_sum / tau_sum'}
 
 
 def fig6_temperature(ctx: Context):
-    """F6: k_B T_eff from the ratio of sums, v2 filter, outside the 1.96' hole, inner part; data against simulations."""
-    ctx.start('F6', 'k_B T_eff = m_e c^2 sum(y) / sum(tau), fiducial map, joint-jackknife errors (err_b); '
-                    'simulations: the same ratio of sums')
+    """F6: k_B T_eff from the ratio of sums outside the 1.96' hole (primary) and with the v2 filter (reference)."""
+    ctx.start('F6', 'k_B T_eff = m_e c^2 sum(y) / sum(tau) outside the 1.96′ hole (left, primary) and with the v2 '
+                    'filter (right, reference, grey); fiducial and CIB-deprojected maps, joint-jackknife errors '
+                    '(err_b); simulations: the same ratio of sums')
     t = ctx.table('hole/teff_joint/teff_sums_r2.csv')
     sims = ctx.table('hole/compare/sims.csv')
     hv = ctx.table('hole/compare/headline_variants.csv')
     snr = tau_snr(ctx)
     print_tau_rule(snr)
-    for g, txt in SIM_TEFF_COLUMNS.items():
-        print(f'  simulated T, {g}: {txt}')
+    for g, _, _ in PARTS_DRAWN:
+        print(f'  simulated T, {PART_TITLE[g]}: {SIM_TEFF_COLUMNS[g]}')
+    ymaps = ('nilc-fid', 'nilc-cib_b1.6_T24.0')
     data, fails = {}, []
     for s in SAMPLES:
-        for g, part, _ in PARTS:
-            r = one(t, sample=s, ymap='nilc-fid', part=part)
-            data[(s, g)] = r
-            if not within(teff_kev(float(r.Y), float(r.Tau)), float(r.T_keV), 1e-4, relative=True):
-                fails.append(f'{s} {part}: {r.T_keV}')
-    check_all('T_keV = m_e c^2 Y / Tau for every plotted row (rel 1e-4)', fails, len(data), '')
-    check('LRG 1 T_eff, v2 filter (keV)', float(data[('LRG_z1', 'v2')].T_keV), 0.459, TOL_3DP,
-          note='outline table (0.46 ± 0.16)')
-    check('LRG 1 T_eff error err_b, v2 filter (keV)', float(data[('LRG_z1', 'v2')].err_b), 0.157, TOL_3DP)
-    check('LRG 1 T_eff, 1.96′ hole (keV)', float(data[('LRG_z1', 'hole')].T_keV), 0.612, TOL_3DP,
-          note='outline table (0.61 ± 0.33)')
-    check('LRG 1 T_eff error err_b, 1.96′ hole (keV)', float(data[('LRG_z1', 'hole')].err_b), 0.326, TOL_3DP)
-    for s, exp, ee in (('LRG_z1', 0.305, 0.053), ('LRG_z2', 0.474, 0.111), ('LRG_z3', 0.362, 0.080),
-                       ('LRG_z4', 0.504, 0.192), ('BGS', -0.170, 0.039)):
-        check(f'{LABEL[s]} T_eff, inner part (keV)', float(data[(s, 'inner')].T_keV), exp, TOL_3DP, note='review C1')
-        check(f'{LABEL[s]} T_eff error err_b, inner part (keV)', float(data[(s, 'inner')].err_b), ee, TOL_3DP,
-              note='review C1')
+        for g, part, _ in PARTS_DRAWN:
+            for ymap in ymaps:
+                r = one(t, sample=s, ymap=ymap, part=part)
+                data[(s, g, ymap)] = r
+                if not within(teff_kev(float(r.Y), float(r.Tau)), float(r.T_keV), 1e-4, relative=True):
+                    fails.append(f'{s} {part} {ymap}: {r.T_keV}')
+                if ymap != 'nilc-fid' and not within(float(r.tau_snr_joint), snr[(s, g)], 1e-9, relative=True):
+                    fails.append(f'{s} {part} {ymap}: tau S/N {r.tau_snr_joint} differs from the fiducial-map row')
+    check_all('T_keV = m_e c^2 Y / Tau for every plotted row (rel 1e-4), and the same tau S/N on the two y maps',
+              fails, len(data), '')
+    for g, _, title in PARTS_DRAWN:
+        not_drawn = tuple(s for s in SAMPLES if tau_style(snr[(s, g)], denominator=True) is None)
+        check_true(f'temperature not drawn, {title} (denominator: that part\'s tau |S/N| < {TAU_DENOM_MIN_SNR}) = '
+                   f'LRG 2 and LRG 4', not_drawn == TAU_FRACTION_NOT_DRAWN_EXPECTED, f'{[LABEL[s] for s in not_drawn]}')
+    known = PINNED_NOTE.format('teff_sums_r2.csv')
+    for g, ymap, exp in (
+            ('hole', 'nilc-fid', (('LRG_z1', 0.612, 0.326), ('LRG_z3', 0.458, 0.269), ('BGS', 0.413, 0.136))),
+            ('hole', 'nilc-cib_b1.6_T24.0',
+             (('LRG_z1', 0.537, 0.286), ('LRG_z3', 0.371, 0.225), ('BGS', 0.316, 0.108))),
+            ('v2', 'nilc-fid', (('LRG_z1', 0.459, 0.157), ('LRG_z3', 0.412, 0.162), ('BGS', 0.205, 0.066)))):
+        for s, e, ee in exp:
+            check(f'{LABEL[s]} T_eff, {PART_TITLE[g]}, {MAP_LABEL[ymap]} (keV)', float(data[(s, g, ymap)].T_keV), e,
+                  TOL_3DP, note=known)
+            check(f'{LABEL[s]} T_eff error err_b, {PART_TITLE[g]}, {MAP_LABEL[ymap]} (keV)',
+                  float(data[(s, g, ymap)].err_b), ee, TOL_3DP, note=known)
 
-    # simulations: L1_m9 lensfit and the mock-sample band
+    # simulations: L1_m9 lensfit and the mock-sample band (the mock set of F4)
     ref, bands, calibrated = {}, {}, {}
     for s in SAMPLES:
         m = sims[(sims.target == TARGET[s]) & (sims.group == 'full')]
@@ -1092,8 +1245,11 @@ def fig6_temperature(ctx: Context):
         sim = f'FLAMINGO_L1_m9_{SNAP[s]}'
         rv, rh = one(m, sim=sim, variant=key, filter=V2), one(m, sim=sim, variant=key, filter=H196)
         calibrated[s] = is_true(rv.calibrated)
+        print(f'  simulated reference, {LABEL[s]:6s}: sims.csv target {TARGET[s]}, sim {sim}, variant {key}, group '
+              f'full (calibrated {calibrated[s]}); lensfit lensing-consistent: '
+              f'{is_true(reference_row(hv, s).lensing_consistent)}')
         kind, used = mock_band(hv, s)
-        for g, _, _ in PARTS:
+        for g, _, _ in PARTS_DRAWN:
             ref[(s, g)] = sim_teff(rv, rh, g)
             vals = []
             for sim_b, var in zip(used.sim, used.variant):
@@ -1101,55 +1257,59 @@ def fig6_temperature(ctx: Context):
                 vals.append(sim_teff(one(m, sim=sim_b, variant=k, filter=V2), one(m, sim=sim_b, variant=k, filter=H196),
                                      g))
             bands[(s, g)] = (kind, value_range(vals), len(vals), variant_list(used, s))
-    for g, exp in (('v2', (1.02, 0.85, 0.76, 0.71, 1.20)), ('hole', (0.92, 0.70, 0.58, 0.56, 1.17)),
-                   ('inner', (1.13, 0.98, 0.89, 0.84, 1.25))):
+    for g, exp in (('v2', (1.02, 0.85, 0.76, 0.71, 1.20)), ('hole', (0.92, 0.70, 0.58, 0.56, 1.17))):
         for s, e in zip(SAMPLES, exp):
-            check(f'{LABEL[s]} simulated T_eff, L1_m9 lensfit, {g} (keV)', ref[(s, g)], e, TOL_2DP, note='review C1')
-    kind, (lo, hi), nb, _ = bands[('LRG_z1', 'inner')]
-    check_true('LRG 1 inner band: lensing-consistent, 15 samples', kind == 'lensing-consistent' and nb == 15,
-               f'{kind}, {nb}')
-    check('LRG 1 inner band minimum (keV)', lo, 0.88, TOL_2DP, note='review C1')
-    check('LRG 1 inner band maximum (keV)', hi, 1.33, TOL_2DP, note='review C1')
-    kind, (lo, hi), nb, _ = bands[('LRG_z3', 'inner')]
-    check_true('LRG 3 inner band: calibrated, 19 samples', kind == 'calibrated' and nb == 19, f'{kind}, {nb}')
-    check('LRG 3 inner band minimum (keV)', lo, 0.78, TOL_2DP, note='review C1')
-    check('LRG 3 inner band maximum (keV)', hi, 0.99, TOL_2DP, note='review C1')
+            check(f'{LABEL[s]} simulated T_eff, L1_m9 lensfit, {PART_TITLE[g]} (keV), to two decimals', ref[(s, g)], e,
+                  TOL_2DP, note='review C1')
+    known = PINNED_NOTE.format('sims.csv')
+    for s, g, e in (('LRG_z1', 'hole', 0.921), ('BGS', 'hole', 1.170), ('LRG_z1', 'v2', 1.023), ('BGS', 'v2', 1.202)):
+        check(f'{LABEL[s]} simulated T_eff, L1_m9 lensfit, {PART_TITLE[g]} (keV)', ref[(s, g)], e, TOL_3DP, note=known)
+    for s, n_exp, lo_exp, hi_exp in (('LRG_z1', 15, 0.628, 1.066), ('BGS', 9, 0.493, 1.355)):
+        kind, (lo, hi), nb, _ = bands[(s, 'hole')]
+        check_true(f'{LABEL[s]} band outside the hole: lensing-consistent, {n_exp} samples',
+                   kind == 'lensing-consistent' and nb == n_exp, f'{kind}, {nb}')
+        check(f'{LABEL[s]} band outside the hole, minimum (keV)', lo, lo_exp, TOL_3DP, note=known)
+        check(f'{LABEL[s]} band outside the hole, maximum (keV)', hi, hi_exp, TOL_3DP, note=known)
 
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.2), sharey=True)
-    ylim = (-0.3, 1.75)
-    axes[0].set_ylim(*ylim)
-    for ax, (g, part, title) in zip(axes, PARTS):
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.9), sharey=True)
+    axes[0].set_ylim(-0.3, 1.75)
+    for ax, (g, part, title) in zip(axes, PARTS_DRAWN):
+        primary = g == 'hole'
         for i, s in enumerate(SAMPLES):
             kind, (a, b), nb, names = bands[(s, g)]
             draw_band(ax, i, kind, a, b, half=0.3)
             if kind == 'none':
                 ax.text(i, ref[(s, g)] + 0.1, 'no calibrated\nmock sample', ha='center', va='bottom', fontsize=7,
                         color='0.35')
-            ax.plot([i - 0.3, i + 0.3], [ref[(s, g)]] * 2, '-', color='0.15', lw=1.8, zorder=1)
-            r = data[(s, g)]
-            style = tau_style(float(r.tau_snr_joint), denominator=True)
+            ax.plot([i - 0.3, i + 0.3], [ref[(s, g)]] * 2, '-', color='0.15' if primary else '0.45',
+                    lw=1.8 if primary else 1.2, zorder=1)
+            colour = COLOUR[s] if primary else REF_GREY
+            style = tau_style(snr[(s, g)], denominator=True)
             if style is None:
-                ax.text(i, 0.05, 'τ < 1.5σ', ha='center', va='bottom', fontsize=8, color=COLOUR[s])
-            else:
-                ax.errorbar(i, r.T_keV, r.err_b, fmt='o', ms=5.5, lw=1.2, capsize=0, color=COLOUR[s], mec=COLOUR[s],
-                            mfc=COLOUR[s] if style == 'filled' else 'white', zorder=3)
-                report_outside(ax, f'{LABEL[s]} {title}', i, float(r.T_keV), float(r.err_b))
-                if r.T_keV < 0:
-                    ax.text(i - 0.1, float(r.T_keV), 'inner y < 0', ha='right', va='center', fontsize=7,
-                            color=COLOUR[s])
-            print(f'  plotted: {LABEL[s]:6s} {title:30s} data T = {r.T_keV:.3f} ± {r.err_b:.3f} keV (τ S/N '
-                  f'{r.tau_snr_joint:.2f}: {style or "not drawn, τ < 1.5σ"}; ρ(y, τ) {r.rho_Y_Tau:+.2f}); simulated '
-                  f'L1_m9 lensfit {ref[(s, g)]:.3f} keV (calibrated {calibrated[s]}); band {kind} {a:.3f}-{b:.3f} keV '
-                  f'(n = {nb})' + (f': {names}' if g == 'v2' else ''))
+                ax.text(i, 0.05, 'τ < 1.5σ', ha='center', va='bottom', fontsize=8, color=colour)
+            for ymap, mk, dx in zip(ymaps, ('o', 's'), (-0.1, 0.1)):
+                r = data[(s, g, ymap)]
+                if style is not None:
+                    ax.errorbar(i + dx, r.T_keV, r.err_b, fmt=mk, ms=5.5 if primary else 4.5, lw=1.3, capsize=0,
+                                color=colour, mec=colour, mfc=colour if style == 'filled' else 'white', zorder=3)
+                    report_outside(ax, f'{LABEL[s]} {title} {MAP_LABEL[ymap]}', i + dx, float(r.T_keV),
+                                   float(r.err_b))
+                print(f'  plotted: {LABEL[s]:6s} {title:24s} {MAP_LABEL[ymap]:22s} data T = {r.T_keV:.3f} ± '
+                      f'{r.err_b:.3f} keV (τ S/N {r.tau_snr_joint:.2f}: {style or "not drawn, τ < 1.5σ"}; ρ(y, τ) '
+                      f'{r.rho_Y_Tau:+.2f}); simulated L1_m9 lensfit {ref[(s, g)]:.3f} keV (calibrated '
+                      f'{calibrated[s]}); band {kind} {a:.3f}-{b:.3f} keV (n = {nb})'
+                      + (f': {names}' if primary and ymap == 'nilc-fid' else ''))
         ax.axhline(0.0, color='0.75', lw=0.6, zorder=0)
-        ax.set_title(title, fontsize=10)
-        sample_axis(ax, r'$k_{\rm B}T_{\rm eff}$ [keV]' if g == 'v2' else '', not_calibrated_labels(calibrated))
-    handles = [Line2D([], [], color='0.3', marker='o', ls='none', ms=5.5, label=r'data, $\tau$ ≥ 3σ'),
-               Line2D([], [], color='0.3', marker='o', mfc='white', ls='none', ms=5.5, label=r'data, $\tau$ 1.5–3σ'),
-               Line2D([], [], color='0.15', lw=1.8, label='FLAMINGO L1_m9, standard sample')]
-    axes[0].legend(handles=handles, loc='upper left', frameon=False)
-    axes[1].legend(handles=band_legend_handles(''), loc='upper left', frameon=False)
-    fig.tight_layout()
+        ax.set_title(title + ('' if primary else ' (reference)'), fontsize=10)
+        sample_axis(ax, r'$k_{\rm B}T_{\rm eff}$ [keV]' if primary else '', not_calibrated_labels(calibrated))
+    handles = [Line2D([], [], color='0.3', marker='o', ls='none', ms=5.5, label='data, fiducial y map'),
+               Line2D([], [], color='0.3', marker='s', ls='none', ms=5.5, label='data, CIB-deprojected y map'),
+               Line2D([], [], color='0.3', marker='o', mfc='white', ls='none', ms=5.5,
+                      label=r'open: that part’s $\tau$ at 1.5–3σ (filled: ≥ 3σ)'),
+               Line2D([], [], color='0.15', lw=1.8, label='FLAMINGO L1_m9, lensfit sample')]
+    handles += band_legend_handles('')
+    fig.legend(handles=handles, loc='lower center', ncol=3, frameon=False, fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout(rect=(0, 0.11, 1, 1))
     ctx.finish(fig, 'fig6_temperature.png')
 
 
@@ -1263,7 +1423,7 @@ def fig8_radio_clean(ctx: Context):
     offs = (-0.2, 0.0, 0.2)
     ylim = (-0.35, 0.62)
     axes[0].set_ylim(*ylim)
-    for ax, filt in zip(axes, (V2, H196)):
+    for ax, filt in zip(axes, (H196, V2)):
         for i, s in enumerate(SAMPLES):
             for (diff, rnd, lab, mk, filled), dx in zip(F8_SERIES, offs):
                 f, e, snr, full = res[(s, filt, diff, rnd)]
@@ -1285,7 +1445,7 @@ def fig8_radio_clean(ctx: Context):
                 f'(S/N {res[(s, filt, diff, rnd)][2]:+.1f})' for diff, rnd, lab, _, _ in F8_SERIES))
         ax.axhline(0.0, color='0.5', lw=0.8, zorder=0)
         ax.set_title(FILT_LABEL[filt], fontsize=10)
-        sample_axis(ax, '(radio-clean − full) / full, y' if filt == V2 else '')
+        sample_axis(ax, '(radio-clean − full) / full, y' if filt == H196 else '')
     axes[0].set_ylim(*ylim)
     handles = [Line2D([], [], marker=mk, ls='none', ms=5.5, color='0.3', mfc='0.3' if filled else 'white', label=lab)
                for _, _, lab, mk, filled in F8_SERIES]
@@ -1298,53 +1458,89 @@ def fig8_radio_clean(ctx: Context):
 # F9: validation checks as factors
 
 #: rows of fig25_checks.py kept as quoted constants (it reads no table): label, lo, hi, kind, source in
-#: docs/tsz_project_summary.md of the main checkout
+#: docs/tsz_project_summary.md of the main checkout. "(v2 filter)" marks a row measured with the v2 filter only
+#: (the sources say so: summary sections 4.3, 5.2, 5.4, 5.5; tsz_ksz_velocity_results.md; tsz_followup_checks.md
+#: section 2); the quoted values are unchanged
 F9_QUOTED = (
     ('simulated y maps against their haloes', 0.96, 1.06, 'chain',
      'summary section 5.2 (simulated y maps against their halo catalogue, M500c >= 1e14 Msun)'),
-    ('kSZ estimator on the simulations (τ, not y)', 1.02, 1.13, 'chain',
+    ('kSZ estimator on the simulations (τ, not y) (v2 filter)', 1.02, 1.13, 'chain',
      'summary section 5.2 (recovered / direct τ) and appendix D'),
-    ('Planck-anchored dust spectrum, 2.9–6′ (LRG 1–4)', 0.95, 1.03, 'dust',
+    ('Planck-anchored dust spectrum, 2.9–6′ (LRG 1–4) (v2 filter)', 0.95, 1.03, 'dust',
      'summary section 5.5 (three-band y / fiducial y with the Planck-anchored spectrum, LRG 1-4: 0.96, 1.03, 1.00, '
      '0.95)'),
-    ('dust spectrum from dust-dominated bands (LRG 1–4)', 0.940, 1.169, 'dust',
+    ('dust spectrum from dust-dominated bands (LRG 1–4) (v2 filter)', 0.940, 1.169, 'dust',
      'summary section 5.5 (table "A dust spectrum from the dust-dominated bands only", LRG 1-4, all columns)'),
-    ('moment-deprojected maps, β ≥ 1.6 (LRG 1–4)', 0.958, 1.156, 'dust',
+    ('moment-deprojected maps, β ≥ 1.6 (LRG 1–4) (v2 filter)', 0.958, 1.156, 'dust',
      'summary section 4.3 (each y map over the fiducial y, CIB + first moment at beta 1.6 and 1.8, LRG 1-4)'),
-    ('moment-deprojected map, β = 1.2, lowers y (LRG 1–4)', 0.639, 0.816, 'dust',
+    ('moment-deprojected map, β = 1.2, lowers y (LRG 1–4) (v2 filter)', 0.639, 0.816, 'dust',
      'summary section 4.3 (CIB + first moment, beta 1.2, 10.7 K, LRG 1-4)'),
-    ('cluster mask in the simulations', 1 / 0.97, 1 / 0.88, 'sample',
+    ('cluster mask in the simulations (v2 filter)', 1 / 0.97, 1 / 0.88, 'sample',
      'summary section 5.4 (the cut lowers the simulated y by 3-12%; factor 1/0.97-1/0.88 derived)'),
 )
-F9_GAP = (1 / 0.45, 1 / 0.30)     # quoted: data / sim in y with the v2 filter, 0.30-0.45
-F9_GAP_SOURCE = ('summary abstract and section 5 summary (a factor 2.2-3.3 = 1/0.45-1/0.30; data over simulation '
-                 'in y with the v2 filter, 0.30-0.45 for the standard sample, LRG 1-3)')
-F9_COL = {'chain': '#0072B2', 'dust': '#E69F00', 'sample': '#009E73', 'hole': '#D55E00'}
-F9_MK = {'chain': 'o', 'dust': 's', 'sample': '^', 'hole': 'D'}
+F9_COL = {'chain': '#0072B2', 'dust': '#E69F00', 'sample': '#009E73', 'radio': '#CC79A7'}
+F9_MK = {'chain': 'o', 'dust': 's', 'sample': '^', 'radio': 'v'}
+F9_KIND_LABEL = {'chain': 'measurement chain', 'dust': 'dust tests', 'sample': 'mock sample', 'radio': 'radio cut'}
+
+
+def cib_over_fiducial(ctx: Context, sample: str, filt: str) -> Tuple[float, float, float, float]:
+    """CIB-deprojected over fiducial y, summed over R0 >= 2.875', from the joint jackknife file of a sample.
+
+    The two maps share the delete-one samples of ``$TSZ/hole/compare/joint_jk/{sample}.npz`` (full selection), so the
+    ratio is formed per delete-one sample (paired) and its error is the jackknife error of that ratio.
+
+    Args:
+        ctx: The run context (the file is recorded as a source).
+        sample: The data sample.
+        filt: The filter name, as in the file's ``meta['filters']``.
+
+    Returns:
+        (ratio of the full-sample sums, mean of the delete-one ratios, jackknife error, fiducial full-sample sum).
+    """
+    import json
+    path = ctx.path(f'hole/compare/joint_jk/{sample}.npz')
+    if path not in ctx.sources:
+        ctx.sources.append(path)
+    with np.load(path, allow_pickle=False) as d:
+        meta = json.loads(str(d['meta']))
+        k = meta['filters'].index(filt)
+        i_fid, i_cib = meta['maps'].index('nilc-fid'), meta['maps'].index('nilc-cib_b1.6_T24.0')
+        return paired_sum_ratio(d[f'profile_{k}_full'], d[f'samples_{k}_full'], d[f'ne_{k}_full'], d[f'radii_{k}'],
+                                i_cib, i_fid)
 
 
 def fig9_validation(ctx: Context):
-    """F9: each validation check as a factor on data over simulation, against the gap factor (port of fig25)."""
-    ctx.start('F9', 'validation checks as factors on data / simulation (port of fig25_checks.py)')
+    """F9: each validation check as a factor on data over simulation, against the factor that would bring the y
+    outside the 1.96' hole up to the simulation (port of fig25)."""
+    ctx.start('F9', 'validation checks as factors on data / simulation, against the factor that would bring the y '
+                    'outside the 1.96′ hole up to the simulation (port of fig25_checks.py)')
     cl = ctx.table('cluster_check/cluster_check_summary.csv')
     head = ctx.table('hole/compare/headline.csv')
     hv = ctx.table('hole/compare/headline_variants.csv')
+    sums = ctx.table('hole/compare/data_sums.csv')
+    rd = ctx.table('radio21/compare/differences.csv')
+    rsu = ctx.table('radio21/compare/sums.csv')
     c = one(cl, map_tag='nilc-fid', mask_tag='widemask', selection='snr-gt7', primary=True)
     print(f'  cluster row: {c.variant}, {c.n_selected} clusters; A (R0 >= 2.875′) {c.A_outer:.4f} ± {c.A_err_outer:.4f};'
           f' A (nine bins) {c.A_all:.4f} ± {c.A_err_all:.4f}')
     check('cluster check, data / pressure model, bins R0 >= 2.875′', float(c.A_outer), 0.994, TOL_3DP,
           note='outline 6.1')
     check('cluster check error', float(c.A_err_outer), 0.006, TOL_3DP, note='outline 6.1')
-    hole = []
+    gap, fails = [], []
     for s in ('LRG_z1', 'LRG_z2', 'LRG_z3'):
         r = one(head, sample=s, selection='full', route=YFID, sim=f'FLAMINGO_L1_m9_{SNAP[s]}', variant='lensfit')
-        hole.append(float(r['ratio_hole1.96']) / float(r['ratio_v2']))
-        print(f'  hole row: {LABEL[s]} (data/sim outside the 1.96′ hole) / (v2 filter) = {r["ratio_hole1.96"]:.4f} / '
-              f'{r["ratio_v2"]:.4f} = {hole[-1]:.4f}')
-    check('central-hole row, minimum (LRG 1: 0.541/0.377)', min(hole), 1.435, 0.01,
-          note='fig25.log, a ratio of rounded quoted values')
-    check('central-hole row, maximum (LRG 3: 0.539/0.298)', max(hole), 1.809, 0.01,
-          note='fig25.log, a ratio of rounded quoted values')
+        ref = float(reference_row(hv, s)['y:nilc-fid hole1.96'])
+        gap.append(1.0 / ref)
+        if not within(ref, float(r['ratio_hole1.96']), 1e-5, relative=True):
+            fails.append(f'{s}: {ref} vs {r["ratio_hole1.96"]}')
+        print(f'  grey band: {LABEL[s]} 1 / (data over {reference_row(hv, s).sim}/lensfit outside the 1.96′ hole, '
+              f'fiducial map) = 1 / {ref:.4f} = {gap[-1]:.4f}')
+    check_all('headline_variants.csv "y:nilc-fid hole1.96" = headline.csv ratio_hole1.96 (LRG 1-3, lensfit L1_m9; '
+              'rel 1e-5)', fails, 3, '')
+    check('grey band, minimum (LRG 2: 1/0.614)', min(gap), 1.63, TOL_2DP,
+          note=PINNED_NOTE.format('headline_variants.csv'))
+    check('grey band, maximum (LRG 3: 1/0.539)', max(gap), 1.86, TOL_2DP,
+          note=PINNED_NOTE.format('headline_variants.csv'))
     l1 = one(head, sample='LRG_z1', selection='full', route=YFID, sim='FLAMINGO_L1_m9_67', variant='lensfit')
     kind, used = mock_band(hv, 'LRG_z1')
     lcv = used['y:nilc-fid hole1.96']
@@ -1355,14 +1551,56 @@ def fig9_validation(ctx: Context):
           note='fig25.log (0.54/0.541; the rounding of 0.54 alone is ±0.0092 here)')
     check('lensing-consistent row, maximum', lc[1], 1.756, 0.01, note='fig25.log (0.95/0.541)')
 
-    rows_ = [('clusters through the pipeline (data / pressure model)', None, None, 'chain', 'table')]
+    # CIB-deprojected over fiducial y, paired delete-one jackknife (hole/compare/joint_jk); the v2 filter for the record
+    cib, fails = {}, []
+    known = {H196: ((0.879, 0.024), (0.878, 0.021), (0.810, 0.040), (0.901, 0.039), (0.763, 0.030)),
+             V2: ((1.074, 0.009), (1.070, 0.010), (1.075, 0.014), (1.108, 0.020), (1.044, 0.019))}
+    for filt in (H196, V2):
+        for s, (exp, ee) in zip(SAMPLES, known[filt]):
+            q, mean, err, fid = cib_over_fiducial(ctx, s, filt)
+            cib[(s, filt)] = (q, err)
+            tab = float(one(sums, sample=s, selection='full', filter=filt, route=YFID).sum_outer)
+            if not (within(fid, tab, 1e-5, relative=True) and within(mean, q, 1e-3, relative=True)):
+                fails.append(f'{s} {filt}: fiducial sum {fid:.6g} vs data_sums {tab:.6g}; mean of delete-one ratios '
+                             f'{mean:.5f} vs ratio of sums {q:.5f}')
+            print(f'  CIB-deprojected / fiducial y, {LABEL[s]:6s} {FILT_LABEL[filt]:30s}: ratio of the full-sample '
+                  f'sums {q:.4f}, mean of the delete-one ratios {mean:.4f}, paired jackknife error {err:.4f}')
+            check(f'{LABEL[s]} CIB-deprojected / fiducial y, {FILT_LABEL[filt]}', q, exp, TOL_3DP,
+                  note=PINNED_NOTE.format('joint_jk'))
+            check(f'{LABEL[s]} CIB-deprojected / fiducial y, {FILT_LABEL[filt]}, paired jackknife error', err, ee,
+                  TOL_3DP, note=PINNED_NOTE.format('joint_jk'))
+    check_all('joint_jk fiducial six-bin sums = data_sums.csv sum_outer (rel 1e-5) and the mean of the delete-one '
+              'ratios = the ratio of the full-sample sums (rel 1e-3)', fails, 2 * len(SAMPLES), '')
+    cib_rng = value_range(cib[(s, H196)][0] for s in SAMPLES)
+    # the 2.1' radio cut outside the hole, cut randoms: 1 + fractional change of the fiducial y (F8's numbers)
+    radio, fails = {}, []
+    for s in SAMPLES:
+        alls = rows(rsu, 2, sample=s, filter=H196, map='nilc-fid', selection='all')
+        if alls['sum'].nunique() != 1:
+            fails.append(f'{s}: {alls["sum"].tolist()}')
+        full = float(alls['sum'].iloc[0])
+        r = one(rd, sample=s, filter=H196, map='nilc-fid', difference='clean2.1-minus-all', randoms='cut')
+        f, e = fractional_change(float(r['diff']), float(r.err_jk), full)
+        radio[s] = (1.0 + f, e)
+        print(f'  radio row: {LABEL[s]:6s} 2.1′ cut, randoms under the same cut, outside the 1.96′ hole: 1 + '
+              f'({f:+.4f} ± {e:.4f}) = {1 + f:.4f}')
+    check_all('full-sample sums outside the 1.96′ hole identical for the two random treatments (selection all)', fails,
+              len(SAMPLES), '')
+    check('LRG 1 radio row (1 − 0.221)', radio['LRG_z1'][0], 0.779, TOL_3DP, note='outline 6.3')
+    radio_rng = value_range(v for v, _ in radio.values())
+
+    rows_ = [('clusters through the pipeline, data / pressure model (v2 filter)', None, None, 'chain', 'table')]
     rows_ += [(lab, lo, hi, kind_, src) for lab, lo, hi, kind_, src in F9_QUOTED]
-    rows_ += [('central 1.96′ hole (LRG 1–3)', min(hole), max(hole), 'hole', 'table'),
-              ('lensing-consistent samples under the hole (LRG 1)', lc[0], lc[1], 'sample', 'table')]
-    fig, ax = plt.subplots(figsize=(9.5, 5.0))
-    ax.axvspan(*F9_GAP, color='0.87', lw=0)
-    ax.text(np.sqrt(F9_GAP[0] * F9_GAP[1]), len(rows_) + 0.2, 'factor that would\nclose the v2-filter gap',
-            ha='center', va='top', fontsize=9)
+    rows_ += [('lensing-consistent samples outside the 1.96′ hole (LRG 1)', lc[0], lc[1], 'sample', 'table'),
+              ('CIB-deprojected / fiducial y outside the 1.96′ hole (5 samples)', cib_rng[0], cib_rng[1], 'dust',
+               'table'),
+              ('2.1′ radio cut outside the 1.96′ hole, cut randoms (changes the sample; 5 samples)', radio_rng[0],
+               radio_rng[1], 'radio', 'table')]
+    fig, ax = plt.subplots(figsize=(10.5, 5.6))
+    band = (min(gap), max(gap))
+    ax.axvspan(*band, color='0.87', lw=0)
+    ax.text(band[1] * 1.03, len(rows_) - 0.5, 'factor that would\nbring the y outside\nthe 1.96′ hole up to\n'
+            'the simulation\n(LRG 1–3)', ha='left', va='top', fontsize=8.5)
     ax.axvline(1, color='0.3', lw=0.8)
     for i, (lab, lo, hi, kind_, src) in enumerate(rows_):
         y = len(rows_) - 1 - i
@@ -1370,31 +1608,32 @@ def fig9_validation(ctx: Context):
             ax.plot([c.A_all, c.A_outer], [y, y], color=F9_COL[kind_], lw=6, solid_capstyle='butt', alpha=0.85)
             ax.errorbar(c.A_outer, y, xerr=c.A_err_outer, fmt=F9_MK[kind_], ms=6, color=F9_COL[kind_], capsize=2)
             ax.plot(c.A_all, y, F9_MK[kind_], ms=6, mfc='white', mec=F9_COL[kind_])
-            print(f'  plotted: {lab:55s} {c.A_all:.3f} (nine bins, open) - {c.A_outer:.3f} ± {c.A_err_outer:.3f} '
+            print(f'  plotted: {lab:66s} {c.A_all:.3f} (nine bins, open) - {c.A_outer:.3f} ± {c.A_err_outer:.3f} '
                   f'(R0 >= 2.875′, filled) [table: cluster_check_summary.csv]')
             continue
         ax.plot([lo, hi], [y, y], color=F9_COL[kind_], lw=6, solid_capstyle='butt', alpha=0.85)
         ax.plot([lo, hi], [y, y], ls='none', marker=F9_MK[kind_], color=F9_COL[kind_], ms=6)
-        print(f'  plotted: {lab:55s} {lo:.3f} - {hi:.3f} [{"table" if src == "table" else "quoted: " + src}]')
-    print(f'  plotted gap band {F9_GAP[0]:.2f}-{F9_GAP[1]:.2f} [quoted: {F9_GAP_SOURCE}; for comparison, headline.csv '
-          f'LRG 1-3 v2 filter, standard sample: fiducial '
-          + ', '.join(f'{float(one(head, sample=s, selection="full", route=YFID, sim=f"FLAMINGO_L1_m9_{SNAP[s]}", variant="lensfit").ratio_v2):.3f}'
-                      for s in ('LRG_z1', 'LRG_z2', 'LRG_z3'))
-          + '; CIB-deprojected '
-          + ', '.join(f'{float(one(head, sample=s, selection="full", route=YCIB, sim=f"FLAMINGO_L1_m9_{SNAP[s]}", variant="lensfit").ratio_v2):.3f}'
+        print(f'  plotted: {lab:66s} {lo:.3f} - {hi:.3f} [{"table" if src == "table" else "quoted: " + src}]')
+    print(f'  plotted grey band {band[0]:.3f}-{band[1]:.3f} [table: headline_variants.csv, 1 / (data over FLAMINGO '
+          f'L1_m9 lensfit, y outside the 1.96′ hole, fiducial map), LRG 1-3; CIB-deprojected map, for comparison: '
+          + ', '.join(f'{1 / float(reference_row(hv, s)["y:nilc-cib_b1.6_T24.0 hole1.96"]):.3f}'
                       for s in ('LRG_z1', 'LRG_z2', 'LRG_z3')) + ']')
+    xlim = (0.55, 3.0)
+    for lab, lo, hi, _, _ in rows_:
+        for v in ((c.A_all, c.A_outer) if lo is None else (lo, hi)):
+            if not xlim[0] <= v <= xlim[1]:
+                print(f'  OUTSIDE the axis {xlim}: {lab}: {v:.3f}')
     ax.set_yticks(range(len(rows_)))
-    ax.set_yticklabels([r[0] for r in rows_][::-1], fontsize=9.5)
+    ax.set_yticklabels([r[0] for r in rows_][::-1], fontsize=9)
     ax.set_xscale('log')
-    ax.set_xlim(0.55, 4.0)
-    ax.set_xticks([0.6, 0.8, 1, 1.5, 2, 3, 4])
-    ax.set_xticklabels(['0.6', '0.8', '1', '1.5', '2', '3', '4'])
+    ax.set_xlim(*xlim)
+    ax.set_xticks([0.6, 0.8, 1, 1.5, 2, 3])
+    ax.set_xticklabels(['0.6', '0.8', '1', '1.5', '2', '3'])
     ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
     ax.set_xlabel(r'factor on data / simulation in $y$ (on $\tau$ for the kSZ row)')
     handles = [Line2D([], [], color=F9_COL[k], marker=F9_MK[k], lw=4) for k in F9_COL]
-    ax.legend(handles, ['measurement chain', 'dust tests', 'mock sample', 'central hole'], loc='lower left',
-              frameon=False, fontsize=9)
-    ax.set_ylim(-0.6, len(rows_) + 0.3)
+    ax.legend(handles, [F9_KIND_LABEL[k] for k in F9_COL], loc='lower right', frameon=False, fontsize=9)
+    ax.set_ylim(-0.6, len(rows_) - 0.4)
     fig.tight_layout()
     ctx.finish(fig, 'fig9_validation.png', [MAIN / 'scratch' / 'tsz_summary_figs' / 'fig25_checks.py',
                                             MAIN / 'docs' / 'tsz_project_summary.md'])
@@ -1423,10 +1662,15 @@ def git_head(path: Path) -> str:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Make the requested figures and write the record; return 0 (a failed check exits non-zero)."""
-    parser = argparse.ArgumentParser(description='Figures F1-F9 of the tSZ paper outline (plotting only).')
+    parser = argparse.ArgumentParser(
+        description='Figures F1-F9 of the tSZ paper outline (plotting only). The measurement outside the 1.96′ hole '
+                    '(the central-hole v2 filter, DSigma_lensing_hole1.96) is the primary one in every figure; the '
+                    'v2 filter (DSigma_lensing) is drawn as a reference, and what the hole removes only in F3.')
     parser.add_argument('--tsz-root', default=TSZ_ROOT, help='root of the tSZ tables ($TSZ)')
     parser.add_argument('--out-dir', default=OUT_DIR, help='where the fig*.png files go')
-    parser.add_argument('--record-dir', default=RECORD_DIR, help=f'where {RECORD_NAME} (or the --only record) goes')
+    parser.add_argument('--record-dir', default=RECORD_DIR,
+                        help=f'where {RECORD_NAME} (or the --only record) goes; an existing record of the same name '
+                             'there is replaced, so give a new dated folder to keep an earlier one')
     parser.add_argument('--only', nargs='+', choices=sorted(FIGURES), help='make only these figures, e.g. F3 F5')
     args = parser.parse_args(argv)
     out_dir, rec_dir = Path(args.out_dir), Path(args.record_dir)
