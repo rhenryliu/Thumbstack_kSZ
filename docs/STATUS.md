@@ -31,6 +31,9 @@ bins (U53); no cluster-membership catalogue (U54); the reference mock sample is 
 | Decisions U49–U57 | committed with this block | `docs/tsz_decisions.md` |
 | Figure script refocused on the hole filter | committed `790fde6`; ran (login node, exit 0, 193 checks pass; test file 24 passed); one code-reviewer pass, no Critical finding, Warnings applied | `desi/spec_Y3/tsz_paper_outline_figures.py`, `tests/test_tsz_paper_outline_figures.py`; record in the main checkout's `desi/figures/2026-12/12-17/tsz_paper_outline/paper_outline_figures.txt` |
 | Outline rewritten | committed `7c3043e` on `main` (document; no review) | main checkout `docs/tsz_paper_outline.md`, `docs/tsz_paper_outline_figs/` (F7 unchanged) |
+| Summary brought in line with U49–U57 | committed `e4c00cf`, corrected in a later commit on `main` (document; diff read by the orchestrator) | main checkout `docs/tsz_project_summary.md` |
+| `--format pdf` for the figure script | committed `2e1b781`; code-reviewer pass, no finding | `desi/spec_Y3/tsz_paper_outline_figures.py` |
+| First draft of the paper | committed in the paper repository `~/overleaf/tSZ_kSZ_Lensing` (not pushed): `main.tex`, `refs.bib` (33 entries from INSPIRE records, checked by two independent agents), eight PDFs in `figures/`; compiles; latex-reviewer-diff and outside-reader passes applied | that repository's `CLAUDE.md` names sources and conventions |
 
 New numbers in the outline (computed from stored tables and jackknife samples; provisional):
 
@@ -41,7 +44,8 @@ New numbers in the outline (computed from stored tables and jackknife samples; p
 - **Outside the hole, against `lensfit` of FLAMINGO L1_m9** (`headline_variants.csv`, `sims.csv`, `teff_sums_r2.csv`):
   y 0.54 ± 0.04 (LRG 1) and 0.31 ± 0.03 (BGS), ranges over lensing-consistent samples 0.54–0.95 and 0.37–1.16;
   τ 0.82 ± 0.44 and 0.87 ± 0.27; temperature 0.61 ± 0.33 keV against 0.92 keV (range 0.63–1.07) and 0.41 ± 0.14 keV
-  against 1.17 keV (range 0.49–1.36). No deficit is claimed: every value lies within the range of the allowed samples.
+  against 1.17 keV (range 0.49–1.36). No deficit is claimed: the y ratios span the mock ranges, and the temperatures lie just
+  below the coldest allowed sample (0.63 and 0.49 keV), consistent with it within their errors (corrected 2026-12-17).
 - **Detection outside the hole:** 12.4, 12.2, 8.3, 6.7 and 11.6σ (fiducial map).
 
 Open, listed in the outline's section 8: the checks made with the v2 filter only (cluster known answer, BGS velocity
