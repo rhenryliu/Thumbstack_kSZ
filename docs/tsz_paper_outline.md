@@ -36,8 +36,8 @@ to `[F]`.
 5. **Compared with simulations, y outside the hole is at or below the prediction, by an amount set by the mock galaxies
    and not by the data.** Against mock samples matched to the lensing, LRG 1 is at 0.54–0.95 and BGS at 0.37–1.16 of
    FLAMINGO, because y comes from rare massive hosts that the lensing barely constrains. The paper quotes that spread as
-   its systematic. The gas temperature, y over τ, is 0.61 ± 0.33 keV for LRG 1 and 0.41 ± 0.14 keV for BGS, within the
-   simulated ranges (§5).
+   its systematic. The gas temperature, y over τ, is 0.61 ± 0.33 keV for LRG 1 and 0.41 ± 0.14 keV for BGS, at the low
+   end of the simulated ranges and consistent with them within its errors (§5).
 6. **At 5–15′ the two detected samples agree with the simulations** (LRG 1: 0.88–1.18; BGS: 0.74–0.99) (§5.3).
 
 ---
@@ -196,7 +196,7 @@ is a gas fraction (the companion paper), and the tSZ over the lensing a pressure
 **3.3 The stacking estimator.** Each map is filtered around every object, giving one value per object and bin. The
 stack is the unweighted mean over the objects kept by the mask (§2.3); the same is done at the random positions and
 subtracted. Bins $R_0<2.875′$ are left out of every sum: both hole filters are defined only from there outwards, and
-with the v2 filter the two innermost bins are negative on the fiducial map in every sample (§4.2).
+with the v2 filter the innermost bin is negative on the fiducial map in every sample (§4.2).
 
 **3.4 Two routes to y.**
 - *The y maps:* stack the NILC maps. Headline numbers use the fiducial map; the CIB-deprojected one is always given.
@@ -261,7 +261,7 @@ scaled. `[F]`
 
 **F2.** $\langle\Delta y\rangle$ against $R_0$ for the five samples, with the central-hole v2 filter at 1.96′ (strong
 line), at 2.59′ and the v2 filter, on the fiducial (top) and CIB-deprojected (bottom) y maps; jackknife errors; the
-summed bins shaded. On the fiducial map the innermost v2-filter bins are negative in every sample; the hole filters
+summed bins shaded. On the fiducial map the innermost v2-filter bin is negative in every sample; the hole filters
 start at the first bin outside their hole. `[HC]`, `[F]`
 
 **4.1 Detection.** The tSZ is detected in all five samples with both filters `[HC]`:
@@ -298,7 +298,8 @@ the v2-filter τ is above 1.5σ, open below 3σ). `[HC]`, `[F]`
 
 - **The dust is at the centre.** The hole removes 68–91% of the 220 GHz signal in the LRG samples and all of it in BGS.
 - **In BGS the central y is negative** (5.9σ on the fiducial map), which no tSZ signal can be; on the CIB-deprojected
-  map it is consistent with zero. The innermost two v2-filter bins are negative on the fiducial map in every sample.
+  map it is consistent with zero. The innermost v2-filter bin is negative on the fiducial map in every sample, and the two innermost in LRG 1, LRG 2 and
+  BGS (corrected 2026-12-17: in LRG 3 and LRG 4 the second bin is not negative; `[F]`).
 - **The central y depends on the map.** The inner part is 41–47% larger on the CIB-deprojected map than on the fiducial
   one in the LRG samples (table). In a three-band fit it changes by a factor of about 2.8 over the range of dust index
   `[FB]`, `docs/tsz_paper_gaps.md` §3.2.
@@ -406,7 +407,8 @@ lensing-consistent samples (§3.7). `[HC]`, `[F]`
 - **Temperature.** LRG 1: 0.61 ± 0.33 keV against 0.92 keV for the reference sample and 0.63–1.07 keV over the allowed
   samples; consistent with all of them. LRG 3: 0.46 ± 0.27 keV against 0.48–0.65 keV. BGS: 0.41 ± 0.14 keV against
   1.17 keV for the reference sample (0.35 ± 0.12 of it) but 0.49–1.36 keV over the allowed samples, the coldest of
-  which it matches. The simulated temperature inherits the full mock dependence of y, so the temperature is no more
+  with which it is consistent (0.41 ± 0.14 against 0.49). In all three samples the central value lies just below the
+  coldest allowed sample. The simulated temperature inherits the full mock dependence of y, so the temperature is no more
   robust to the mock sample than y is.
 - **Consequence.** No temperature deficit is claimed. The measurement is what the paper offers; BGS is where a better τ
   or a narrower mock range would first show a difference.
@@ -525,7 +527,9 @@ hole and 0.3% past the 2.59′ one.
 
 **What is not.**
 - A y deficit outside the hole: 0.54–0.95 for LRG 1 and 0.37–1.16 for BGS over mock samples the lensing allows.
-- A temperature deficit: every measured temperature lies within the range of the allowed mock samples.
+- A temperature deficit: the three measured temperatures lie just below the coldest allowed mock sample, each consistent with it within its uncertainty
+  (0.61 against 0.63–1.07 keV, 0.46 against 0.48–0.65 keV, 0.41 against 0.49–1.36 keV; corrected 2026-12-17 from "lies
+  within the range").
 - Anything about the pressure or temperature inside the hole.
 - Which y map is right outside the hole (they differ by 10–24%).
 

@@ -43,8 +43,8 @@ lensing allows: the lensing fixes about three directions of a mock's host-mass c
 above 10¹⁴ M☉, which are 3% of the standard sample and carry about half of its simulated y (added 2026-11-30). That
 spread is quoted as the systematic of the comparison (decision U46). Dividing y by the kSZ optical depth τ through the
 same filter gives, outside the hole, 0.61 ± 0.33 keV for LRG bin 1 and 0.41 ± 0.14 keV for BGS, against 0.63–1.07 and
-0.49–1.36 keV over the allowed mock samples. No y or temperature deficit is claimed: every measured value lies within
-the range of the allowed mock samples. In 5–15′ apertures at ACT resolution, with no dust model and like for like (mock
+0.49–1.36 keV over the allowed mock samples. No y or temperature deficit is claimed: the y ratios span the mock range above, and the
+temperatures lie just below the coldest allowed sample, consistent with it within their errors (corrected 2026-12-17). In 5–15′ apertures at ACT resolution, with no dust model and like for like (mock
 samples with the data's cluster mask at those apertures), LRG bin 1 is at 0.88–1.18 of the simulations without a hole
 and 1.02–1.43 with it (errors about 0.2), and BGS at 0.74–0.99, on 16.5% of the objects (Figure 25). Stacked at 1–6′,
 those objects give the full sample's ratio (0.43 ± 0.08 against 0.41 ± 0.03 with the lensing-matched filter; Figure
@@ -223,8 +223,8 @@ over each lensing bin [a, b] with the area weight 2πR dR, on 0.25′ stamps: ni
 difference of mean Compton-y built as ΔΣ is built from Σ; applied to the kSZ it gives ⟨Δτ⟩. It is compensated, so a galaxy
 next to a massive neighbour can contribute negatively. Each bin has constant weight inside its inner edge, so a source at the
 galaxy enters every bin, falling roughly as 1/R². **All quoted sums are over the six bins R0 ≥ 2.875′**: the three inner
-bins (R0 = 1.0, 1.625, 2.25′) are left out of every sum, and the two innermost of them are negative on the fiducial map in
-every sample (dust-dominated).
+bins (R0 = 1.0, 1.625, 2.25′) are left out of every sum, and the innermost of them is negative on the fiducial map in
+every sample, the two innermost in LRG 1, LRG 2 and BGS (dust-dominated; corrected 2026-12-17, Appendix D).
 
 ### 3.2 The central-hole v2 filter (`DSigma_lensing_hole`)
 
@@ -379,15 +379,16 @@ tSZ-shaped part c_y and a dust-shaped part D (in μK at 220 GHz) with the dust s
 
 ### 4.1 Detection and profiles
 
-> **Summary.** 7.0–14.3σ per sample with the v2 filter on the fiducial y map; the two innermost bins are negative,
-> dust-dominated.
+> **Summary.** 7.0–14.3σ per sample with the v2 filter on the fiducial y map; the innermost bin is negative in every sample (the two innermost in
+> LRG 1, LRG 2 and BGS; corrected 2026-12-17), dust-dominated.
 
 With the v2 filter (`DSigma_lensing`), over R0 ≥ 2.875′, data minus both random sets, fiducial y map: the summed y is
 1.45, 1.30, 1.07, 1.23 and 0.41 × 10⁻⁷ (LRG 1–4, BGS), with a signal-to-noise of the plain sum (jackknife, 100 patches) of
 **14.0, 14.3, 11.0, 7.5 and 7.0σ**. These are the stacks of every comparison below, and the significances quoted from here
 on. The same stacks give 14.8, 14.8, 12.0, 8.7 and 11.0σ as √χ² against zero over the six bins (Hartlap factor), a
 statistic that does not require the bins to add up; the two differ most for BGS, whose first outer bin is near zero (section
-4.5). The two innermost bins (R0 = 1.0, 1.625′) are negative on the fiducial map in every sample: dust, concentrated where
+4.5). The innermost bin (R0 = 1.0′) is negative on the fiducial map in every sample, and the second (1.625′) in LRG 1, LRG 2
+and BGS (corrected 2026-12-17): dust, concentrated where
 this filter puts a central source.
 
 ![y profiles by route](tsz_project_summary_figs/fig01_profiles_routes.png)
@@ -840,7 +841,8 @@ The estimator test validates the simulated pipeline, not r_V for the real survey
 > are kept below as measured and are not interpreted; the inner τ stands on its own as a statement about gas mass, and no
 > temperature is formed from the inner y. The result is the measurement outside the hole: against the standard sample of
 > FLAMINGO L1_m9 the y is 0.54 ± 0.04 for LRG 1, flat with radius, and 0.31 ± 0.03 for BGS, and τ 0.82 ± 0.44 and
-> 0.87 ± 0.27. No deficit is claimed: every measured value lies within the range of the lensing-allowed mock samples
+> 0.87 ± 0.27. No deficit is claimed: the y ratio depends on the mock sample, and the temperatures lie just below the coldest
+> lensing-allowed mock sample, consistent with it within their errors (corrected 2026-12-17)
 > (the last table of this section; section 5.4). The hole removes the whole halo out to about R500c of the hosts that
 > dominate y (section 3.4), so for LRG 1 the statements are about gas beyond about R500c of those hosts.
 
@@ -1567,7 +1569,8 @@ the stacked objects removes the N v̄ T̄ term exactly. The BGS zeroing under th
 > the centre is masked on data and simulations alike and is not interpreted. Outside the 1.96′ hole the tSZ is detected in
 > all five samples. Against the standard sample the y there is low (LRG 1: 0.54 ± 0.04; BGS: 0.31 ± 0.03), but over the
 > mock samples the lensing allows it spans 0.54–0.95 and 0.37–1.16, and in LRG 2 lensing-allowed samples reach 1; the
-> temperatures outside the hole lie within the simulated ranges. No y or temperature deficit is claimed. At 5–15′ LRG 1
+> temperatures outside the hole lie at the low end of the simulated ranges, consistent with them within their errors
+> (corrected 2026-12-17). No y or temperature deficit is claimed. At 5–15′ LRG 1
 > and BGS agree with the simulations. The two y maps differ by 10–24% outside the hole. LRG 1 and BGS are the lead
 > samples; all five are reported. With the v2 filter the LRG y is below the simulations for every mock sample the lensing
 > allows, a number that includes the contaminated centre. BGS is foreground-dominated on the fiducial map inside the hole.
@@ -1604,7 +1607,7 @@ the stacked objects removes the N v̄ T̄ term exactly. The BGS zeroing under th
 - A y deficit outside the hole (reworded 2026-12-17): for LRG 1 the ratio spans 0.54–0.95 over the lensing-consistent
   samples and for BGS 0.37–1.16; for LRG 2 the
   lensing-allowed samples reach 0.98 ± 0.09 and 1.08 ± 0.09.
-- A temperature deficit: every measured temperature outside the hole lies within the range of the allowed mock samples
+- A temperature deficit: the three measured temperatures lie just below the coldest allowed mock sample, each consistent with it within its uncertainty (corrected 2026-12-17)
   (section 5.3; added 2026-12-17).
 - Which y map is right outside the hole: they differ by 10–24% (added 2026-12-17).
 - "The pressure is a factor 2.2–3.3 below the simulations" as a statement about the gas: that factor includes the
@@ -1666,8 +1669,9 @@ tested for goodness of fit. Consequences for the f_gas paper are collected in Ap
 
 > **Summary (rewritten 2026-12-17, decisions U49–U57).** In substance yes, with this headline: the tSZ outside a 1.96′
 > central hole through the kSZ and lensing filter, in five samples with LRG 1 and BGS leading; the centre masked because
-> the y maps are contaminated there; y, τ and a temperature outside the hole that lie within the range of the
-> lensing-allowed mock samples, that range being the quoted systematic; agreement with the simulations at 5–15′ for LRG 1
+> the y maps are contaminated there; y, τ and a temperature outside the hole that are consistent with the
+> lensing-allowed mock samples within their errors (the temperatures at the low end; corrected 2026-12-17), the range of
+> those samples being the quoted systematic; agreement with the simulations at 5–15′ for LRG 1
 > and BGS. The earlier headline (a central y component that τ does not share, and a deficit outside 2′) is withdrawn
 > (Appendix D). The current statement of the paper is `docs/tsz_paper_outline.md`; the remaining work is in section 8.
 
@@ -1913,6 +1917,8 @@ wide-aperture work): central-hole v2 filter 61895488, 61895554, 61898469, 618986
 61917879, 61924388, 61924598, 61931171; the kept and dropped objects at 1–6′ 62221132 (13 min 25 s).
 
 ## Appendix D. Document history and statements withdrawn or corrected
+
+**Corrected 2026-12-17 (found by the review of the paper draft).** (i) "Every measured value lies within the range of the allowed mock samples" was wrong for the temperatures: the three measured values outside the hole (0.61, 0.46 and 0.41 keV) lie just below the coldest allowed sample (0.63, 0.48 and 0.49 keV) and are consistent with it within their errors; the statement was written into this document and the outline on 2026-12-17 and is corrected in both. (ii) "The two innermost bins are negative on the fiducial map in every sample" (sections 3.1 and 4.1, from earlier versions) holds for LRG 1, LRG 2 and BGS; in LRG 3 and LRG 4 only the innermost bin is negative (the second is +0.07 and +0.45 × 10⁻⁸; record of the outline's F2, `desi/figures/2026-12/12-17/tsz_paper_outline/paper_outline_figures.txt`).
 
 **History.** Written 2026-11-23 as a reading document of the original results (detection, routes, lensing subsamples,
 temperature, comparison with simulations, the validation chain, the Planck dust test, the mass-tail test); revised the same day
