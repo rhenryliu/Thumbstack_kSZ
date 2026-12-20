@@ -17,9 +17,19 @@
       "Bash(module list *)"
     ],
     "ask": [
-      "Bash(git push *)"
+      "Bash(git push *)",
+      "Bash(git -C * push*)",
+      "Bash(git -c * push*)"
     ],
     "deny": [
+      "Bash(git push *--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git -* push *--force*)",
+      "Bash(git -* push -f*)",
+      "Bash(git -* push * -f*)",
+      "Bash(git -* push * +*)",
       "Bash(git reset --hard *)",
       "Bash(git rebase *)",
       "Bash(git commit --amend *)",
@@ -27,6 +37,7 @@
       "Bash(rm *)",
       "Bash(scancel -u *)",
       "Bash(scancel --user*)",
+      "Bash(scancel *--me*)",
       "Edit(data/**)",
       "Edit(**/*.fits)",
       "Edit(**/*.hdf5)",
